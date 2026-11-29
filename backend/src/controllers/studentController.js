@@ -290,15 +290,30 @@ exports.createStudent = async (req, res) => {
 exports.updateStudent = async (req, res) => {
   try {
     const { id } = req.params;
+    const updates = req.body || {};
+    const feeUpdateFields = new Set([
+      'name', 'rollNo', 'course', 'department', 'feeType', 'dueDate', 'feeStatus',
+      'totalFee', 'paidFee', 'pendingFee', 'manualTotalEdit', 'manualPaidEdit',
+      'feeBreakdown', 'allMiscItems', 'lastPaymentDate', 'lastPaymentAmount',
+      'lastPaymentUpdatedAt', 'paymentMode', 'referenceNo', 'receiptNo',
+      'baseAmount', 'uniformFee', 'bookFee', 'fine', 'feeRecordDeleted'
+    ]);
+    const isFeeUpdate = Object.keys(updates).length > 0 &&
+      Object.keys(updates).every(key => feeUpdateFields.has(key));
+    const studentProjection = isFeeUpdate
+      ? '-photo -docAadhaar -docPan -docIncomeCert -docDrivingLicense -doc10th -doc12th'
+      : null;
     let student = null;
 
     if (id && id.match(/^[0-9a-fA-F]{24}$/)) {
-      student = await Student.findById(id);
+      const query = Student.findById(id);
+      if (studentProjection) query.select(studentProjection);
+      student = await query;
     }
 
     if (!student) {
       const trimmedId = (id || '').trim();
-      student = await Student.findOne({
+      const query = Student.findOne({
         $or: [
           { regNo: trimmedId },
           { regNo: trimmedId.toUpperCase() },
@@ -312,17 +327,25 @@ exports.updateStudent = async (req, res) => {
           { name: new RegExp(`^${trimmedId}$`, 'i') }
         ]
       });
+      if (studentProjection) query.select(studentProjection);
+      student = await query;
     }
 
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student record not found.' });
     }
 
-    const updates = req.body || {};
+    // Fee collections are hidden after deletion and reappear when a new fee
+    // breakdown is saved for this student.
+    if (updates.feeRecordDeleted !== undefined) {
+      student.feeRecordDeleted = Boolean(updates.feeRecordDeleted);
+    } else if (updates.feeBreakdown !== undefined) {
+      student.feeRecordDeleted = false;
+    }
 
     // Apply all portfolio and statutory fields from updates
     Object.keys(updates).forEach(key => {
-      if (key !== '_id' && key !== '__v') {
+      if (key !== '_id' && key !== '__v' && key !== 'lastPaymentAmount' && key !== 'lastPaymentUpdatedAt') {
         student.set(key, updates[key]);
       }
     });
@@ -420,6 +443,12 @@ exports.updateStudent = async (req, res) => {
     // Fee summary & breakdown
     if (updates.totalFee !== undefined) student.totalFee = Number(updates.totalFee) || 0;
     if (updates.paidFee !== undefined) student.paidFee = Number(updates.paidFee) || 0;
+    const incomingPaymentUpdatedAt = Number(updates.lastPaymentUpdatedAt) || 0;
+    const storedPaymentUpdatedAt = Number(student.lastPaymentUpdatedAt) || 0;
+    if (incomingPaymentUpdatedAt >= storedPaymentUpdatedAt) {
+      if (updates.lastPaymentAmount !== undefined) student.lastPaymentAmount = Number(updates.lastPaymentAmount) || 0;
+      if (updates.lastPaymentUpdatedAt !== undefined) student.lastPaymentUpdatedAt = incomingPaymentUpdatedAt;
+    }
     if (updates.pendingFee !== undefined) student.pendingFee = Number(updates.pendingFee) || 0;
     if (updates.feeBreakdown !== undefined) {
       student.feeBreakdown = updates.feeBreakdown;
@@ -481,10 +510,23 @@ exports.updateStudent = async (req, res) => {
 
     const updated = await student.save();
 
+    const responseData = isFeeUpdate ? {
+      _id: updated._id,
+      feeRecordDeleted: updated.feeRecordDeleted,
+      totalFee: updated.totalFee,
+      paidFee: updated.paidFee,
+      lastPaymentAmount: updated.lastPaymentAmount,
+      lastPaymentUpdatedAt: updated.lastPaymentUpdatedAt,
+      pendingFee: updated.pendingFee,
+      dueDate: updated.dueDate,
+      feeBreakdown: updated.feeBreakdown,
+      allMiscItems: updated.allMiscItems
+    } : updated;
+
     res.status(200).json({
       success: true,
       message: `Student "${updated.name}" updated successfully.`,
-      data: updated
+      data: responseData
     });
   } catch (error) {
     if (error.code === 11000) {

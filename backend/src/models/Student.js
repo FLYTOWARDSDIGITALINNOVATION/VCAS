@@ -98,11 +98,31 @@ const studentSchema = new mongoose.Schema({
     default: 'Pending',
     trim: true
   },
+  feeRecordDeleted: {
+    type: Boolean,
+    default: false
+  },
+  manualTotalEdit: {
+    type: Boolean,
+    default: false
+  },
+  manualPaidEdit: {
+    type: Boolean,
+    default: false
+  },
   totalFee: {
     type: Number,
     default: 0
   },
   paidFee: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentAmount: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentUpdatedAt: {
     type: Number,
     default: 0
   },
@@ -119,6 +139,10 @@ const studentSchema = new mongoose.Schema({
     }
   },
   lastPaymentDate: {
+    type: String,
+    default: ''
+  },
+  dueDate: {
     type: String,
     default: ''
   },

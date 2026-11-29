@@ -122,8 +122,6 @@ export function getSectionFeeAmounts(record = {}, sectionKey = 'tuition') {
       ? Math.max(toAmount(normalized.totalFee), paid)
       : paid;
   }
-  if (total < paid) total = paid;
-
   return {
     total,
     paid,
@@ -157,8 +155,6 @@ export function normalizeFeeBreakdownPayment(record = {}) {
       ? Math.max(toAmount(record.totalFee), paid)
       : paid;
   }
-  if (total < paid) total = paid;
-
   return {
     ...record,
     feeBreakdown: {

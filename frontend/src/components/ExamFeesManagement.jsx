@@ -650,7 +650,7 @@ export default function ExamFeesManagement({
             {/* Paid Amount */}
             <div>
               <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
-                <span>Paid Amount (₹) <span className="text-rose-500">*</span></span>
+                <span>Paid Amount (₹)</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -682,7 +682,6 @@ export default function ExamFeesManagement({
                 }}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:border-blue-500 focus:outline-none shadow-2xs"
                 placeholder="e.g. 5000"
-                required
               />
             </div>
 
@@ -937,9 +936,14 @@ export default function ExamFeesManagement({
                 {searchedExamRecords.map((r, i) => {
                   const sectionKey = 'exam';
                   const sectionBreakdown = r.feeBreakdown?.[sectionKey] || {};
+                  const sectionAmounts = getSectionFeeAmounts(r, sectionKey);
                   const fineVal = Number(r.fine) || 0;
-                  const totalVal = Number(sectionBreakdown.total ?? r.totalFee ?? ((Number(r.paidFee) || 0) + (Number(r.pendingFee) || 0)) ?? 0);
-                  const paidVal = getSectionFeeAmounts(r, sectionKey).paid;
+                  const legacySectionTotal = Number(r.examFee ?? r.examAmount) ||
+                    (String(r.feeType || '').toLowerCase().includes('exam') ? Number(r.totalFee) || 0 : 0);
+                  const totalVal = sectionBreakdown.total !== undefined && sectionBreakdown.total !== null && sectionBreakdown.total !== ''
+                    ? Number(sectionBreakdown.total) || 0
+                    : Math.max(sectionAmounts.total, legacySectionTotal);
+                  const paidVal = sectionAmounts.paid;
                   const pendVal = Math.max(0, totalVal - paidVal);
                   const baseVal = r.baseAmount !== undefined ? Number(r.baseAmount) : Math.max(0, totalVal - fineVal);
 

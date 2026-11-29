@@ -202,6 +202,7 @@ export default function MiscellaneousFeesManagement({
   const [tableSemFilter, setTableSemFilter] = useState('All');
   const [tableBatchFilter, setTableBatchFilter] = useState('All');
   const [viewRecord, setViewRecord] = useState(null);
+  const [previousMiscPaid, setPreviousMiscPaid] = useState(0);
 
   // Super Admin vs Accountant Role detection
   const currentUser = user || (typeof window !== 'undefined' && JSON.parse(sessionStorage.getItem('vcas_user') || '{}'));
@@ -291,10 +292,10 @@ export default function MiscellaneousFeesManagement({
       uniformFee: '0',
       bookFee: '0',
       totalAmount: String(price),
-      paidAmount: String(price),
+      paidAmount: String(Math.max(0, price - previousMiscPaid)),
       balance: '0'
     }));
-  }, [miscFeeStructure, entryFormData.miscFeeName]);
+  }, [miscFeeStructure, entryFormData.miscFeeName, previousMiscPaid]);
 
   // Handle Super Admin rows & columns modification
   const handleAddFeeRow = () => {
@@ -403,7 +404,29 @@ export default function MiscellaneousFeesManagement({
     const priceAmount = matched ? matched.amount : (parseFloat(entryFormData.amount) || 0);
     const fineAmt = parseFloat(entryFormData.fine) || 0;
     const total = priceAmount + fineAmt;
-    const currentPaid = priceAmount; // Auto-fills full payment by default
+    const selectedStudent = (studentOptions || []).find(s =>
+      (entryFormData.studentMongoId && String(s.mongoId || s._id || '') === String(entryFormData.studentMongoId)) ||
+      (entryFormData.rollNo && String(s.rollNo || s.id || '').trim().toLowerCase() === String(entryFormData.rollNo).trim().toLowerCase())
+    );
+    const existingMisc = selectedStudent?.feeRecordDeleted ? null : selectedStudent;
+    const existingItems = normalizeMiscFeeItems(
+      existingMisc?.allMiscItems?.length ? existingMisc.allMiscItems : existingMisc?.feeBreakdown?.misc?.items,
+      miscFeeStructure
+    );
+    const matchedItem = existingItems.find(it => String(it.feeType || it.name || '').trim().toLowerCase() === String(selectedType || '').trim().toLowerCase());
+    const miscBreakdown = existingMisc?.feeBreakdown?.misc || {};
+    const previousPaid = Number(matchedItem?.paid ?? (
+      String(miscBreakdown.name || '').trim().toLowerCase() === String(selectedType || '').trim().toLowerCase()
+        ? miscBreakdown.paid
+        : 0
+    )) || 0;
+    const existingTotal = Number(matchedItem?.amount ?? matchedItem?.total ?? (
+      String(miscBreakdown.name || '').trim().toLowerCase() === String(selectedType || '').trim().toLowerCase()
+        ? miscBreakdown.total
+        : 0
+    )) || 0;
+    const currentPaid = Math.max(0, Math.max(total, existingTotal) - previousPaid);
+    setPreviousMiscPaid(previousPaid);
 
     setEntryFormData(prev => ({
       ...prev,
@@ -412,7 +435,7 @@ export default function MiscellaneousFeesManagement({
       amount: String(priceAmount),
       totalAmount: String(total),
       paidAmount: String(currentPaid),
-      balance: String(Math.max(0, total - currentPaid))
+      balance: String(Math.max(0, total - previousPaid - currentPaid))
     }));
 
     if (matched) {
@@ -544,6 +567,7 @@ export default function MiscellaneousFeesManagement({
         studentKey: '',
         studentMongoId: ''
       }));
+      setPreviousMiscPaid(0);
       return;
     }
 
@@ -562,6 +586,26 @@ export default function MiscellaneousFeesManagement({
       const baseAmt = matchedFee ? matchedFee.amount : (parseFloat(entryFormData.amount) || 1000);
       const fineAmt = parseFloat(entryFormData.fine) || 0;
       const total = baseAmt + fineAmt;
+      const studentMiscItems = normalizeMiscFeeItems(
+        found.feeRecordDeleted ? [] : (found.allMiscItems?.length ? found.allMiscItems : found.feeBreakdown?.misc?.items),
+        miscFeeStructure
+      );
+      const matchingMiscItem = studentMiscItems.find(it =>
+        String(it.feeType || it.name || '').trim().toLowerCase() === String(activeFeeName || '').trim().toLowerCase()
+      );
+      const miscBreakdown = found.feeRecordDeleted ? {} : (found.feeBreakdown?.misc || {});
+      const previousPaid = Number(matchingMiscItem?.paid ?? (
+        String(miscBreakdown.name || '').trim().toLowerCase() === String(activeFeeName || '').trim().toLowerCase()
+          ? miscBreakdown.paid
+          : 0
+      )) || 0;
+      const existingTotal = Number(matchingMiscItem?.amount ?? matchingMiscItem?.total ?? (
+        String(miscBreakdown.name || '').trim().toLowerCase() === String(activeFeeName || '').trim().toLowerCase()
+          ? miscBreakdown.total
+          : 0
+      )) || 0;
+      const amountDue = Math.max(0, Math.max(total, existingTotal) - previousPaid);
+      setPreviousMiscPaid(previousPaid);
 
       const studentBatch = (found.batch || getStudentBatch(found) || found.academicYear || availableBatches[0] || '').trim();
 
@@ -580,7 +624,7 @@ export default function MiscellaneousFeesManagement({
         academicYear: found.academicYear || prev.academicYear || '2024 - 2025',
         amount: String(baseAmt),
         totalAmount: String(total),
-        paidAmount: String(baseAmt),
+        paidAmount: String(amountDue),
         balance: '0'
       }));
     }
@@ -592,17 +636,17 @@ export default function MiscellaneousFeesManagement({
     const breakdown = record.feeBreakdown || {};
     const miscItems = record.allMiscItems || breakdown.misc?.items || [];
 
-    // Must have actual miscellaneous payment or at least one misc item with paid > 0
+    // Keep assessed fees visible even when no payment has been collected yet.
     const hasMiscPaid = Number(breakdown.misc?.paid || 0) > 0;
-    const hasMiscItemsPaid = Array.isArray(miscItems) && miscItems.some(it =>
-      Number(it.paid !== undefined && it.paid !== null && it.paid !== '' ? it.paid : 0) > 0 || it.status === 'Paid'
+    const hasMiscTotal = Number(breakdown.misc?.total || 0) > 0;
+    const hasMiscItems = Array.isArray(miscItems) && miscItems.some(it =>
+      Number(it?.amount ?? it?.total ?? 0) > 0 ||
+      Number(it?.paid ?? 0) > 0 ||
+      it?.status === 'Paid'
     );
     const hasExplicitMiscType = feeType.includes('misc');
 
-    // Only show record if there's actual misc fee data with real payments recorded
-    return (hasExplicitMiscType && hasMiscPaid) ||
-      hasMiscItemsPaid ||
-      (Array.isArray(miscItems) && miscItems.length > 0 && hasMiscPaid);
+    return (hasExplicitMiscType && (hasMiscPaid || hasMiscTotal)) || hasMiscItems;
   };
 
   const miscRecords = (recordsList || []).filter(r => matchesFeeSection(r));
@@ -1154,12 +1198,12 @@ export default function MiscellaneousFeesManagement({
                   const total = baseAmt + fineNum;
                   const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
                     ? parseFloat(entryFormData.paidAmount) || 0
-                    : total;
+                    : Math.max(0, total - previousMiscPaid);
                   setEntryFormData(prev => ({
                     ...prev,
                     amount: amtVal,
                     totalAmount: String(total),
-                    balance: String(Math.max(0, total - currentPaid))
+                    balance: String(Math.max(0, total - previousMiscPaid - currentPaid))
                   }));
                 }}
                 className="w-full p-2.5 bg-emerald-50/30 border border-emerald-300 rounded-xl text-slate-900 font-black focus:border-blue-500 focus:outline-none shadow-2xs font-mono"
@@ -1218,14 +1262,14 @@ export default function MiscellaneousFeesManagement({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
-                <span>Paid Amount (₹) <span className="text-rose-500">*</span></span>
+                <span>Paid Amount (₹)</span>
                 <button
                   type="button"
                   onClick={() => {
                     const total = (parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0);
                     setEntryFormData(prev => ({
                       ...prev,
-                      paidAmount: String(total),
+                      paidAmount: String(Math.max(0, total - previousMiscPaid)),
                       balance: '0'
                     }));
                   }}
@@ -1241,7 +1285,7 @@ export default function MiscellaneousFeesManagement({
                   const paid = e.target.value;
                   const total = (parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0);
                   const paidVal = paid === '' ? 0 : parseFloat(paid) || 0;
-                  const bal = Math.max(0, total - paidVal);
+                  const bal = Math.max(0, total - previousMiscPaid - paidVal);
                   setEntryFormData(prev => ({
                     ...prev,
                     paidAmount: paid,
@@ -1250,7 +1294,6 @@ export default function MiscellaneousFeesManagement({
                 }}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:border-blue-500 focus:outline-none shadow-2xs"
                 placeholder="e.g. 1500"
-                required
               />
             </div>
 
@@ -1264,7 +1307,7 @@ export default function MiscellaneousFeesManagement({
                 value={
                   entryFormData.balance !== undefined
                     ? entryFormData.balance
-                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : entryFormData.amount) || 0)))
+                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - previousMiscPaid - (parseFloat(entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : entryFormData.amount) || 0)))
                 }
                 readOnly
                 className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 font-black shadow-2xs cursor-not-allowed"
@@ -1402,9 +1445,6 @@ export default function MiscellaneousFeesManagement({
                     : (mData.paid !== undefined && mData.paid !== null && mData.paid !== ''
                         ? Number(mData.paid)
                         : (resolvedMiscAmounts.paid > 0 ? resolvedMiscAmounts.paid : 0));
-                  if (paid > total) {
-                    total = paid;
-                  }
                   const fName = mData.name || r.miscFeeName || (r.feeType === 'Miscellaneous Fees' ? (r.miscFeeName || 'Lab Fees') : 'Miscellaneous Fees');
                   return (
                     <tr key={idx} className="hover:bg-slate-50/80">

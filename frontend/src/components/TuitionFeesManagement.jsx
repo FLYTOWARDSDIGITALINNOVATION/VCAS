@@ -267,7 +267,6 @@ export default function TuitionFeesManagement({
       const hasBaseAmount = Number(record.baseAmount) > 0;
       const hasPaid = Number(record.paidFee) > 0 || Number(breakdown.tuition?.paid) > 0;
       const hasReceiptOrRef = !!(record.receiptNo || record.referenceNo || record.paymentRef || record.lastPaymentDate);
-      return hasTuitionBreakdown || hasTuitionFeeType || hasBaseAmount || hasReceiptOrRef;
       return hasTuitionBreakdown || hasTuitionFeeType || hasBaseAmount || hasPaid || hasReceiptOrRef;
     }
 
@@ -876,7 +875,7 @@ export default function TuitionFeesManagement({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
-                  <span>Paid Amount (₹) <span className="text-rose-500">*</span></span>
+                  <span>Paid Amount (₹)</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -908,7 +907,6 @@ export default function TuitionFeesManagement({
                   }}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:border-blue-500 focus:outline-none shadow-2xs"
                   placeholder="Enter paid amount"
-                  required
                 />
               </div>
 
@@ -1223,7 +1221,7 @@ export default function TuitionFeesManagement({
                   <th className="py-3 px-3 text-right">Book Fee</th>
                   <th className="py-3 px-3 text-right">Fine</th>
                   <th className="py-3 px-3 text-right">Total Payable</th>
-                  <th className="py-3 px-3 text-right">Paid Amount</th>
+                  <th className="py-3 px-3 text-right">Latest Payment</th>
                   <th className="py-3 px-3 text-right">Balance Due</th>
                   <th className="py-3 px-3 text-center">Status</th>
                   <th className="py-3 px-3">Payment Date</th>
@@ -1238,6 +1236,9 @@ export default function TuitionFeesManagement({
                   const bkVal = Number(r.bookFee) || 0;
                   const sectionAmounts = getSectionFeeAmounts(r, sectionKey);
                   const paidVal = sectionAmounts.paid;
+                  const latestPayment = r.lastPaymentAmount !== undefined && r.lastPaymentAmount !== null
+                    ? Number(r.lastPaymentAmount) || 0
+                    : paidVal;
                   const totalVal = sectionAmounts.total > 0 ? sectionAmounts.total : paidVal;
                   const pendVal = Math.max(0, totalVal - paidVal);
                   const baseVal = r.baseAmount !== undefined ? Number(r.baseAmount) : Math.max(0, totalVal - uniVal - bkVal - fineVal);
@@ -1286,7 +1287,14 @@ export default function TuitionFeesManagement({
                         )}
                       </td>
                       <td className="py-3 px-3 text-right font-black text-slate-900">₹{totalVal.toLocaleString('en-IN')}</td>
-                      <td className="py-3 px-3 text-right font-bold text-emerald-600">₹{paidVal.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-3 text-right font-bold text-emerald-600">
+                        <div>₹{latestPayment.toLocaleString('en-IN')}</div>
+                        {r.lastPaymentAmount !== undefined && r.lastPaymentAmount !== null && latestPayment !== paidVal && (
+                          <div className="text-[10px] text-slate-400 font-medium" title="Cumulative amount paid">
+                            Total paid ₹{paidVal.toLocaleString('en-IN')}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-3 text-right font-bold text-amber-600">
                         {pendVal === 0 ? '₹0' : `₹${pendVal.toLocaleString('en-IN')}`}
                       </td>

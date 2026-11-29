@@ -31,9 +31,9 @@ export const normalizeMiscFeeItems = (items, feeStructure = []) => {
     const amount = Number(item.amount ?? item.total ?? 0);
     const paid = Number(item.paid ?? 0);
 
-    // Only clamp an inflated assessed amount when the excess was never actually
-    // paid. Real overpayments (paid > approved price) are left untouched.
-    if (amount > price && paid <= price) {
+    // Keep the assessed charge at the approved price while preserving the
+    // actual amount collected, including any overpayment.
+    if (amount !== price) {
       return {
         ...item,
         amount: price,
@@ -65,5 +65,5 @@ export const sumMiscFeeItems = (items = []) => {
     0
   );
 
-  return { total: Math.max(total, paid), paid };
+  return { total, paid };
 };
