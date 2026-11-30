@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { API_BASE } from '../apiConfig';
@@ -1808,6 +1807,3 @@ export default function MiscellaneousFeesManagement({
     </div>
   );
 }
-=======
-
->>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a

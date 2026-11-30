@@ -1,5 +1,4 @@
 
-<<<<<<< HEAD
 export const pickMiscItems = (...candidates) => {
   for (const list of candidates) {
     if (Array.isArray(list) && list.length > 0) return list;
@@ -67,5 +66,3 @@ export const sumMiscFeeItems = (items = []) => {
 
   return { total: Math.max(total, paid), paid };
 };
-=======
->>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a

@@ -1,5 +1,10 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { API_BASE } from '../apiConfig';
+import { getCollegeLogoHtml } from './CollegeLogo';
+import { getDepartmentFixedFee } from './FeeStructureView';
+import { FileText, Save, Info, Award, Building2, CheckCircle2, Sparkles, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
+import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
 
-<<<<<<< HEAD
 export default function TuitionFeesManagement({
   entryFormData,
   setEntryFormData,
@@ -1338,5 +1343,3 @@ export default function TuitionFeesManagement({
     </div>
   );
 }
-=======
->>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a
