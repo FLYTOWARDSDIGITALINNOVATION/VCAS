@@ -102,6 +102,10 @@ const studentSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  manualTotalEdit: {
+    type: Boolean,
+    default: false
+  },
   paidFee: {
     type: Number,
     default: 0
@@ -119,6 +123,10 @@ const studentSchema = new mongoose.Schema({
     }
   },
   lastPaymentDate: {
+    type: String,
+    default: ''
+  },
+  dueDate: {
     type: String,
     default: ''
   },

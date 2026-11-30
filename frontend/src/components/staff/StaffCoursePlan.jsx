@@ -49,12 +49,17 @@ const formatDuration = (value, { short = false } = {}) => {
 const normalizeDateValue = (value) => {
   if (!value) return '';
   const raw = String(value).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const date = new Date(`${raw}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === raw ? raw : '';
+  }
   const match = raw.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2}|\d{4})$/);
   if (match) {
     let [, d, m, y] = match;
     if (y.length === 2) y = `20${y}`;
-    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const normalized = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const date = new Date(`${normalized}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === normalized ? normalized : '';
   }
   return '';
 };
@@ -65,6 +70,55 @@ const formatDateForPrint = (value) => {
   const [y, m, d] = normalized.split('-');
   return `${d}.${m}.${y}`;
 };
+
+const hasInvalidTopicDates = (topics) => topics.some(topic =>
+  ['plannedDate', 'executionDate'].some(field => {
+    const value = String(topic[field] || '').trim();
+    return value !== '' && !normalizeDateValue(value);
+  })
+);
+
+function PlanDateInput({ value, onChange, ariaLabel, className = '' }) {
+  const normalizedValue = normalizeDateValue(value);
+  const displayValue = normalizedValue ? formatDateForPrint(normalizedValue) : (value || '');
+  const [draft, setDraft] = useState(displayValue);
+
+  useEffect(() => {
+    setDraft(displayValue);
+  }, [displayValue]);
+
+  return (
+    <div className={`flex items-center justify-center gap-1 ${className}`}>
+      <input
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const typedValue = draft.trim();
+          const normalized = normalizeDateValue(typedValue);
+          onChange(typedValue ? (normalized || typedValue) : '');
+          if (normalized) setDraft(formatDateForPrint(normalized));
+        }}
+        placeholder="DD.MM.YYYY"
+        aria-label={ariaLabel}
+        className="min-w-0 w-full p-1 bg-transparent border-0 font-semibold text-center text-sm focus:ring-1 focus:ring-blue-500 rounded"
+      />
+      <span className="relative w-5 h-5 shrink-0 print:hidden" title="Select date from calendar">
+        <Calendar className="w-4 h-4 absolute inset-0 m-auto text-slate-500 pointer-events-none" />
+        <input
+          type="date"
+          value={normalizedValue}
+          aria-label={`Choose ${ariaLabel.toLowerCase()}`}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setDraft(e.target.value ? formatDateForPrint(e.target.value) : '');
+          }}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        />
+      </span>
+    </div>
+  );
+}
 
 // Compact Hrs / Min input used inside the action plan table
 function DurationInput({ value, onChange, ariaLabel }) {
@@ -269,6 +323,11 @@ export default function StaffCoursePlan({ staffUser }) {
 
   // Status Change in Action Plan and Portion Completion with backend persistence
   const handleStatusChangeInActionPlan = async (index, newStatus) => {
+    if (hasInvalidTopicDates(planForm.topics)) {
+      setErrorMsg('Please enter valid planned and execution dates (DD.MM.YYYY or YYYY-MM-DD).');
+      return;
+    }
+
     const today = new Date();
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
@@ -329,6 +388,11 @@ export default function StaffCoursePlan({ staffUser }) {
   const handleSavePlan = async () => {
     if (!planForm.subjectName || !planForm.subjectName.trim()) {
       setErrorMsg('Please enter the Subject Name for this Course Plan.');
+      return;
+    }
+
+    if (hasInvalidTopicDates(planForm.topics)) {
+      setErrorMsg('Please enter valid planned and execution dates (DD.MM.YYYY or YYYY-MM-DD).');
       return;
     }
 
@@ -809,12 +873,11 @@ export default function StaffCoursePlan({ staffUser }) {
                     <td className="py-1 px-2 border-r border-slate-300">
                       <div className="relative flex items-center justify-center">
                         <span className="hidden print:inline-block font-semibold text-center text-sm">{formatDateForPrint(t.plannedDate)}</span>
-                        <input
-                          type="date"
+                        <PlanDateInput
                           value={t.plannedDate || ''}
-                          onChange={(e) => handleTopicChange(idx, 'plannedDate', e.target.value)}
-                          className="w-full p-1 bg-transparent border-0 font-bold text-center text-sm focus:ring-1 focus:ring-blue-500 rounded cursor-pointer print:hidden"
-                          title="Select planned date from calendar"
+                          onChange={(value) => handleTopicChange(idx, 'plannedDate', value)}
+                          ariaLabel={`planned date for row ${idx + 1}`}
+                          className="print:hidden"
                         />
                       </div>
                     </td>
@@ -844,12 +907,11 @@ export default function StaffCoursePlan({ staffUser }) {
                     <td className="py-1 px-2 border-r border-slate-300">
                       <div className="relative flex items-center justify-center">
                         <span className="hidden print:inline-block font-semibold text-center text-sm">{formatDateForPrint(t.executionDate)}</span>
-                        <input
-                          type="date"
+                        <PlanDateInput
                           value={t.executionDate || ''}
-                          onChange={(e) => handleTopicChange(idx, 'executionDate', e.target.value)}
-                          className="w-full p-1 bg-transparent border-0 font-semibold text-center text-sm focus:ring-1 focus:ring-blue-500 rounded cursor-pointer print:hidden"
-                          title="Select execution date from calendar"
+                          onChange={(value) => handleTopicChange(idx, 'executionDate', value)}
+                          ariaLabel={`execution date for row ${idx + 1}`}
+                          className="print:hidden"
                         />
                       </div>
                     </td>
@@ -1068,12 +1130,11 @@ export default function StaffCoursePlan({ staffUser }) {
                         <td className="py-3 px-3 text-center font-bold text-slate-800 text-sm">{formatDuration(t.noOfHours) || '--'}</td>
                         <td className="py-3 px-3 text-center font-semibold text-slate-700 text-sm">{formatDateForPrint(t.plannedDate)}</td>
                         <td className="py-3 px-3 text-center font-semibold text-slate-700">
-                          <input
-                            type="date"
+                          <PlanDateInput
                             value={t.executionDate || ''}
-                            onChange={(e) => handleTopicChange(idx, 'executionDate', e.target.value)}
-                            className="w-32 text-center p-1.5 bg-slate-50 border border-slate-200 rounded text-sm font-semibold focus:bg-white focus:outline-none cursor-pointer"
-                            title="Select execution date from calendar"
+                            onChange={(value) => handleTopicChange(idx, 'executionDate', value)}
+                            ariaLabel={`execution date for row ${idx + 1}`}
+                            className="w-32"
                           />
                         </td>
                         <td className="py-3 px-3 text-center">

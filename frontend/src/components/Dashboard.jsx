@@ -186,7 +186,11 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
     loading: true
   });
 
+  const dashboardFetchInFlight = useRef(false);
+
   const fetchDashboardRealData = async () => {
+    if (dashboardFetchInFlight.current) return;
+    dashboardFetchInFlight.current = true;
     try {
       setDashboardStats(prev => ({ ...prev, loading: true }));
       const [resLeaves, resStaff, resClasses, resNotices, resAssignments, resAttendance, resStudents, resDepts, resSubjects] = await Promise.allSettled([
@@ -194,7 +198,7 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
         fetch(`${API_BASE}/staff`),
         fetch(`${API_BASE}/classes`),
         fetch(`${API_BASE}/notices`),
-        fetch(`${API_BASE}/assignments`),
+        fetch(`${API_BASE}/assignments?summary=true&limit=3`),
         fetch(`${API_BASE}/attendance`),
         fetch(`${API_BASE}/students`),
         fetch(`${API_BASE}/departments`),
@@ -394,7 +398,7 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
       const noticesList = rawNoticesList.filter(n => isNoticeVisible(n, user));
       const totalNoticesCount = noticesList.length;
 
-      const assignmentsList = assignmentsData?.assignments || [];
+      const assignmentsList = assignmentsData?.data || assignmentsData?.assignments || [];
 
       // Build real Recent Activities Feed
       const activities = [];
@@ -568,6 +572,8 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
     } catch (err) {
       console.error('Error fetching dashboard real data:', err);
       setDashboardStats(prev => ({ ...prev, loading: false }));
+    } finally {
+      dashboardFetchInFlight.current = false;
     }
   };
 

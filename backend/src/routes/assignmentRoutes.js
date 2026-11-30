@@ -2,6 +2,7 @@ const express = require("express");
 const router  = express.Router();
 const {
   getAllAssignments,
+  getAssignmentDetails,
   listAssignments,
   createAssignment,
   toggleStatus,
@@ -28,6 +29,7 @@ router.post("/:id/submit",                         submitStudentAssignment);
 // Admin routes
 // GET    /api/assignments                         - list all across all staff
 router.get("/",                             getAllAssignments);
+router.get("/id/:id",                       getAssignmentDetails);
 
 // POST   /api/assignments                         - create
 router.post("/",                            createAssignment);

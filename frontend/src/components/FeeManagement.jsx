@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { API_BASE, BACKEND_URL } from '../apiConfig';
 import { createPortal } from 'react-dom';
 import {
@@ -34,7 +34,7 @@ import FeeStructureView, { getDepartmentFixedFee } from './FeeStructureView';
 import { Building2 } from 'lucide-react';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
 import { getStudentBatch } from '../utils/studentFeeUtils';
-import { normalizeMiscFeeItems, sumMiscFeeItems } from '../utils/miscFeeUtils';
+import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 
 export default function FeeManagement({ defaultFeeType = 'All', user }) {
   // Mode state: 'list' or 'form'
@@ -48,7 +48,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   const [yearFilter, setYearFilter] = useState('All');
   const [semFilter, setSemFilter] = useState('All');
   const [batchFilter, setBatchFilter] = useState('All');
-  const [dateFilter, setDateFilter] = useState('');
+  const [fromDateFilter, setFromDateFilter] = useState('');
+  const [toDateFilter, setToDateFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('All');
 
   // Toast Notification
@@ -168,8 +169,15 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       }
       const pending = Math.max(0, total - paid);
       const status = total > 0 && pending === 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
+      const miscCleared = breakdown.misc && Number(breakdown.misc.paid || 0) === 0 && Number(breakdown.misc.total || 0) === 0;
+      const nextAllMiscItems = miscCleared ? [] : rec.allMiscItems;
+      const nextFeeBreakdown = miscCleared && Array.isArray(breakdown.misc?.items) && breakdown.misc.items.length > 0
+        ? { ...breakdown, misc: { ...breakdown.misc, items: [] } }
+        : rec.feeBreakdown;
       return {
         ...rec,
+        ...(nextAllMiscItems !== rec.allMiscItems ? { allMiscItems: nextAllMiscItems } : {}),
+        ...(nextFeeBreakdown !== rec.feeBreakdown ? { feeBreakdown: nextFeeBreakdown } : {}),
         paidFee: paid,
         paidFeeDisplay: `₹${paid.toLocaleString('en-IN')}`,
         totalFee: total,
@@ -194,6 +202,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
   // Fetch real students from database on mount and merge any locally saved fee records
   const [isRefreshingStudents, setIsRefreshingStudents] = useState(false);
+  const studentFetchInFlight = useRef(false);
 
   // Approved miscellaneous fee prices are needed to repair inflated item
   // amounts (e.g. Lab Fees stored as ₹12,500 instead of ₹2,500) before any
@@ -266,6 +275,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   }, [miscFeeStructure, feeRecords]);
 
   const fetchStudentsForFees = useCallback(async () => {
+    if (studentFetchInFlight.current) return;
+    studentFetchInFlight.current = true;
     setIsRefreshingStudents(true);
     try {
       // Clean up any stale saved payments with inflated totals (fix for 34k bug)
@@ -293,20 +304,17 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       })();
 
       const res = await fetch(`${API_BASE}/students`);
+      if (!res.ok) {
+        throw new Error(`Failed to load students (HTTP ${res.status}).`);
+      }
       const json = await res.json();
+      if (!json.success) {
+        throw new Error(json.message || 'Failed to load students.');
+      }
 
-      if (json.success && Array.isArray(json.data)) {
-        const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
+      if (Array.isArray(json.data)) {
         const mapped = json.data.map((st, idx) => {
           const sid = (st.rollNo || st.studentId || st.admNo || `STU${idx + 1}`).toUpperCase();
-          const savedEntry = savedPayments[sid] ||
-            savedPayments[String(st.rollNo || '').toUpperCase()] ||
-            savedPayments[String(st.rollNo || '')] ||
-            savedPayments[String(st._id || '')] ||
-            savedPayments[String(st.name || '')] ||
-            savedPayments[String(st.name || '').toLowerCase()] ||
-            {};
-          const savedBreakdown = savedEntry.feeBreakdown || {};
 
           const rawYear = st.year || st.academicYearNum || (st.semester ? Math.ceil(Number(st.semester) / 2) : 1);
           const rawBatch = (st.batch || getStudentBatch(st) || st.academicYear || '').trim();
@@ -318,18 +326,31 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
           const dbBreakdown = st.feeBreakdown || {};
           const directPaidDB = Number(st.paidFee) || 0;
+          // MongoDB is the single source of truth for recorded payments.
+          // Browser caches (vcas_real_fee_records / vcas_saved_fee_payments)
+          // used to be merged here with Math.max, which kept resurrecting
+          // stale "paid" amounts even after the database was corrected, so
+          // unpaid students continued to show as Paid.
 
-          // Merge section payments cumulatively from both MongoDB and local saved payments
-          const tPaid = Math.max(Number(dbBreakdown.tuition?.paid || 0), Number(savedBreakdown.tuition?.paid || 0));
-          const ePaid = Math.max(Number(dbBreakdown.exam?.paid || 0), Number(savedBreakdown.exam?.paid || 0));
-          const trPaid = Math.max(Number(dbBreakdown.transport?.paid || 0), Number(savedBreakdown.transport?.paid || 0));
-          const mPaid = Math.max(Number(dbBreakdown.misc?.paid || 0), Number(savedBreakdown.misc?.paid || 0));
+          // IMPORTANT: Use ONLY section-specific breakdown fields for each head.
+          // Never let a student's total paidFee bleed into an individual section's paid.
+          const tPaid = Number(dbBreakdown.tuition?.paid || 0);
+          const ePaid = Number(dbBreakdown.exam?.paid || 0);
+          const trPaid = Number(dbBreakdown.transport?.paid || 0);
+          const dbMiscCleared = Boolean(
+            dbBreakdown.misc &&
+            Number(dbBreakdown.misc.paid || 0) === 0 &&
+            Number(dbBreakdown.misc.total || 0) === 0
+          );
+          const mPaid = dbMiscCleared ? 0 : Number(dbBreakdown.misc?.paid || 0);
 
-          const rawTTot = Math.max(Number(dbBreakdown.tuition?.total || 0), Number(savedBreakdown.tuition?.total || 0));
+          const rawTTot = Number(dbBreakdown.tuition?.total || 0);
           const tTot = rawTTot === 25000 || rawTTot === 35000 || rawTTot <= 0 ? Math.max(fixedAnnualFee, tPaid) : Math.max(rawTTot, tPaid);
-          const eTot = Math.max(Number(dbBreakdown.exam?.total || 0), Number(savedBreakdown.exam?.total || 0), ePaid);
-          const trTot = Math.max(Number(dbBreakdown.transport?.total || 0), Number(savedBreakdown.transport?.total || 0), trPaid);
-          const mTot = Math.max(Number(dbBreakdown.misc?.total || 0), Number(savedBreakdown.misc?.total || 0), mPaid);
+          const eTot = Math.max(Number(dbBreakdown.exam?.total || 0), ePaid);
+          const trTot = Math.max(Number(dbBreakdown.transport?.total || 0), trPaid);
+          const mTot = dbMiscCleared
+            ? 0
+            : Math.max(Number(dbBreakdown.misc?.total || 0), mPaid);
 
           const breakdown = {
             tuition: {
@@ -351,16 +372,20 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               total: mTot,
               paid: mPaid,
               pending: Math.max(0, mTot - mPaid),
-              name: dbBreakdown.misc?.name || savedBreakdown.misc?.name || 'Miscellaneous Fees',
-              items: st.allMiscItems || dbBreakdown.misc?.items || savedBreakdown.misc?.items || []
+              name: dbBreakdown.misc?.name || 'Miscellaneous Fees',
+              items: mPaid === 0 && mTot === 0
+                ? []
+                : pickMiscItems(st.allMiscItems, dbBreakdown.misc?.items)
             }
           };
 
           const sectionPaid = tPaid + ePaid + trPaid + mPaid;
-          const totalPaid = Math.max(sectionPaid, directPaidDB, Number(savedEntry.paid || 0));
+          // Use section-based sum as the authoritative paid total.
+          // Only fall back to the DB's paidFee when no section breakdown exists yet (fresh student record).
+          const totalPaid = sectionPaid > 0 ? sectionPaid : directPaidDB;
 
           let totalFee = Number(st.totalFee);
-          if (!totalFee || isNaN(totalFee) || totalFee === 25000 || totalFee === 35000 || totalFee === 34050 || totalFee === 34850 || (fixedAnnualFee > 0 && totalFee > fixedAnnualFee && totalPaid <= fixedAnnualFee)) {
+          if (!st.manualTotalEdit && (!totalFee || isNaN(totalFee) || totalFee === 25000 || totalFee === 35000 || totalFee === 34050 || totalFee === 34850 || (fixedAnnualFee > 0 && totalFee > fixedAnnualFee && totalPaid <= fixedAnnualFee))) {
             totalFee = fixedAnnualFee;
           }
           if (totalFee < totalPaid) {
@@ -394,6 +419,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             courseDurationYears: st.courseDurationYears,
             batchStartYear: st.batchStartYear,
             feeType: st.feeType || 'Tuition Fees',
+            manualTotalEdit: Boolean(st.manualTotalEdit),
             baseAmount: Number(st.baseAmount) || 0,
             uniformFee: Number(st.uniformFee) || 0,
             bookFee: Number(st.bookFee) || 0,
@@ -404,7 +430,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paidFeeDisplay: `₹${Number(paid).toLocaleString('en-IN')}`,
             pendingFee: finalPending,
             pendingFeeDisplay: finalPending > 0 ? `₹${Number(finalPending).toLocaleString('en-IN')}` : '₹0',
-            dueDate: st.lastPaymentDate || '2026-11-30',
+            dueDate: st.dueDate || st.lastPaymentDate || '2026-11-30',
             lastPaymentDate: st.lastPaymentDate || '',
             paymentMode: st.paymentMode || '',
             receiptNo: st.receiptNo || '',
@@ -412,7 +438,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paymentRef: st.referenceNo || '',
             status: status,
             feeBreakdown: breakdown,
-            allMiscItems: st.allMiscItems || breakdown.misc?.items || [],
+            allMiscItems: mPaid > 0 ? (breakdown.misc?.items || []) : [],
             phone: st.phone || st.mobile || 'N/A',
             email: st.email || `${sid.toLowerCase()}@vcas.edu`
           };
@@ -428,63 +454,32 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           if (rec.studentId) dbKeyMap.set(String(rec.studentId).toLowerCase(), rec);
         });
 
+        const customLocalRecords = [];
         savedLocalRecords.forEach(savedRec => {
-              const lookupKey = String(savedRec.mongoId || savedRec._id || savedRec.id || savedRec.rollNo || savedRec.studentId || '').toLowerCase();
-              const existing = dbKeyMap.get(lookupKey);
-              if (!existing) return;
-
-              const recBreakdown = savedRec.feeBreakdown || existing.feeBreakdown || {};
-              // Never let an older local snapshot reduce a payment already stored
-              // in MongoDB. Paid amounts must always stay cumulative.
-              const dbBreakdown = existing.feeBreakdown || {};
-              const tPaid = Math.max(Number(recBreakdown.tuition?.paid || 0), Number(dbBreakdown.tuition?.paid || 0));
-              const ePaid = Math.max(Number(recBreakdown.exam?.paid || 0), Number(dbBreakdown.exam?.paid || 0));
-              const trPaid = Math.max(Number(recBreakdown.transport?.paid || 0), Number(dbBreakdown.transport?.paid || 0));
-              const mPaid = Math.max(Number(recBreakdown.misc?.paid || 0), Number(dbBreakdown.misc?.paid || 0));
-              const secPaid = tPaid + ePaid + trPaid + mPaid;
-              const paid = Math.max(secPaid, Number(savedRec.paidFee) || 0, Number(existing.paidFee) || 0);
-              // Only backfill missing fields if DB record does not have them
-              if (!existing.receiptNo && savedRec.receiptNo) existing.receiptNo = savedRec.receiptNo;
-              if (!existing.referenceNo && !existing.paymentRef && (savedRec.referenceNo || savedRec.paymentRef)) {
-                existing.referenceNo = savedRec.referenceNo || savedRec.paymentRef;
-                existing.paymentRef = existing.referenceNo;
-              }
-              if (!existing.paymentMode && savedRec.paymentMode) existing.paymentMode = savedRec.paymentMode;
-              if (!existing.lastPaymentDate && savedRec.lastPaymentDate) existing.lastPaymentDate = savedRec.lastPaymentDate;
-              if ((!existing.allMiscItems || existing.allMiscItems.length === 0) && Array.isArray(savedRec.allMiscItems) && savedRec.allMiscItems.length > 0) {
-                existing.allMiscItems = savedRec.allMiscItems;
-              }
-
-          const deptFeeInfo = getDepartmentFixedFee(existing.department || existing.course);
-          const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-          let tot = Number(savedRec.totalFee);
-          if (!tot || isNaN(tot) || tot === 25000 || tot === 35000 || tot === 34050 || tot === 34850 || (fixedAnnualFee > 0 && tot > fixedAnnualFee && paid <= fixedAnnualFee)) {
-            tot = fixedAnnualFee;
+          const lookupKey = String(savedRec.mongoId || savedRec._id || savedRec.id || savedRec.rollNo || savedRec.studentId || '').toLowerCase();
+          const existing = dbKeyMap.get(lookupKey);
+          if (!existing) {
+            if (savedRec.isCustomEntry && Number(savedRec.paidFee || 0) > 0) {
+              customLocalRecords.push(savedRec);
+            }
+            return;
           }
-          if (tot < paid) tot = paid;
-          const pend = Math.max(0, tot - paid);
 
-          existing.paidFee = paid;
-          existing.paidFeeDisplay = `₹${paid.toLocaleString('en-IN')}`;
-          existing.totalFee = tot;
-          existing.totalFeeDisplay = `₹${tot.toLocaleString('en-IN')}`;
-          existing.pendingFee = pend;
-          existing.pendingFeeDisplay = pend > 0 ? `₹${pend.toLocaleString('en-IN')}` : '₹0';
-          existing.status = (tot > 0 && pend === 0 && paid > 0) ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
-          existing.feeBreakdown = {
-            tuition: { total: Number(recBreakdown.tuition?.total || fixedAnnualFee), paid: tPaid, pending: Math.max(0, Number(recBreakdown.tuition?.total || fixedAnnualFee) - tPaid) },
-            exam: { total: Number(recBreakdown.exam?.total || 0), paid: ePaid, pending: Math.max(0, Number(recBreakdown.exam?.total || 0) - ePaid) },
-            transport: { total: Number(recBreakdown.transport?.total || 0), paid: trPaid, pending: Math.max(0, Number(recBreakdown.transport?.total || 0) - trPaid) },
-            misc: { total: Number(recBreakdown.misc?.total || 0), paid: mPaid, pending: Math.max(0, Number(recBreakdown.misc?.total || 0) - mPaid), name: recBreakdown.misc?.name || 'Miscellaneous Fees', items: savedRec.allMiscItems || recBreakdown.misc?.items || [] }
-          };
-          existing.allMiscItems = savedRec.allMiscItems || recBreakdown.misc?.items || existing.allMiscItems || [];
-          if (savedRec.paymentMode) existing.paymentMode = savedRec.paymentMode;
-          if (savedRec.receiptNo) existing.receiptNo = savedRec.receiptNo;
-          if (savedRec.paymentRef || savedRec.referenceNo) existing.paymentRef = savedRec.paymentRef || savedRec.referenceNo;
-          if (savedRec.lastPaymentDate) existing.lastPaymentDate = savedRec.lastPaymentDate;
+          // MongoDB already contains this student's fee record, so it is the
+          // source of truth. Only backfill metadata that is missing in the DB
+          // (receipt / reference / date). Cached paid amounts must never
+          // override the database, otherwise a stale local snapshot keeps
+          // showing "Paid" after the payment was corrected or removed.
+          if (!existing.receiptNo && savedRec.receiptNo) existing.receiptNo = savedRec.receiptNo;
+          if (!existing.referenceNo && !existing.paymentRef && (savedRec.referenceNo || savedRec.paymentRef)) {
+            existing.referenceNo = savedRec.referenceNo || savedRec.paymentRef;
+            existing.paymentRef = existing.referenceNo;
+          }
+          if (!existing.paymentMode && savedRec.paymentMode) existing.paymentMode = savedRec.paymentMode;
+          if (!existing.lastPaymentDate && savedRec.lastPaymentDate) existing.lastPaymentDate = savedRec.lastPaymentDate;
         });
 
-        const finalRecords = sanitizeRecords(mapped);
+        const finalRecords = sanitizeRecords([...customLocalRecords, ...mapped]);
         setFeeRecords(finalRecords);
         try {
           localStorage.setItem('vcas_real_fee_records', JSON.stringify(finalRecords));
@@ -511,6 +506,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       } catch (e) { }
     } finally {
       setIsRefreshingStudents(false);
+      studentFetchInFlight.current = false;
     }
   }, []);
 
@@ -664,10 +660,190 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     }));
   };
 
+  const syncSavedPaymentsCache = (record, payloadOrNull) => {
+    try {
+      const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
+      const lookupKeys = [
+        record?.rollNo,
+        record?.id,
+        record?.mongoId,
+        record?._id,
+        record?.studentId,
+        record?.regNo,
+        record?.name
+      ].filter(Boolean).map(k => String(k).trim().toLowerCase());
+
+      let updatedAny = false;
+      Object.keys(savedPayments).forEach(key => {
+        if (!lookupKeys.includes(key.trim().toLowerCase())) return;
+        if (payloadOrNull === null) {
+          delete savedPayments[key];
+          updatedAny = true;
+          return;
+        }
+        savedPayments[key] = {
+          ...savedPayments[key],
+          ...payloadOrNull
+        };
+        updatedAny = true;
+      });
+
+      if (!updatedAny && payloadOrNull !== null) {
+        const primaryKey = String(record?.rollNo || record?.id || record?.mongoId || record?.name || '').toUpperCase();
+        if (primaryKey) {
+          savedPayments[primaryKey] = payloadOrNull;
+        }
+      }
+      localStorage.setItem('vcas_saved_fee_payments', JSON.stringify(savedPayments));
+    } catch (err) {
+      console.warn('Notice syncing local payment cache:', err);
+    }
+  };
+
+  const handleUpdateMiscRecord = async (record, editedItems = []) => {
+    if (!record) return;
+    const cleanedItems = (editedItems || [])
+      .map(it => {
+        const feeType = String(it.feeType || it.name || 'Miscellaneous Fees').trim() || 'Miscellaneous Fees';
+        const paid = Math.max(0, Number(it.paid || 0));
+        const amount = Math.max(paid, Math.max(0, Number(it.amount ?? it.total ?? 0)));
+        return {
+          ...it,
+          feeType,
+          amount,
+          paid,
+          balance: Math.max(0, amount - paid),
+          status: paid >= amount && amount > 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending')
+        };
+      })
+      .filter(it => it.amount > 0 || it.paid > 0);
+
+    const miscPaid = cleanedItems.reduce((sum, it) => sum + Number(it.paid || 0), 0);
+    const miscTotal = cleanedItems.reduce((sum, it) => sum + Number(it.amount || 0), 0);
+    const miscPending = Math.max(0, miscTotal - miscPaid);
+    const finalMiscItems = miscPaid === 0 && miscTotal === 0 ? [] : cleanedItems;
+
+    let lookupId = null;
+    let backendPayload = null;
+    let cachePayload = null;
+    let cacheRecordRef = record;
+
+    const updatedRecords = feeRecords.map(rec => {
+      const isMatch =
+        (rec.mongoId && record.mongoId && rec.mongoId === record.mongoId) ||
+        (rec.id && record.id && rec.id === record.id) ||
+        (rec.rollNo && record.rollNo && String(rec.rollNo).toLowerCase() === String(record.rollNo).toLowerCase());
+      if (!isMatch) return rec;
+
+      const prevBreakdown = rec.feeBreakdown || {};
+      const nextBreakdown = {
+        tuition: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.tuition || {}) },
+        exam: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.exam || {}) },
+        transport: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.transport || {}) },
+        misc: {
+          total: miscTotal,
+          paid: miscPaid,
+          pending: miscPending,
+          name: finalMiscItems[0]?.feeType || prevBreakdown.misc?.name || 'Miscellaneous Fees',
+          items: finalMiscItems
+        }
+      };
+
+      const calculatedPaid =
+        Number(nextBreakdown.tuition?.paid || 0) +
+        Number(nextBreakdown.exam?.paid || 0) +
+        Number(nextBreakdown.transport?.paid || 0) +
+        miscPaid;
+
+      const deptFeeInfo = getDepartmentFixedFee(rec.department || rec.course);
+      const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
+      let calculatedTotal = Number(rec.totalFee);
+      if (!rec.manualTotalEdit && (!calculatedTotal || isNaN(calculatedTotal) || calculatedTotal === 25000 || calculatedTotal === 35000 || calculatedTotal === 34050 || calculatedTotal === 34850 || (fixedAnnualFee > 0 && calculatedTotal > fixedAnnualFee && calculatedPaid <= fixedAnnualFee))) {
+        calculatedTotal = fixedAnnualFee;
+      }
+      if (calculatedTotal < calculatedPaid) calculatedTotal = calculatedPaid;
+
+      const calculatedPending = Math.max(0, calculatedTotal - calculatedPaid);
+      const calculatedStatus = calculatedTotal > 0 && calculatedPending === 0 && calculatedPaid > 0
+        ? 'Paid'
+        : (calculatedPaid > 0 ? 'Partial' : 'Pending');
+
+      const rawMongoId = rec.mongoId || rec._id;
+      const validMongoId = rawMongoId && String(rawMongoId).match(/^[0-9a-fA-F]{24}$/) ? String(rawMongoId) : null;
+      lookupId = validMongoId || rec.rollNo || rec.id || rec.name;
+      cacheRecordRef = rec;
+
+      const nextFeeType = miscPaid === 0 && String(rec.feeType || '').toLowerCase().includes('misc')
+        ? 'Tuition Fees'
+        : (rec.feeType || 'Tuition Fees');
+
+      backendPayload = {
+        feeType: nextFeeType,
+        feeStatus: calculatedStatus,
+        totalFee: calculatedTotal,
+        paidFee: calculatedPaid,
+        pendingFee: calculatedPending,
+        feeBreakdown: nextBreakdown,
+        allMiscItems: finalMiscItems
+      };
+
+      cachePayload = {
+        total: calculatedTotal,
+        paid: calculatedPaid,
+        pending: calculatedPending,
+        status: calculatedStatus,
+        feeBreakdown: nextBreakdown,
+        allMiscItems: finalMiscItems
+      };
+
+      return {
+        ...rec,
+        feeType: nextFeeType,
+        paidFee: calculatedPaid,
+        paidFeeDisplay: formatINR(calculatedPaid),
+        totalFee: calculatedTotal,
+        totalFeeDisplay: formatINR(calculatedTotal),
+        pendingFee: calculatedPending,
+        pendingFeeDisplay: calculatedPending > 0 ? formatINR(calculatedPending) : '₹0',
+        status: calculatedStatus,
+        feeBreakdown: nextBreakdown,
+        allMiscItems: finalMiscItems
+      };
+    });
+
+    if (!lookupId || !backendPayload || !cachePayload) {
+      alert('Unable to identify the student record to update.');
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/students/${encodeURIComponent(lookupId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(backendPayload)
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        throw new Error(result.message || 'Failed to update miscellaneous fee record.');
+      }
+    } catch (err) {
+      console.error('Error updating miscellaneous fee record:', err);
+      alert(err.message || 'Unable to save miscellaneous fee changes. Please try again.');
+      return;
+    }
+
+    syncSavedPaymentsCache(cacheRecordRef, cachePayload);
+    setFeeRecords(updatedRecords);
+    localStorage.setItem('vcas_real_fee_records', JSON.stringify(updatedRecords));
+    window.dispatchEvent(new Event('vcas_students_updated'));
+    window.dispatchEvent(new Event('storage'));
+    showToast('Miscellaneous fee record updated successfully');
+  };
+
   const handleEditFeeRecord = (row) => {
     if (!row) return;
 
-    const rowId = row._id || row.id || row.rollNo || row.name;
+    const rowId = row.mongoId || row._id || row.id || row.rollNo || row.name;
     const feeInfo = getFeeState(row);
     setEditingRowId(rowId);
     setInlineEditState({
@@ -705,6 +881,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         next.status = tot > 0 && nextPaid >= tot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending');
       } else if (field === 'paidFee' || field === 'totalFee') {
         const nextPaid = Number(next.paidFee) || 0;
+        if (field === 'paidFee' && nextPaid === 0) {
+          next.tuition = 0;
+          next.exam = 0;
+          next.transport = 0;
+          next.misc = 0;
+        }
         const tot = Number(next.totalFee) || 0;
         next.pendingFee = Math.max(0, tot - nextPaid);
         next.status = tot > 0 && nextPaid >= tot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending');
@@ -722,7 +904,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     let savedPayloadForCache = null;
 
     const updatedRecords = feeRecords.map(rec => {
-      const recKey = rec._id || rec.id || rec.rollNo || rec.name;
+      const recKey = rec.mongoId || rec._id || rec.id || rec.rollNo || rec.name;
       if (recKey !== targetRowId) return rec;
 
       const tuitionPaid = Number(inlineEditState.tuition || 0);
@@ -735,26 +917,93 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
 
       const explicitPaid = inlineEditState.paidFee !== undefined && inlineEditState.paidFee !== '' ? Number(inlineEditState.paidFee) : secPaid;
+      const effectiveTuitionPaid = explicitPaid === 0 ? 0 : tuitionPaid;
+      const effectiveExamPaid = explicitPaid === 0 ? 0 : examPaid;
+      const effectiveTransportPaid = explicitPaid === 0 ? 0 : transportPaid;
+      const effectiveMiscPaid = explicitPaid === 0 ? 0 : miscPaid;
       let explicitTotal = inlineEditState.totalFee !== undefined && inlineEditState.totalFee !== '' ? Number(inlineEditState.totalFee) : fixedAnnualFee;
       if (explicitTotal < explicitPaid) explicitTotal = explicitPaid;
       const explicitPending = Math.max(0, explicitTotal - explicitPaid);
 
       const rawStatus = String(inlineEditState.status || '').toLowerCase();
-      const nextStatus = rawStatus === 'paid' ? 'Paid' : (rawStatus === 'partial' ? 'Partial' : (rawStatus === 'overdue' ? 'Overdue' : (explicitPaid >= explicitTotal && explicitTotal > 0 ? 'Paid' : (explicitPaid > 0 ? 'Partial' : 'Pending'))));
+      // Status is derived from the money actually recorded. Selecting "Paid"
+      // in the dropdown cannot mark a student paid when no amount was collected.
+      const amountStatus = explicitTotal > 0 && explicitPaid >= explicitTotal
+        ? 'Paid'
+        : (explicitPaid > 0 ? 'Partial' : 'Pending');
+      const nextStatus = rawStatus === 'overdue' ? 'Overdue' : amountStatus;
 
-      // Preserve existing allMiscItems so misc fee breakdown is not lost on edit
-      const existingMiscItems = Array.isArray(rec.allMiscItems) && rec.allMiscItems.length > 0
+      // Keep allMiscItems in sync with the edited misc paid amount
+      const rawExistingMiscItems = Array.isArray(rec.allMiscItems) && rec.allMiscItems.length > 0
         ? rec.allMiscItems
         : (Array.isArray(rec.feeBreakdown?.misc?.items) ? rec.feeBreakdown.misc.items : []);
+      let existingMiscItems = [];
+      if (effectiveMiscPaid > 0 && rawExistingMiscItems.length > 0) {
+        const prevItemsPaid = rawExistingMiscItems.reduce((s, it) => s + Number(it?.paid ?? 0), 0);
+        if (effectiveMiscPaid === prevItemsPaid) {
+          existingMiscItems = rawExistingMiscItems;
+        } else if (rawExistingMiscItems.length === 1) {
+          const it = rawExistingMiscItems[0];
+          const amt = Math.max(Number(it?.amount ?? it?.total ?? 0), effectiveMiscPaid);
+          existingMiscItems = [{
+            ...it,
+            amount: amt,
+            paid: effectiveMiscPaid,
+            balance: Math.max(0, amt - effectiveMiscPaid),
+            status: effectiveMiscPaid >= amt && amt > 0 ? 'Paid' : 'Partial'
+          }];
+        } else {
+          let remaining = effectiveMiscPaid;
+          existingMiscItems = rawExistingMiscItems.reduce((acc, it, idx) => {
+            if (remaining <= 0) return acc;
+            const cap = Number(it?.amount ?? it?.total ?? it?.paid ?? 0);
+            const isLast = idx === rawExistingMiscItems.length - 1;
+            const itemPaid = isLast ? remaining : Math.min(remaining, cap > 0 ? cap : remaining);
+            remaining = Math.max(0, remaining - itemPaid);
+            const itemTotal = Math.max(cap, itemPaid);
+            acc.push({
+              ...it,
+              amount: itemTotal,
+              paid: itemPaid,
+              balance: Math.max(0, itemTotal - itemPaid),
+              status: itemPaid >= itemTotal && itemTotal > 0 ? 'Paid' : 'Partial'
+            });
+            return acc;
+          }, []);
+        }
+      }
 
       const nextBreakdown = {
-        tuition: { total: fixedAnnualFee, paid: tuitionPaid, pending: Math.max(0, fixedAnnualFee - tuitionPaid) },
-        exam: { total: examPaid, paid: examPaid, pending: 0 },
-        transport: { total: transportPaid, paid: transportPaid, pending: 0 },
+        tuition: {
+          total: Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, effectiveTuitionPaid),
+          paid: effectiveTuitionPaid,
+          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, effectiveTuitionPaid) - effectiveTuitionPaid)
+        },
+        exam: {
+          total: Math.max(Number(rec.feeBreakdown?.exam?.total || 0), effectiveExamPaid),
+          paid: effectiveExamPaid,
+          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.exam?.total || 0), effectiveExamPaid) - effectiveExamPaid)
+        },
+        transport: {
+          total: Math.max(Number(rec.feeBreakdown?.transport?.total || 0), effectiveTransportPaid),
+          paid: effectiveTransportPaid,
+          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.transport?.total || 0), effectiveTransportPaid) - effectiveTransportPaid)
+        },
         misc: {
-          total: miscPaid,
-          paid: miscPaid,
-          pending: 0,
+          total: Math.max(
+            Number(rec.feeBreakdown?.misc?.total || 0),
+            existingMiscItems.reduce((sum, item) => sum + Number(item?.amount ?? item?.total ?? item?.paid ?? 0), 0),
+            effectiveMiscPaid
+          ),
+          paid: effectiveMiscPaid,
+          pending: Math.max(
+            0,
+            Math.max(
+              Number(rec.feeBreakdown?.misc?.total || 0),
+              existingMiscItems.reduce((sum, item) => sum + Number(item?.amount ?? item?.total ?? item?.paid ?? 0), 0),
+              effectiveMiscPaid
+            ) - effectiveMiscPaid
+          ),
           name: rec.feeBreakdown?.misc?.name || 'Miscellaneous Fees',
           items: existingMiscItems
         }
@@ -780,6 +1029,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         dueDate: nextDueDate,
         feeStatus: nextStatus,
         totalFee: explicitTotal,
+        manualTotalEdit: true,
         paidFee: explicitPaid,
         pendingFee: explicitPending,
         feeBreakdown: nextBreakdown,
@@ -796,6 +1046,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         paid: explicitPaid,
         pending: explicitPending,
         status: nextStatus,
+        manualTotalEdit: true,
         feeBreakdown: nextBreakdown,
         allMiscItems: existingMiscItems
       };
@@ -823,71 +1074,45 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       };
     });
 
-    // Update the local payment cache (all possible lookup keys) so a page-refresh does not revert changes
-    if (savedPayloadForCache) {
-      try {
-        const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
-        const primaryKey = String(savedPayloadForCache.rollNo || savedPayloadForCache.id || savedPayloadForCache.mongoId || savedPayloadForCache.name || '').toUpperCase();
-        const cacheKeys = [
-          savedPayloadForCache.rollNo,
-          savedPayloadForCache.id,
-          savedPayloadForCache.mongoId,
-          savedPayloadForCache.name,
-          String(savedPayloadForCache.name || '').toLowerCase(),
-          primaryKey
-        ].filter(Boolean);
-        let updatedAny = false;
-        cacheKeys.forEach(k => {
-          const upper = String(k).toUpperCase();
-          if (savedPayments[k] || savedPayments[upper]) {
-            const key = savedPayments[upper] ? upper : k;
-            savedPayments[key] = {
-              ...savedPayments[key],
-              total: savedPayloadForCache.total,
-              paid: savedPayloadForCache.paid,
-              pending: savedPayloadForCache.pending,
-              status: savedPayloadForCache.status,
-              feeBreakdown: savedPayloadForCache.feeBreakdown,
-              allMiscItems: savedPayloadForCache.allMiscItems
-            };
-            updatedAny = true;
-          }
-        });
-        if (!updatedAny && primaryKey) {
-          savedPayments[primaryKey] = {
-            total: savedPayloadForCache.total,
-            paid: savedPayloadForCache.paid,
-            pending: savedPayloadForCache.pending,
-            status: savedPayloadForCache.status,
-            feeBreakdown: savedPayloadForCache.feeBreakdown,
-            allMiscItems: savedPayloadForCache.allMiscItems
-          };
-        }
-        localStorage.setItem('vcas_saved_fee_payments', JSON.stringify(savedPayments));
-      } catch (err) {
-        console.warn('Notice syncing local payment cache on inline edit:', err);
+    if (!savedLookupId || !savedPayloadForBackend || !savedPayloadForCache) {
+      alert('Unable to identify the student record to update.');
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/students/${encodeURIComponent(savedLookupId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(savedPayloadForBackend)
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        throw new Error(result.message || 'Failed to update the student fee record.');
       }
+    } catch (err) {
+      console.error('Error saving student fee record:', err);
+      alert(err.message || 'Unable to save the student fee record. Please try again.');
+      return;
+    }
+
+    // Update the local payment cache only after the database confirms the edit.
+    if (savedPayloadForCache) {
+      syncSavedPaymentsCache(savedPayloadForCache, {
+        total: savedPayloadForCache.total,
+        paid: savedPayloadForCache.paid,
+        pending: savedPayloadForCache.pending,
+        status: savedPayloadForCache.status,
+        feeBreakdown: savedPayloadForCache.feeBreakdown,
+        allMiscItems: savedPayloadForCache.allMiscItems
+      });
     }
 
     setFeeRecords(updatedRecords);
     localStorage.setItem('vcas_real_fee_records', JSON.stringify(updatedRecords));
     setEditingRowId(null);
     setInlineEditState({});
-
-    if (savedLookupId && savedPayloadForBackend) {
-      try {
-        const res = await fetch(`${API_BASE}/students/${encodeURIComponent(savedLookupId)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(savedPayloadForBackend)
-        });
-        if (!res.ok) {
-          console.warn('Backend sync returned non-OK on inline edit:', res.status);
-        }
-      } catch (err) {
-        console.warn('Backend sync warning on inline edit:', err);
-      }
-    }
+    window.dispatchEvent(new Event('vcas_students_updated'));
+    window.dispatchEvent(new Event('storage'));
 
     showToast('Student fee record updated successfully');
   };
@@ -982,50 +1207,39 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     localStorage.setItem('vcas_real_fee_records', JSON.stringify(updatedRecords));
 
     // 2. Keep the local payment cache in sync, otherwise it re-hydrates the deleted record on refresh
-    try {
-      const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
-      const lookupKeys = [
-        recordToDelete.rollNo,
-        recordToDelete.id,
-        sourceRecord.rollNo,
-        sourceRecord.id,
-        sourceRecord.studentId,
-        sourceRecord.regNo
-      ].filter(Boolean).map(k => String(k).trim().toLowerCase());
-
-      Object.keys(savedPayments).forEach(key => {
-        if (!lookupKeys.includes(key.trim().toLowerCase())) return;
-        if (deleteAll || remainingPaid <= 0) {
-          delete savedPayments[key];
-          return;
-        }
-        savedPayments[key] = {
-          ...savedPayments[key],
+    syncSavedPaymentsCache(
+      { ...sourceRecord, ...recordToDelete },
+      (deleteAll || remainingPaid <= 0)
+        ? null
+        : {
           total: nextTotal,
           paid: remainingPaid,
           pending: nextPending,
           status: nextStatus,
-          feeBreakdown: nextBreakdown
-        };
-      });
-      localStorage.setItem('vcas_saved_fee_payments', JSON.stringify(savedPayments));
-    } catch (err) {
-      console.warn('Notice syncing local payment cache on record deletion:', err);
-    }
+          feeBreakdown: nextBreakdown,
+          allMiscItems: feeKey === 'all' || feeKey === 'misc' ? [] : (sourceRecord.allMiscItems || [])
+        }
+    );
 
     // 3. Persist the cleared section to the database so a refresh cannot bring it back
     try {
-      const studentLookupId = sourceRecord.mongoId || recordToDelete.mongoId || recordToDelete.id || recordToDelete.rollNo;
+      const rawLookup = sourceRecord.mongoId || recordToDelete.mongoId || recordToDelete.id || recordToDelete.rollNo;
+      const studentLookupId = rawLookup && !String(rawLookup).startsWith('student_')
+        ? rawLookup
+        : (sourceRecord.rollNo || recordToDelete.rollNo || sourceRecord.id || recordToDelete.id);
       if (studentLookupId) {
-        await fetch(`${API_BASE}/students/${studentLookupId}`, {
+        await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            feeType: feeKey === 'all' || feeKey === 'misc' ? 'Tuition Fees' : (sourceRecord.feeType || 'Tuition Fees'),
             feeStatus: nextStatus,
             totalFee: nextTotal,
             paidFee: remainingPaid,
             pendingFee: nextPending,
             feeBreakdown: nextBreakdown,
+            allMiscItems: feeKey === 'all' || feeKey === 'misc' ? [] : (sourceRecord.allMiscItems || []),
+            ...(deleteAll ? { baseAmount: 0 } : {}),
             referenceNo: '',
             lastPaymentDate: ''
           })
@@ -1054,7 +1268,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const totalAmount = baseAmount + uniformFee + bookFee + fineAmount;
     const paidAmount = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
       ? parseFloat(entryFormData.paidAmount) || 0
-      : totalAmount; // If paidAmount not explicitly entered, treat full amount as paid
+      : 0; // Never auto-mark as paid: only a collected amount counts
     const pendingAmount = Math.max(0, totalAmount - paidAmount);
     const feeStatus = paidAmount > 0 && pendingAmount === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Pending');
     const activeFeeType = activeTab && ['Tuition Fees', 'Exam Fees', 'Transport Fees', 'Miscellaneous Fees'].includes(activeTab)
@@ -1073,11 +1287,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const feeKey = feeTypeName.toLowerCase().includes('exam') ? 'exam' : feeTypeName.toLowerCase().includes('transport') ? 'transport' : feeTypeName.toLowerCase().includes('misc') ? 'misc' : 'tuition';
 
     if (editingFeeRecord) {
+      let editedStudentRecord = null;
       const nextRecords = feeRecords.map(rec => {
         const matchesEditRecord = rec.id === editingFeeRecord.id || rec.rollNo === editingFeeRecord.rollNo || rec.mongoId === editingFeeRecord.mongoId;
         if (!matchesEditRecord) return rec;
 
-        let updatedMiscItems = Array.isArray(rec.allMiscItems) ? [...rec.allMiscItems] : (Array.isArray(rec.feeBreakdown?.misc?.items) ? [...rec.feeBreakdown.misc.items] : []);
+        let updatedMiscItems = [...pickMiscItems(rec.allMiscItems, rec.feeBreakdown?.misc?.items)];
         if (feeKey === 'misc') {
           const mItemName = entryFormData.miscFeeName || 'Miscellaneous Fees';
           const existingItemIdx = updatedMiscItems.findIndex(it => (it.feeType || it.name || '').toLowerCase() === mItemName.toLowerCase());
@@ -1098,7 +1313,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               amount: nextTot,
               paid: nextPaid,
               balance: Math.max(0, nextTot - nextPaid),
-              status: nextPaid >= nextTot ? 'Paid' : 'Partial',
+              status: nextTot > 0 && nextPaid >= nextTot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending'),
               date: payDate,
               receiptNo: finalReceiptNo || prevIt.receiptNo
             };
@@ -1212,38 +1427,30 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           feeBreakdown: nextBreakdown,
           allMiscItems: updatedMiscItems
         };
+        editedStudentRecord = updated;
         return updated;
       });
 
-      setFeeRecords(nextRecords);
-      localStorage.setItem('vcas_real_fee_records', JSON.stringify(nextRecords));
-      setEditingFeeRecord(null);
-      setViewMode('list');
-      setFeeTypeFilter('All');
-      setActiveTab('Exam Fees');
-      showToast(`${feeTypeName} updated successfully`);
-
-      const editedRecord = nextRecords.find(rec =>
-        rec.id === editingFeeRecord.id ||
-        rec.rollNo === editingFeeRecord.rollNo ||
-        rec.mongoId === editingFeeRecord.mongoId
-      );
+      if (!editedStudentRecord) {
+        alert('Unable to identify the student record to update.');
+        return;
+      }
 
       try {
         const studentLookupId = (editingFeeRecord?.mongoId && editingFeeRecord.mongoId.match(/^[0-9a-fA-F]{24}$/))
           ? editingFeeRecord.mongoId
           : (editingFeeRecord?.rollNo || rollNo || editingFeeRecord?.id || studentName);
         if (studentLookupId) {
-          await fetch(`${API_BASE}/students/${studentLookupId}`, {
+          const response = await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              feeStatus: calculatedStatus,
-              totalFee: calculatedTotal,
-              paidFee: calculatedPaid,
-              pendingFee: calculatedPending,
-              feeBreakdown: nextBreakdown,
-              allMiscItems: (editedRecord || editingFeeRecord)?.allMiscItems || [],
+              feeStatus: editedStudentRecord.status,
+              totalFee: editedStudentRecord.totalFee,
+              paidFee: editedStudentRecord.paidFee,
+              pendingFee: editedStudentRecord.pendingFee,
+              feeBreakdown: editedStudentRecord.feeBreakdown,
+              allMiscItems: editedStudentRecord.allMiscItems || [],
               lastPaymentDate: payDate,
               paymentMode: entryFormData.paymentMode || 'Online / UPI',
               referenceNo: txnRef,
@@ -1255,12 +1462,29 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               fine: fineAmount
             })
           });
-          window.dispatchEvent(new Event('vcas_students_updated'));
-          window.dispatchEvent(new Event('storage'));
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Failed to save the edited fee record.');
+          }
+        } else {
+          throw new Error('Unable to identify the student record to update.');
         }
       } catch (apiErr) {
-        console.warn('Backend sync warning while editing fee record:', apiErr);
+        console.error('Error saving edited fee record:', apiErr);
+        await fetchStudentsForFees();
+        alert(apiErr.message || 'Unable to save the edited fee record. Please try again.');
+        return;
       }
+
+      setFeeRecords(nextRecords);
+      localStorage.setItem('vcas_real_fee_records', JSON.stringify(nextRecords));
+      setEditingFeeRecord(null);
+      setViewMode('list');
+      setFeeTypeFilter('All');
+      setActiveTab('Exam Fees');
+      window.dispatchEvent(new Event('vcas_students_updated'));
+      window.dispatchEvent(new Event('storage'));
+      showToast(`${feeTypeName} updated successfully`);
       return;
     }
 
@@ -1279,7 +1503,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       if (matchRoll || matchName) {
         matched = true;
         targetMongoId = rec.mongoId;
-        let updatedMiscItems = Array.isArray(rec.allMiscItems) ? [...rec.allMiscItems] : (Array.isArray(rec.feeBreakdown?.misc?.items) ? [...rec.feeBreakdown.misc.items] : []);
+        let updatedMiscItems = [...pickMiscItems(rec.allMiscItems, rec.feeBreakdown?.misc?.items)];
         if (feeKey === 'misc') {
           const mItemName = entryFormData.miscFeeName || 'Miscellaneous Fees';
           const existingItemIdx = updatedMiscItems.findIndex(it => (it.feeType || it.name || '').toLowerCase() === mItemName.toLowerCase());
@@ -1300,7 +1524,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               amount: nextTot,
               paid: nextPaid,
               balance: Math.max(0, nextTot - nextPaid),
-              status: nextPaid >= nextTot ? 'Paid' : 'Partial',
+              status: nextTot > 0 && nextPaid >= nextTot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending'),
               date: payDate,
               receiptNo: finalReceiptNo || prevIt.receiptNo
             };
@@ -1339,16 +1563,29 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           })
         };
         const currentType = nextBreakdown[feeKey] || { total: 0, paid: 0, pending: 0 };
-        const newTypeTotal = Math.max(Number(currentType.total || 0), Number(totalAmount || 0));
-        const newTypePaid = Number(currentType.paid || 0) + Number(paidAmount || 0);
-        const resolvedTypeTotal = Math.max(newTypeTotal, newTypePaid);
-        nextBreakdown[feeKey] = {
-          total: resolvedTypeTotal,
-          paid: newTypePaid,
-          pending: Math.max(0, resolvedTypeTotal - newTypePaid),
-          name: feeKey === 'misc' ? (entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees') : currentType.name,
-          items: feeKey === 'misc' ? updatedMiscItems : (currentType.items || [])
-        };
+        if (feeKey === 'misc' && updatedMiscItems.length > 0) {
+          const miscItemTotal = updatedMiscItems.reduce((s, it) => s + Number(it.amount ?? it.total ?? it.paid ?? 0), 0);
+          const miscItemPaid = updatedMiscItems.reduce((s, it) => s + Number(it.paid ?? 0), 0);
+          const resolvedMiscTotal = Math.max(miscItemTotal, miscItemPaid);
+          nextBreakdown.misc = {
+            total: resolvedMiscTotal,
+            paid: miscItemPaid,
+            pending: Math.max(0, resolvedMiscTotal - miscItemPaid),
+            name: entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees',
+            items: updatedMiscItems
+          };
+        } else {
+          const newTypeTotal = Math.max(Number(currentType.total || 0), Number(totalAmount || 0));
+          const newTypePaid = Number(currentType.paid || 0) + Number(paidAmount || 0);
+          const resolvedTypeTotal = Math.max(newTypeTotal, newTypePaid);
+          nextBreakdown[feeKey] = {
+            total: resolvedTypeTotal,
+            paid: newTypePaid,
+            pending: Math.max(0, resolvedTypeTotal - newTypePaid),
+            name: feeKey === 'misc' ? (entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees') : currentType.name,
+            items: feeKey === 'misc' ? updatedMiscItems : (currentType.items || [])
+          };
+        }
 
         const deptFeeInfo = getDepartmentFixedFee(rec.department || entryFormData.department || rec.course || entryFormData.course);
         const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
@@ -1418,8 +1655,19 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         finalRecords = [updatedItem, ...nextRecords.filter(r => r !== updatedItem)];
       }
     } else {
+      const mItemName = entryFormData.miscFeeName || 'Miscellaneous Fees';
+      const initialMiscItems = feeKey === 'misc' ? [{
+        feeType: mItemName,
+        amount: totalAmount || paidAmount,
+        paid: paidAmount,
+        balance: Math.max(0, (totalAmount || paidAmount) - paidAmount),
+        status: paidAmount >= totalAmount && totalAmount > 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Pending'),
+        date: payDate,
+        receiptNo: finalReceiptNo
+      }] : [];
       const newRec = {
         id: rollNo || `STU${Date.now().toString().slice(-4)}`,
+        isCustomEntry: true,
         name: studentName || 'Student',
         rollNo: rollNo || 'STU001',
         course,
@@ -1455,8 +1703,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           tuition: { total: feeKey === 'tuition' ? totalAmount : 0, paid: feeKey === 'tuition' ? paidAmount : 0, pending: feeKey === 'tuition' ? pendingAmount : 0 },
           exam: { total: feeKey === 'exam' ? totalAmount : 0, paid: feeKey === 'exam' ? paidAmount : 0, pending: feeKey === 'exam' ? pendingAmount : 0 },
           transport: { total: feeKey === 'transport' ? totalAmount : 0, paid: feeKey === 'transport' ? paidAmount : 0, pending: feeKey === 'transport' ? pendingAmount : 0 },
-          misc: { total: feeKey === 'misc' ? totalAmount : 0, paid: feeKey === 'misc' ? paidAmount : 0, pending: feeKey === 'misc' ? pendingAmount : 0, name: entryFormData.miscFeeName || 'Miscellaneous Fees' }
-        }
+          misc: { total: feeKey === 'misc' ? totalAmount : 0, paid: feeKey === 'misc' ? paidAmount : 0, pending: feeKey === 'misc' ? pendingAmount : 0, name: mItemName, items: initialMiscItems }
+        },
+        allMiscItems: initialMiscItems
       };
       finalRecords = [newRec, ...nextRecords];
       matchedRecord = newRec;
@@ -1486,7 +1735,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         receiptNo: finalReceiptNo,
         referenceNo: txnRef,
         feeType: feeTypeName,
-        feeBreakdown: effectiveBreakdown
+        feeBreakdown: effectiveBreakdown,
+        allMiscItems: effectiveRecord?.allMiscItems || []
       };
 
       const keysToSync = [
@@ -1506,17 +1756,17 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       });
 
       localStorage.setItem('vcas_saved_fee_payments', JSON.stringify(savedPayments));
-      window.dispatchEvent(new Event('vcas_students_updated'));
-      window.dispatchEvent(new Event('storage'));
     } catch (err) {
       console.error('Failed to save to localStorage:', err);
     }
 
     // Persist to backend MongoDB via PUT /api/students/:id
     try {
-      const studentLookupId = (targetMongoId && targetMongoId.match(/^[0-9a-fA-F]{24}$/))
-        ? targetMongoId
-        : (rollNo || (matchedRecord && (matchedRecord.rollNo || matchedRecord.id)) || studentName || targetMongoId);
+      const studentLookupId = matchedRecord && !matchedRecord.isCustomEntry
+        ? ((targetMongoId && targetMongoId.match(/^[0-9a-fA-F]{24}$/))
+          ? targetMongoId
+          : (rollNo || matchedRecord.rollNo || matchedRecord.id || studentName))
+        : null;
       if (studentLookupId) {
         const studentBreakdown = {
           tuition: { total: 0, paid: 0, pending: 0 },
@@ -1560,7 +1810,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         if (persistedFeeTotal < persistedPaidAmount) persistedFeeTotal = persistedPaidAmount;
         const persistedPendingAmount = Math.max(0, persistedFeeTotal - persistedPaidAmount);
 
-        await fetch(`${API_BASE}/students/${studentLookupId}`, {
+        const putRes = await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1581,11 +1831,18 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             fine: fineAmount
           })
         });
+        const putResult = await putRes.json();
+        if (!putRes.ok || !putResult.success) {
+          throw new Error(putResult.message || 'Failed to save the fee collection.');
+        }
         window.dispatchEvent(new Event('vcas_students_updated'));
         window.dispatchEvent(new Event('storage'));
       }
     } catch (apiErr) {
-      console.warn('Backend sync warning (saved locally):', apiErr);
+      console.error('Error saving fee collection:', apiErr);
+      await fetchStudentsForFees();
+      alert(apiErr.message || 'Unable to save the fee collection. Please try again.');
+      return;
     }
 
     const recordForReceipt = matchedRecord || finalRecords[0] || {
@@ -1653,7 +1910,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     setShowRecordModal(true);
   };
 
-  const handleRecordPaymentSubmit = (e) => {
+  const handleRecordPaymentSubmit = async (e) => {
     e.preventDefault();
     const targetStudentId = selectedStudentForPay ? selectedStudentForPay.id : payFormData.studentId;
     const amountNum = parseFloat(payFormData.amount) || 0;
@@ -1668,6 +1925,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const finalReceiptNo = (payFormData.receiptNo || '').trim();
     const finalRefNo = (payFormData.referenceNo || '').trim();
 
+    const paymentSaveRequests = [];
     const nextRecords = feeRecords.map(rec => {
       if (rec.id === targetStudentId) {
         const deptFeeInfo = getDepartmentFixedFee(rec.department || existingStudent?.department || rec.course);
@@ -1716,7 +1974,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               amount: nextTot,
               paid: nextPaid,
               balance: Math.max(0, nextTot - nextPaid),
-              status: nextPaid >= nextTot ? 'Paid' : 'Partial',
+              status: nextTot > 0 && nextPaid >= nextTot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending'),
               date: today,
               receiptNo: finalReceiptNo || prevIt.receiptNo
             };
@@ -1733,7 +1991,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           }
 
           const miscItemTotal = nextMiscItems.reduce((s, it) => s + Number(it.amount ?? it.total ?? it.paid ?? 0), 0);
-          const miscItemPaid = nextMiscItems.reduce((s, it) => s + Number(it.paid ?? it.amount ?? 0), 0);
+          const miscItemPaid = nextMiscItems.reduce((s, it) => s + Number(it.paid ?? 0), 0);
           const resolvedMiscTotal = Math.max(miscItemTotal, miscItemPaid);
           nextBreakdown.misc = {
             ...nextBreakdown.misc,
@@ -1784,7 +2042,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             ? rec.mongoId
             : (rec.rollNo || rec.id || rec.studentId || rec.mongoId);
           if (lookupId) {
-            fetch(`${API_BASE}/students/${lookupId}`, {
+            paymentSaveRequests.push((async () => {
+              const response = await fetch(`${API_BASE}/students/${encodeURIComponent(lookupId)}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -1800,10 +2059,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 receiptNo: finalReceiptNo,
                 department: rec.department || existingStudent?.department || ''
               })
-            }).then(() => {
-              window.dispatchEvent(new Event('vcas_students_updated'));
-              window.dispatchEvent(new Event('storage'));
-            }).catch(console.error);
+              });
+              const result = await response.json();
+              if (!response.ok || !result.success) {
+                throw new Error(result.message || 'Failed to save the fee payment.');
+              }
+            })());
           }
         } catch (err) { }
 
@@ -1830,10 +2091,20 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       return rec;
     });
 
+    try {
+      await Promise.all(paymentSaveRequests);
+    } catch (err) {
+      console.error('Error saving fee payment:', err);
+      await fetchStudentsForFees();
+      alert(err.message || 'Unable to save the fee payment. Please try again.');
+      return;
+    }
+
     setFeeRecords(nextRecords);
     try {
       localStorage.setItem('vcas_real_fee_records', JSON.stringify(nextRecords));
       window.dispatchEvent(new Event('vcas_students_updated'));
+      window.dispatchEvent(new Event('storage'));
     } catch (e) { }
 
     const updatedRec = nextRecords.find(r => r.id === targetStudentId);
@@ -1843,57 +2114,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     if (updatedRec) {
       setSelectedReceiptStudent(updatedRec);
     }
-  };
-
-  const handleToggleFeeStatus = (targetStudentId) => {
-    const nextRecords = feeRecords.map(rec => {
-      if (rec.id === targetStudentId) {
-        const nextStatus = rec.status === 'Paid' ? 'Pending' : 'Paid';
-        const currentTotal = Number(rec.totalFee) || 0;
-        const nextPaid = nextStatus === 'Paid' ? currentTotal : 0;
-        const nextPending = nextStatus === 'Paid' ? 0 : currentTotal;
-
-        try {
-          const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
-          savedPayments[targetStudentId] = {
-            paid: nextPaid,
-            status: nextStatus
-          };
-          localStorage.setItem('vcas_saved_fee_payments', JSON.stringify(savedPayments));
-
-          const lookupId = (rec.mongoId && String(rec.mongoId).match(/^[0-9a-fA-F]{24}$/))
-            ? rec.mongoId
-            : (rec.rollNo || rec.id || rec.studentId || rec.mongoId);
-          if (lookupId) {
-            fetch(`${API_BASE}/students/${lookupId}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ feeStatus: nextStatus, paidFee: nextPaid, pendingFee: nextPending })
-            }).then(() => {
-              window.dispatchEvent(new Event('vcas_students_updated'));
-              window.dispatchEvent(new Event('storage'));
-            }).catch(console.error);
-          }
-        } catch (err) { }
-
-        return {
-          ...rec,
-          paidFee: nextPaid,
-          paidFeeDisplay: `₹${nextPaid.toLocaleString('en-IN')}`,
-          pendingFee: nextPending,
-          pendingFeeDisplay: nextPending > 0 ? `₹${nextPending.toLocaleString('en-IN')}` : '₹0',
-          status: nextStatus
-        };
-      }
-      return rec;
-    });
-
-    setFeeRecords(nextRecords);
-    try {
-      localStorage.setItem('vcas_real_fee_records', JSON.stringify(nextRecords));
-      window.dispatchEvent(new Event('vcas_students_updated'));
-    } catch (e) { }
-    showToast(`Fee status updated by staff for ${targetStudentId}`);
   };
 
   const handleDownloadReceipt = (studentRec) => {
@@ -2313,9 +2533,11 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     }
 
     let matchesDate = true;
-    if (dateFilter) {
+    if (fromDateFilter || toDateFilter) {
       const paymentDate = String(rec.lastPaymentDate || rec.paymentDate || rec.date || '').slice(0, 10);
-      matchesDate = paymentDate === dateFilter;
+      matchesDate = Boolean(paymentDate) &&
+        (!fromDateFilter || paymentDate >= fromDateFilter) &&
+        (!toDateFilter || paymentDate <= toDateFilter);
     }
 
     let matchesPayment = true;
@@ -2336,6 +2558,43 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
     return matchesSearch && matchesStatus && matchesCourse && matchesFeeType && matchesYear && matchesSem && matchesBatch && matchesDate && matchesPayment;
   });
+
+  const handleDownloadFeesCSV = () => {
+    const headers = [
+      'Payment Date', 'Student Name', 'Roll Number', 'Student ID', 'Department',
+      'Fee Type', 'Total Fee', 'Paid Fee', 'Pending Fee', 'Status',
+      'Payment Mode', 'Receipt Number', 'Reference Number'
+    ];
+    const escapeCsvValue = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredRecords.map(record => [
+      record.lastPaymentDate || record.paymentDate || record.date || '',
+      record.name || record.studentName || '',
+      record.rollNo || '',
+      record.studentId || record.id || '',
+      record.department || record.course || '',
+      record.feeType || '',
+      record.totalFee || 0,
+      record.paidFee || 0,
+      record.pendingFee || 0,
+      record.status || '',
+      record.paymentMode || record.paymentMethod || '',
+      record.receiptNo || '',
+      record.referenceNo || record.paymentRef || ''
+    ]);
+    const csv = '\uFEFF' + [headers, ...rows]
+      .map(row => row.map(escapeCsvValue).join(','))
+      .join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const rangeLabel = `${fromDateFilter || 'all'}_to_${toDateFilter || 'all'}`;
+    link.href = url;
+    link.download = `VCAS_Fees_${rangeLabel}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full font-sans">
@@ -2524,6 +2783,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               studentOptions={feeRecords}
               recordsList={feeRecords}
               onDeleteRecord={handleDeleteFeeRecord}
+              onUpdateMiscRecord={handleUpdateMiscRecord}
               user={user}
             />
           ) : (
@@ -2762,12 +3022,23 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
               <div className="flex items-center gap-2">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-xs text-slate-500 font-medium">From:</span>
                 <input
                   type="date"
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
+                  value={fromDateFilter}
+                  max={toDateFilter || undefined}
+                  onChange={(e) => setFromDateFilter(e.target.value)}
                   className="bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 py-1.5 px-2 focus:outline-none focus:border-blue-500 cursor-pointer"
-                  title="Filter by payment date"
+                  aria-label="Filter fees from date"
+                />
+                <span className="text-xs text-slate-500 font-medium">To:</span>
+                <input
+                  type="date"
+                  value={toDateFilter}
+                  min={fromDateFilter || undefined}
+                  onChange={(e) => setToDateFilter(e.target.value)}
+                  className="bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 py-1.5 px-2 focus:outline-none focus:border-blue-500 cursor-pointer"
+                  aria-label="Filter fees to date"
                 />
               </div>
 
@@ -2787,7 +3058,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 </select>
               </div>
 
-              {(searchTerm || feeTypeFilter !== 'All' || statusFilter !== 'All' || courseFilter !== 'All' || yearFilter !== 'All' || semFilter !== 'All' || batchFilter !== 'All' || dateFilter || paymentFilter !== 'All') && (
+              {(searchTerm || feeTypeFilter !== 'All' || statusFilter !== 'All' || courseFilter !== 'All' || yearFilter !== 'All' || semFilter !== 'All' || batchFilter !== 'All' || fromDateFilter || toDateFilter || paymentFilter !== 'All') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2798,7 +3069,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     setYearFilter('All');
                     setSemFilter('All');
                     setBatchFilter('All');
-                    setDateFilter('');
+                    setFromDateFilter('');
+                    setToDateFilter('');
                     setPaymentFilter('All');
                   }}
                   className="px-2.5 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
@@ -2808,6 +3080,16 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                   <span>Reset</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handleDownloadFeesCSV}
+                disabled={filteredRecords.length === 0}
+                className="px-3 py-1.5 bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                title="Download the currently filtered fee records as CSV"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Fees</span>
+              </button>
             </div>
           </div>
 
@@ -2835,7 +3117,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
                   {filteredRecords.length > 0 ? (
                     filteredRecords.map((row, idx) => {
-                      const rowKey = row._id || row.id || row.rollNo || idx;
+                      const rowKey = row.mongoId || row._id || `${row.id || row.rollNo || row.name || 'row'}-${idx}`;
                       const isEditing = editingRowId === rowKey;
 
                       return isEditing ? (
@@ -3031,18 +3313,19 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                           {/* Miscellaneous */}
                           {(() => {
                             const miscBreakdown = row.feeBreakdown?.misc || {};
-                            const miscItems = normalizeMiscFeeItems(
+                            const miscTotal = Number(miscBreakdown.paid || 0);
+                            const miscCleared = miscBreakdown.paid !== undefined && miscTotal === 0 && Number(miscBreakdown.total || 0) === 0;
+                            const miscItems = miscCleared ? [] : normalizeMiscFeeItems(
                               (row.allMiscItems && row.allMiscItems.length > 0)
                                 ? row.allMiscItems
                                 : (miscBreakdown.items && miscBreakdown.items.length > 0 ? miscBreakdown.items : []),
                               miscFeeStructure
                             );
-                            const miscTotal = Number(miscBreakdown.paid || 0);
                             const tooltipLines = miscItems.length > 0
                               ? miscItems.map(it => `${it.feeType || it.name || 'Misc'}: ₹${Number(it.paid ?? it.amount ?? 0).toLocaleString('en-IN')}`).join('\n')
                               : (miscBreakdown.name && miscBreakdown.name !== 'Miscellaneous Fees'
-                                  ? `${miscBreakdown.name}: ₹${miscTotal.toLocaleString('en-IN')}`
-                                  : 'Miscellaneous Fees');
+                                ? `${miscBreakdown.name}: ₹${miscTotal.toLocaleString('en-IN')}`
+                                : 'Miscellaneous Fees');
                             return (
                               <td className="py-4 px-5 font-bold text-teal-600" title={tooltipLines}>
                                 {miscItems.length > 0 ? (
@@ -3097,8 +3380,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                           <td className="py-4 px-5">
                             <button
                               type="button"
-                              onClick={() => handleToggleFeeStatus(row.id)}
-                              title="Click to mark as Paid or Pending"
+                              onClick={() => handleOpenPayModal(row)}
+                              title="Record a payment"
                               className="cursor-pointer transition-transform active:scale-95"
                             >
                               {getFeeState(row).total > 0 && getFeeState(row).pending === 0 && getFeeState(row).paid > 0 ? (
@@ -3343,8 +3626,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     required
                   >
                     <option value="">Select a student...</option>
-                    {feeRecords.map(rec => (
-                      <option key={rec.id} value={rec.id}>
+                    {feeRecords.map((rec, idx) => (
+                      <option key={rec.mongoId || rec._id || `${rec.id || 'rec'}-${idx}`} value={rec.id}>
                         {rec.name} ({rec.id}) - Pending: {rec.pendingFeeDisplay}
                       </option>
                     ))}
@@ -3615,8 +3898,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 {(() => {
                   const rMisc = selectedReceiptStudent.feeBreakdown?.misc || {};
                   const rMiscPaid = Number(rMisc.paid || 0);
+                  const rMiscCleared = rMisc.paid !== undefined && rMiscPaid === 0 && Number(rMisc.total || 0) === 0;
                   const rMiscName = rMisc.name || selectedReceiptStudent.miscFeeName || 'Miscellaneous Fees';
-                  const rMiscItems = normalizeMiscFeeItems(
+                  const rMiscItems = rMiscCleared ? [] : normalizeMiscFeeItems(
                     (selectedReceiptStudent.allMiscItems && selectedReceiptStudent.allMiscItems.length > 0)
                       ? selectedReceiptStudent.allMiscItems
                       : (rMisc.items && rMisc.items.length > 0 ? rMisc.items : []),

@@ -20,7 +20,11 @@ export default function StaffMyClasses({ staffUser }) {
   const [filterDept, setFilterDept] = useState('All');
   const [filterYear, setFilterYear] = useState('All');
   const [filterSem, setFilterSem] = useState('All');
+  const [filterStaffId, setFilterStaffId] = useState('All');
   const [adminDepartments, setAdminDepartments] = useState([]);
+  const [departmentStaffList, setDepartmentStaffList] = useState([]);
+  const [availableSubjects, setAvailableSubjects] = useState([]);
+  const [selectedCatalogSubject, setSelectedCatalogSubject] = useState('');
 
   // Student selection & Subject Assignment state
   const [selectedStudentsToAssign, setSelectedStudentsToAssign] = useState(new Set());
@@ -47,7 +51,9 @@ export default function StaffMyClasses({ staffUser }) {
     year: 2,
     section: 'A',
     credits: 3,
-    room: ''
+    room: '',
+    staffId: staffUser?.staffId || '',
+    staffName: staffUser?.name || ''
   });
 
   // Enroll Student Modal State
@@ -69,7 +75,7 @@ export default function StaffMyClasses({ staffUser }) {
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [editError, setEditError] = useState('');
   const [editForm, setEditForm] = useState({
-    name: '', section: '', year: 2, semester: 4, credits: 3, room: ''
+    name: '', section: '', year: 2, semester: 4, credits: 3, room: '', staffId: '', staffName: ''
   });
 
   // Success Feedback
@@ -161,6 +167,60 @@ export default function StaffMyClasses({ staffUser }) {
     }
   };
 
+  // Fetch department staffs list for HOD assignment & display
+  const fetchDepartmentStaff = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/staff`);
+      const data = await res.json();
+      const rows = Array.isArray(data?.data)
+        ? data.data
+        : (Array.isArray(data?.staff) ? data.staff : []);
+
+      const myDept = (staffUser?.department || '').trim().toLowerCase();
+      const filtered = (isAdminUser || isSuperAdminUser || !myDept)
+        ? rows
+        : rows.filter(s => {
+            const sDept = (s?.department || '').trim().toLowerCase();
+            return sDept === myDept || sDept.includes(myDept) || myDept.includes(sDept);
+          });
+
+      const listToUse = (filtered.length > 0 ? filtered : rows)
+        .slice()
+        .sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
+      setDepartmentStaffList(listToUse);
+    } catch (err) {
+      console.error('Error fetching department staff:', err);
+      setDepartmentStaffList([]);
+    }
+  };
+
+  // Fetch available curriculum subjects from Subject catalog
+  const fetchAvailableSubjects = async () => {
+    try {
+      const deptParam = (!isAdminUser && !isSuperAdminUser && staffUser?.department)
+        ? `?department=${encodeURIComponent(staffUser.department)}`
+        : '';
+      const res = await fetch(`${API_BASE}/subjects${deptParam}`);
+      const data = await res.json();
+      let list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+
+      // Fallback to all subjects if department-filtered query returned empty
+      if (list.length === 0 && deptParam) {
+        const allRes = await fetch(`${API_BASE}/subjects`);
+        const allData = await allRes.json();
+        list = Array.isArray(allData?.data) ? allData.data : (Array.isArray(allData) ? allData : []);
+      }
+
+      const sorted = list
+        .slice()
+        .sort((a, b) => String(a?.code || '').localeCompare(String(b?.code || '')));
+      setAvailableSubjects(sorted);
+    } catch (err) {
+      console.error('Error fetching available subjects:', err);
+      setAvailableSubjects([]);
+    }
+  };
+
   // Fetch marksheet for a class
   const fetchMarksheetForClass = async (classCode) => {
     if (!classCode) return;
@@ -184,7 +244,9 @@ export default function StaffMyClasses({ staffUser }) {
     fetchClasses();
     fetchRegisteredStudents();
     fetchDepartments();
-  }, [staffUser?.staffId]);
+    fetchDepartmentStaff();
+    fetchAvailableSubjects();
+  }, [staffUser?.staffId, staffUser?.department]);
 
   // Load marksheet when a class is expanded
   useEffect(() => {
@@ -248,9 +310,16 @@ export default function StaffMyClasses({ staffUser }) {
         const numT = parseInt(String(filterSem).replace(/\D/g, ''), 10) || 0;
         if (numT && numS !== numT) return false;
       }
+      // Staff filter (for HOD view)
+      if (filterStaffId && filterStaffId !== 'All') {
+        const selectedStaff = departmentStaffList.find(s => String(s.staffId || s._id) === String(filterStaffId));
+        const matchesId = String(cls.staffId || '').trim().toLowerCase() === String(filterStaffId).trim().toLowerCase();
+        const matchesName = selectedStaff?.name && String(cls.staffName || '').trim().toLowerCase() === String(selectedStaff.name).trim().toLowerCase();
+        if (!matchesId && !matchesName) return false;
+      }
       return true;
     });
-  }, [classes, filterDept, filterYear, filterSem]);
+  }, [classes, filterDept, filterYear, filterSem, filterStaffId, departmentStaffList]);
 
   // Active target subject to assign students to
   const activeAssignClass = useMemo(() => {
@@ -646,17 +715,27 @@ export default function StaffMyClasses({ staffUser }) {
 
     try {
       setIsSubmittingClass(true);
+      const selectedStaff = departmentStaffList.find(
+        s => String(s.staffId || s._id) === String(newClass.staffId || '')
+      );
+      const assignedStaffId = (isHod || isAdminUser || isSuperAdminUser)
+        ? (selectedStaff?.staffId || newClass.staffId || staffUser.staffId)
+        : staffUser.staffId;
+      const assignedStaffName = (isHod || isAdminUser || isSuperAdminUser)
+        ? (selectedStaff?.name || newClass.staffName || staffUser.name)
+        : staffUser.name;
+
       const payload = {
         code: newClass.code.trim().toUpperCase(),
         name: newClass.name.trim(),
-        dept: staffUser.department || 'General',
+        dept: staffUser.department || selectedStaff?.department || 'General',
         semester: Number(newClass.semester),
         year: Number(newClass.year),
         section: (newClass.section || 'A').trim().toUpperCase(),
         credits: Number(newClass.credits) || 3,
         room: (newClass.room || '').trim(),
-        staffId: staffUser.staffId,
-        staffName: staffUser.name,
+        staffId: assignedStaffId,
+        staffName: assignedStaffName,
         students: []
       };
 
@@ -674,6 +753,7 @@ export default function StaffMyClasses({ staffUser }) {
 
       showFeedback(`Subject ${data.class.code} – "${data.class.name}" added successfully!`);
       setIsAddClassOpen(false);
+      setSelectedCatalogSubject('');
       setNewClass({
         name: '',
         code: '',
@@ -681,9 +761,12 @@ export default function StaffMyClasses({ staffUser }) {
         year: 2,
         section: 'A',
         credits: 3,
-        room: ''
+        room: '',
+        staffId: staffUser?.staffId || '',
+        staffName: staffUser?.name || ''
       });
       fetchClasses();
+      fetchAvailableSubjects();
     } catch (err) {
       setClassError('Network error connecting to backend: ' + err.message);
     } finally {
@@ -702,6 +785,8 @@ export default function StaffMyClasses({ staffUser }) {
       semester: cls.semester || 4,
       credits: cls.credits || 3,
       room: cls.room || '',
+      staffId: cls.staffId || '',
+      staffName: cls.staffName || '',
     });
     setEditingClass(cls);
   };
@@ -722,6 +807,10 @@ export default function StaffMyClasses({ staffUser }) {
           semester: Number(editForm.semester),
           credits: Number(editForm.credits),
           room: editForm.room.trim(),
+          ...((isHod || isAdminUser || isSuperAdminUser) && editForm.staffId ? {
+            staffId: editForm.staffId,
+            staffName: editForm.staffName
+          } : {}),
         }),
       });
       const data = await res.json();
@@ -863,6 +952,14 @@ export default function StaffMyClasses({ staffUser }) {
           type="button"
           onClick={() => {
             setClassError('');
+            const preStaff = filterStaffId !== 'All'
+              ? departmentStaffList.find(s => String(s.staffId || s._id) === String(filterStaffId))
+              : null;
+            setNewClass(prev => ({
+              ...prev,
+              staffId: preStaff?.staffId || staffUser?.staffId || '',
+              staffName: preStaff?.name || staffUser?.name || ''
+            }));
             setIsAddClassOpen(true);
           }}
           className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto cursor-pointer"
@@ -890,6 +987,119 @@ export default function StaffMyClasses({ staffUser }) {
           </div>
         ))}
       </div>
+
+      {/* HOD Department Staffs List */}
+      {(isHod || isAdminUser || isSuperAdminUser) && departmentStaffList.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                <UserCheck className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  {staffUser?.department ? `${staffUser.department} Department Staffs` : 'Department Staffs'} ({departmentStaffList.length})
+                </h3>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  Click a staff member to filter their assigned subjects, or click + to add and assign a subject directly to them
+                </p>
+              </div>
+            </div>
+            {filterStaffId !== 'All' && (
+              <button
+                type="button"
+                onClick={() => setFilterStaffId('All')}
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3 h-3" /> Show All Staff
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterStaffId('All')}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                filterStaffId === 'All'
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span>All Staff</span>
+              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                filterStaffId === 'All' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {classes.length}
+              </span>
+            </button>
+
+            {departmentStaffList.map(staff => {
+              const sId = staff.staffId || staff._id;
+              const isSelected = String(filterStaffId) === String(sId);
+              const assignedCount = classes.filter(c =>
+                String(c.staffId || '').trim().toLowerCase() === String(sId).trim().toLowerCase() ||
+                (staff.name && String(c.staffName || '').trim().toLowerCase() === String(staff.name).trim().toLowerCase())
+              ).length;
+              const isStaffHod = looksLikeHod(staff.role) || looksLikeHod(staff.designation) || staff.isHod === true;
+
+              return (
+                <div
+                  key={sId}
+                  className={`flex items-center gap-1.5 rounded-xl border p-1 pl-3 transition-all ${
+                    isSelected
+                      ? 'bg-indigo-50 border-indigo-400 shadow-xs'
+                      : 'bg-slate-50/70 border-slate-200 hover:border-indigo-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFilterStaffId(isSelected ? 'All' : sId)}
+                    className="flex items-center gap-2 text-left cursor-pointer py-1"
+                  >
+                    <div className="leading-tight">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-xs font-bold ${isSelected ? 'text-indigo-900' : 'text-slate-800'}`}>
+                          {staff.name}
+                        </span>
+                        {isStaffHod && (
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                            HOD
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 font-medium">
+                        {sId}{staff.designation ? ` � ${staff.designation}` : ''}
+                      </p>
+                    </div>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                      isSelected ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200'
+                    }`}>
+                      {assignedCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title={`Add & assign subject to ${staff.name}`}
+                    onClick={() => {
+                      setClassError('');
+                      setNewClass(prev => ({
+                        ...prev,
+                        staffId: sId,
+                        staffName: staff.name || ''
+                      }));
+                      setIsAddClassOpen(true);
+                    }}
+                    className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ── Section 1: Department, Year & Semester Subject-Side Filter & Student Assignment ── */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
@@ -1232,6 +1442,12 @@ export default function StaffMyClasses({ staffUser }) {
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
                         {cls.dept || staffUser.department}
                       </span>
+                      {(cls.staffName || cls.staffId) && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center gap-1">
+                          <UserCheck className="w-3 h-3" />
+                          {cls.staffName || cls.staffId}
+                        </span>
+                      )}
                       {ms && (
                         <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${msStatus === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                             msStatus.includes('Pending') ? 'bg-amber-50 text-amber-700 border-amber-200' :
@@ -1680,6 +1896,79 @@ export default function StaffMyClasses({ staffUser }) {
             )}
 
             <form onSubmit={handleCreateClass} className="space-y-4">
+              {(isHod || isAdminUser || isSuperAdminUser) && availableSubjects.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Available Subjects
+                    <span className="ml-1 text-[11px] font-normal text-slate-400">(Select or type new below)</span>
+                  </label>
+                  <select
+                    value={selectedCatalogSubject}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setSelectedCatalogSubject(code);
+                      if (!code) return;
+                      const matched = availableSubjects.find(s => String(s.code || '').toUpperCase() === code.toUpperCase());
+                      if (matched) {
+                        const semNum = parseInt(String(matched.sem || '').replace(/\D/g, ''), 10) || 4;
+                        setNewClass(prev => ({
+                          ...prev,
+                          name: matched.name || prev.name,
+                          code: (matched.code || '').toUpperCase(),
+                          year: Number(matched.year) || prev.year,
+                          semester: semNum,
+                          credits: Number(matched.credits) || prev.credits,
+                        }));
+                      }
+                    }}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                  >
+                    <option value="">-- Select Available Subject (or enter custom below) --</option>
+                    {availableSubjects.map(subj => (
+                      <option key={subj._id || subj.code} value={subj.code}>
+                        {subj.code} - {subj.name}{subj.year ? ` (Yr ${subj.year}` : ''}{subj.sem ? `, ${subj.sem})` : (subj.year ? ')' : '')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {(isHod || isAdminUser || isSuperAdminUser) && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assign to Department Staff *
+                  </label>
+                  <select
+                    value={newClass.staffId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const matched = departmentStaffList.find(s => String(s.staffId || s._id) === String(val));
+                      setNewClass({
+                        ...newClass,
+                        staffId: val,
+                        staffName: matched?.name || ''
+                      });
+                    }}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                  >
+                    {departmentStaffList.length === 0 ? (
+                      <option value={staffUser?.staffId || ''}>
+                        {staffUser?.name || 'Current HOD'} ({staffUser?.staffId || ''})
+                      </option>
+                    ) : (
+                      departmentStaffList.map(staff => {
+                        const sId = staff.staffId || staff._id;
+                        return (
+                          <option key={sId} value={sId}>
+                            {staff.name} ({sId}){staff.designation ? ` � ${staff.designation}` : ''}
+                          </option>
+                        );
+                      })
+                    )}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Subject Name *</label>
                 <input
@@ -1907,6 +2196,37 @@ export default function StaffMyClasses({ staffUser }) {
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-amber-500 transition-all"
                 />
               </div>
+
+              {(isHod || isAdminUser || isSuperAdminUser) && departmentStaffList.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Department Staff
+                  </label>
+                  <select
+                    value={editForm.staffId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const matched = departmentStaffList.find(s => String(s.staffId || s._id) === String(val));
+                      setEditForm({
+                        ...editForm,
+                        staffId: val,
+                        staffName: matched?.name || ''
+                      });
+                    }}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="">-- Select Staff --</option>
+                    {departmentStaffList.map(staff => {
+                      const sId = staff.staffId || staff._id;
+                      return (
+                        <option key={sId} value={sId}>
+                          {staff.name} ({sId}){staff.designation ? ` - ${staff.designation}` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
 
               <div className="flex items-center gap-3 pt-2">
                 <button

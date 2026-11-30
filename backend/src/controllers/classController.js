@@ -477,12 +477,33 @@ exports.updateClass = async (req, res) => {
     if (year !== undefined) targetClass.year = Number(year);
     if (section) targetClass.section = section.trim().toUpperCase();
     if (credits !== undefined) targetClass.credits = Number(credits);
-    if (newStaffId) targetClass.staffId = newStaffId.trim();
+    if (newStaffId) {
+      targetClass.staffId = newStaffId.trim();
+      if (staffName === undefined) {
+        const assignedStaff = await Staff.findOne({ staffId: targetClass.staffId });
+        if (assignedStaff?.name) targetClass.staffName = assignedStaff.name;
+      }
+    }
     if (staffName !== undefined) targetClass.staffName = staffName.trim();
     if (room !== undefined) targetClass.room = room.trim();
     if (academicYear !== undefined) targetClass.academicYear = academicYear.trim();
 
     await targetClass.save();
+
+    // Sync updated subject name / faculty to Subject catalog
+    try {
+      const existingSubject = await Subject.findOne({ code: targetClass.code });
+      if (existingSubject) {
+        if (name) existingSubject.name = targetClass.name;
+        if (dept) existingSubject.department = targetClass.dept;
+        if (year !== undefined) existingSubject.year = Number(targetClass.year);
+        if (semester !== undefined) existingSubject.sem = `Sem ${targetClass.semester}`;
+        if (targetClass.staffName) existingSubject.faculty = targetClass.staffName;
+        await existingSubject.save();
+      }
+    } catch (syncErr) {
+      console.error('Error syncing updated class to subject catalog:', syncErr.message);
+    }
 
     res.status(200).json({
       success: true,

@@ -61,13 +61,18 @@ const ensureSubmissionsForAssignment = async (assignment) => {
       const isPastDue = assignment.dueDate ? new Date(assignment.dueDate + 'T23:59:59') < new Date() : false;
       let modified = false;
       if (isPastDue) {
-        assignment.studentSubmissions.forEach(sub => {
-          if (sub.status === 'Pending Submission' || sub.status === 'Not Submitted' || sub.status === 'Pending') {
-            sub.status = 'Not Submitted (Overdue)';
-            modified = true;
-          }
-        });
-        if (modified) await assignment.save();
+        const pendingStatuses = ['Pending Submission', 'Not Submitted', 'Pending'];
+        modified = assignment.studentSubmissions.some(sub => pendingStatuses.includes(sub.status));
+        if (modified) {
+          await Assignment.updateOne(
+            { _id: assignment._id },
+            { $set: { 'studentSubmissions.$[submission].status': 'Not Submitted (Overdue)' } },
+            { arrayFilters: [{ 'submission.status': { $in: pendingStatuses } }] }
+          );
+          assignment.studentSubmissions.forEach(sub => {
+            if (pendingStatuses.includes(sub.status)) sub.status = 'Not Submitted (Overdue)';
+          });
+        }
       }
       return assignment;
     }
@@ -96,11 +101,28 @@ const ensureSubmissionsForAssignment = async (assignment) => {
   return assignment;
 };
 
+const ensureAssignmentsNeedSubmissionSync = async (assignments) => {
+  const pendingStatuses = new Set(['Pending Submission', 'Not Submitted', 'Pending']);
+  const now = new Date();
+  const assignmentsToSync = assignments.filter(assignment => {
+    const submissions = assignment.studentSubmissions;
+    if (!Array.isArray(submissions) || submissions.length === 0) return true;
+
+    const isPastDue = assignment.dueDate
+      ? new Date(`${assignment.dueDate}T23:59:59`) < now
+      : false;
+    return isPastDue && submissions.some(submission => pendingStatuses.has(submission.status));
+  });
+
+  await Promise.all(assignmentsToSync.map(ensureSubmissionsForAssignment));
+};
+
 // GET /api/assignments - list all assignments across all staff (for admin)
 const getAllAssignments = async (req, res) => {
   try {
-    const { department, status, search, staffId } = req.query;
+    const { department, status, search, staffId, summary, limit } = req.query;
     const query = {};
+    const summaryOnly = summary === 'true';
     if (staffId) {
       query.staffId = staffId;
     }
@@ -120,9 +142,35 @@ const getAllAssignments = async (req, res) => {
         { staffId: regex }
       ];
     }
-    const records = await Assignment.find(query).sort({ createdAt: -1 });
-    await Promise.all(records.map(r => ensureSubmissionsForAssignment(r)));
+    const projection = summaryOnly ? 'title subjectName subjectCode department createdAt' : undefined;
+    const recordsProjection = summaryOnly
+      ? projection
+      : '-attachmentData -studentSubmissions.fileData';
+    const recordsQuery = Assignment.find(query, recordsProjection).sort({ createdAt: -1 });
+    if (summaryOnly) {
+      const requestedLimit = Number.parseInt(limit, 10);
+      recordsQuery.limit(Number.isFinite(requestedLimit) && requestedLimit > 0
+        ? Math.min(requestedLimit, 20)
+        : 3);
+    }
+    const records = await recordsQuery;
+    if (!summaryOnly) {
+      await ensureAssignmentsNeedSubmissionSync(records);
+    }
     res.json({ success: true, data: records });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/assignments/id/:id - load a single assignment including its file data
+const getAssignmentDetails = async (req, res) => {
+  try {
+    const assignment = await Assignment.findById(req.params.id);
+    if (!assignment) {
+      return res.status(404).json({ success: false, message: 'Assignment not found' });
+    }
+    res.json({ success: true, data: assignment });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -133,7 +181,7 @@ const listAssignments = async (req, res) => {
   try {
     const { staffId } = req.params;
     const records = await Assignment.find({ staffId }).sort({ createdAt: -1 });
-    await Promise.all(records.map(r => ensureSubmissionsForAssignment(r)));
+    await ensureAssignmentsNeedSubmissionSync(records);
     res.json({ success: true, data: records });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -752,6 +800,7 @@ const submitStudentAssignment = async (req, res) => {
 
 module.exports = { 
   getAllAssignments, 
+  getAssignmentDetails,
   listAssignments, 
   createAssignment, 
   toggleStatus, 

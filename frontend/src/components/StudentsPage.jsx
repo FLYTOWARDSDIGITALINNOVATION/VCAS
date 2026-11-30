@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import ModalPortal from './ModalPortal';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
+import { downloadStructuredPdf } from '../utils/pdfExport';
 
 function getStudentIdentifier(student) {
   if (!student) return '';
@@ -568,74 +569,74 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
     const loginId = student.loginId || regNo;
     const dobPw = student.dob || `${regNo.toLowerCase()}@2026`;
 
-    const content = `
-================================================================================
-          VIVEKANANDA COLLEGE OF ARTS & SCIENCE
-          (AFFILIATED TO MANONMANIAM SUNDARANAR UNIVERSITY)
-                      VELLALANKULAM, TAMIL NADU
-                  OFFICIAL STUDENT SLIP & CREDENTIAL PASS
-================================================================================
-Generated On        : ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
-Issued By           : Super Administrator (VCAS Master Auth Controller)
-Security Level      : RESTRICTED / STUDENT ACCESS
---------------------------------------------------------------------------------
-PORTAL ACCESS CREDENTIALS:
-  Portal Login URL  : http://localhost:5173/login
-  Role              : Student
-  Register Number   : ${regNo}
-  Login ID          : ${loginId}
-  Password (DOB)    : ${dobPw}
-  Registered Mobile : ${student.phone}
-
-ACADEMIC PARTICULARS:
-  Student Name      : ${student.name}
-  Reg No            : ${regNo}
-  Roll Number       : ${student.rollNo || '—'}
-  Year of Study     : ${student.year || '1st Year'}
-  Course / Degree   : ${student.course}
-  Department        : ${student.department}
-  Current Semester  : ${student.sem}
-  Enrollment Status : ${student.status}
-  Attendance Rate   : ${student.attendance}%
-  Fee Clearance     : ${student.feeStatus}
-
-STUDENT INFORMATION & STATUTORY PARTICULARS:
-  Date of Birth     : ${student.dob || '—'}
-  Aadhaar Number    : ${student.aadhaar || '—'}
-  PAN Number        : ${student.pan || '—'}
-  EMIS Number       : ${student.emisNumber || '—'}
-  Driving License   : ${student.drivingLicense || '—'}
-  Nationality       : ${student.nationality || 'Indian'}
-  Caste & Community : ${student.caste || student.casteCommunity || '—'}
-  Religion          : ${student.religion || 'Hindu'}
-  Course Admitted   : ${student.courseAdmitted || student.course || '—'}
-  Donation          : ${student.donation || 'Nil'}
-
-ACADEMIC RECORDS:
-  10th Std Record   : ${student.tenthMarks || '—'}
-  12th Std Record   : ${student.twelfthMarks || '—'}
-
-BANK ACCOUNT DETAILS:
-  Bank Name         : ${student.bankName || '—'}
-  Account Number    : ${student.bankAccountNo || '—'}
-  IFSC Code         : ${student.ifscCode || '—'}
-  Branch            : ${student.bankBranch || '—'}
---------------------------------------------------------------------------------
-CONFIDENTIALITY NOTICE:
-This credential document is issued under the authorization of the Super Administrator.
-Unauthorized reproduction or distribution is strictly prohibited.
-================================================================================
-    `.trim();
-
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Student_Slip_${regNo}_${student.name.replace(/[^a-zA-Z0-9]/g, '_')}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadStructuredPdf({
+      title: 'Official Student Slip & Credential Pass',
+      meta: [
+        ['Generated On', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })],
+        ['Issued By', 'Super Administrator'],
+        ['Ref', `VCAS-SLIP-${regNo}`],
+      ],
+      highlightTitle: 'Portal Access Credentials (Restricted / Student Access)',
+      highlightItems: [
+        ['Register Number', regNo],
+        ['Roll Number', student.rollNo || '—'],
+        ['Login ID', loginId],
+        ['Password (DOB)', dobPw],
+      ],
+      sections: [
+        {
+          title: '1. Academic Particulars',
+          rows: [
+            ['Student Name', student.name],
+            ['Register Number', regNo],
+            ['Roll Number', student.rollNo || '—'],
+            ['Year of Study', student.year || '1st Year'],
+            ['Course / Degree', student.course],
+            ['Department', student.department],
+            ['Current Semester', student.sem],
+            ['Enrollment Status', student.status],
+            ['Attendance Rate', `${student.attendance ?? 0}%`],
+            ['Fee Clearance', student.feeStatus],
+            ['Registered Mobile', student.phone],
+          ],
+        },
+        {
+          title: '2. Student Information & Statutory Particulars',
+          rows: [
+            ['Date of Birth', student.dob || '—'],
+            ['Aadhaar Number', student.aadhaar || '—'],
+            ['PAN Number', student.pan || '—'],
+            ['EMIS Number', student.emisNumber || '—'],
+            ['Driving License', student.drivingLicense || '—'],
+            ['Nationality', student.nationality || 'Indian'],
+            ['Caste & Community', student.caste || student.casteCommunity || '—'],
+            ['Religion', student.religion || 'Hindu'],
+            ['Course Admitted', student.courseAdmitted || student.course || '—'],
+            ['Donation', student.donation || 'Nil'],
+          ],
+        },
+        {
+          title: '3. Academic Records',
+          rows: [
+            ['10th Std Record', student.tenthMarks || '—'],
+            ['12th Std Record', student.twelfthMarks || '—'],
+          ],
+        },
+        {
+          title: '4. Bank Account Details',
+          rows: [
+            ['Bank Name', student.bankName || '—'],
+            ['Account Number', student.bankAccountNo || '—'],
+            ['IFSC Code', student.ifscCode || '—'],
+            ['Branch', student.bankBranch || '—'],
+          ],
+        },
+      ],
+      signatures: ['Verified: Academic Cell', 'Super Administrator'],
+      footerNote:
+        'CONFIDENTIALITY NOTICE: This credential document is issued under the authorization of the Super Administrator. Unauthorized reproduction or distribution is strictly prohibited.',
+      fileName: `Student_Slip_${regNo}_${student.name.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
+    });
   };
 
   // Super Admin Exclusive: Print Student Credentials Slip

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { API_BASE, BACKEND_URL } from '../apiConfig';
 import { isNoticeVisible } from '../utils/noticeAudience';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
+import { downloadStructuredPdf } from '../utils/pdfExport';
 import {
   LayoutDashboard,
   User,
@@ -234,7 +235,13 @@ export default function StudentDashboard({ student, onLogout }) {
   const status = student?.status || 'Active';
   const fallbackAttendance = student?.attendance !== undefined ? student.attendance : 85;
   const attendance = attSummary.totalClasses > 0 ? attSummary.percentage : fallbackAttendance;
-  const feeStatus = student?.feeStatus || 'Paid';
+  const feeStatus = (() => {
+    const paid = Number(student?.paidFee) || 0;
+    const total = Number(student?.totalFee) || 0;
+    const pending = total > 0 ? Math.max(0, total - paid) : (Number(student?.pendingFee) || 0);
+    if (paid <= 0) return 'Pending';
+    return (total > 0 && pending <= 0) ? 'Paid' : 'Partial';
+  })();
 
   // Detailed student statutory & demographic information
   const aadhaar = student?.aadhaar || '—';
@@ -633,63 +640,69 @@ export default function StudentDashboard({ student, onLogout }) {
   };
 
   const handleDownloadStudentSlip = () => {
-    const text = `
-================================================================================
-VIVEKANANDA COLLEGE OF ARTS & SCIENCE
-(AFFILIATED TO MANONMANIAM SUNDARANAR UNIVERSITY)
-OFFICIAL STUDENT CREDENTIAL SLIP & RECORD PASS
-================================================================================
-
-PORTAL AUTHENTICATION DETAILS:
-  Register Number (Reg No) : ${regNo}
-  Roll Number              : ${rollNo}
-  Year of Study            : ${year}
-  Login ID                 : ${loginId}
-  Password (Date of Birth) : ${dob}
-
-ACADEMIC PARTICULARS:
-  Student Name             : ${name}
-  Course / Degree          : ${course}
-  Department               : ${department}
-  Current Semester         : ${sem}
-  Enrollment Status        : ${status}
-
-STUDENT INFORMATION & IDENTITY:
-  Date of Birth (DOB)      : ${dob}
-  Aadhaar Number           : ${aadhaar}
-  PAN Number               : ${pan}
-  EMIS Number              : ${emisNumber}
-  Driving License          : ${drivingLicense}
-  Nationality              : ${nationality}
-  Caste                    : ${caste}
-  Religion                 : ${religion}
-  Donation                 : ${donation}
-
-ACADEMIC QUALIFICATIONS:
-  10th Std Record          : ${tenthMarks}
-  12th Std Record          : ${twelfthMarks}
-
-BANK ACCOUNT DETAILS:
-  Bank Name                : ${bankName}
-  Account Number           : ${bankAccountNo}
-  IFSC Code                : ${ifscCode}
-  Branch                   : ${bankBranch}
-
-CONTACT:
-  Mobile                   : ${phone}
-  Email                    : ${email}
-================================================================================
-    `.trim();
-
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Student_Slip_${regNo}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadStructuredPdf({
+      title: 'Official Student Credential Slip & Record Pass',
+      meta: [
+        ['Generated', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })],
+        ['Ref', `VCAS-SLIP-${regNo}`],
+      ],
+      highlightTitle: 'Portal Authentication Details',
+      highlightItems: [
+        ['Register No (Reg No)', regNo],
+        ['Roll Number', rollNo],
+        ['Login ID', loginId],
+        ['Password (DOB)', dob],
+      ],
+      sections: [
+        {
+          title: '1. Academic Particulars',
+          rows: [
+            ['Student Name', name],
+            ['Register Number (Reg No)', regNo],
+            ['Roll Number', rollNo],
+            ['Year of Study', year],
+            ['Course / Degree', course],
+            ['Department', department],
+            ['Current Semester', sem],
+            ['Enrollment Status', status],
+          ],
+        },
+        {
+          title: '2. Student Information & Identity',
+          rows: [
+            ['Date of Birth (DOB)', dob],
+            ['Aadhaar Number', aadhaar],
+            ['PAN Number', pan],
+            ['EMIS Number', emisNumber],
+            ['Driving License', drivingLicense],
+            ['Nationality', nationality],
+            ['Caste / Religion', `${caste || '—'} / ${religion || '—'}`],
+            ['Donation', donation],
+          ],
+        },
+        {
+          title: '3. Academic Qualifications & Contact',
+          rows: [
+            ['10th Std Record', tenthMarks],
+            ['12th Std Record', twelfthMarks],
+            ['Mobile', phone],
+            ['Email', email],
+          ],
+        },
+        {
+          title: '4. Bank Account Details',
+          rows: [
+            ['Bank Name', bankName],
+            ['Account Number', bankAccountNo],
+            ['IFSC Code', ifscCode],
+            ['Branch', bankBranch],
+          ],
+        },
+      ],
+      signatures: ['Verified: Academic Cell', 'Controller of Examinations'],
+      footerNote: 'Official Student Slip issued by VCAS. Keep this credential pass confidential.',
+      fileName: `Student_Slip_${regNo}.pdf`,
+    });
   };
 
   // Print Hall Ticket Handler matching physical Vivekananda College Hall Ticket
@@ -1578,7 +1591,7 @@ CONTACT:
                     { label: 'Weekly Timetable', icon: Calendar, bg: 'bg-teal-50 hover:bg-teal-100 text-teal-700', nav: 'Timetable' },
                     { label: 'Assignments', icon: BookMarked, bg: 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700', nav: 'Assignments' },
                     { label: 'Exam Hall Ticket', icon: Ticket, bg: 'bg-rose-50 hover:bg-rose-100 text-rose-700', nav: 'Hall Ticket' },
-                    { label: 'Download Data (.txt)', icon: Download, bg: 'bg-amber-50 hover:bg-amber-100 text-amber-700', action: handleDownloadStudentSlip }
+                    { label: 'Download Data (.pdf)', icon: Download, bg: 'bg-amber-50 hover:bg-amber-100 text-amber-700', action: handleDownloadStudentSlip }
                   ].map((item, idx) => {
                     const Icon = item.icon;
                     return (

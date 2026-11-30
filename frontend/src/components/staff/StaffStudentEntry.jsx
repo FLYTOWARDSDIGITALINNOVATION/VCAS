@@ -114,7 +114,7 @@ export default function StaffStudentEntry({ staffUser }) {
         course: formData.courseAdmitted.trim(),
         status: 'Active',
         attendance: 100,
-        feeStatus: 'Paid'
+        feeStatus: 'Pending'
       };
 
       const res = await fetch(`${API_BASE}/students`, {

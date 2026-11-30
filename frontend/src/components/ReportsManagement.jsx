@@ -696,7 +696,7 @@ export default function ReportsManagement({ user }) {
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}>
-                          {s.feeStatus || 'Paid'}
+                          {s.feeStatus || 'Pending'}
                         </span>
                       </td>
                     </tr>

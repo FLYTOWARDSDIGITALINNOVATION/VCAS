@@ -5,6 +5,26 @@ const ExcelJS = require('exceljs');
 const AdmZip = require('adm-zip');
 const mongoose = require('mongoose');
 
+// The paid status must always reflect money that was actually collected.
+// A student with no recorded payment is Pending, a student with a payment
+// that does not clear the assessed total is Partial, and only a fully paid
+// record is Paid.
+const resolveFeeStatus = (feeStatus, paidFee, totalFee, pendingFee) => {
+  const paid = Number(paidFee) || 0;
+  const total = Number(totalFee) || 0;
+  const pendingNum = Number(pendingFee);
+  const pending = total > 0
+    ? Math.max(0, total - paid)
+    : (Number.isFinite(pendingNum) ? pendingNum : 0);
+  const current = String(feeStatus || '').trim();
+
+  if (paid <= 0) {
+    return (current === 'Paid' || current === 'Partial') ? 'Pending' : (current || 'Pending');
+  }
+  if (total > 0 && (paid >= total || pending <= 0)) return 'Paid';
+  return current === 'Overdue' ? 'Overdue' : 'Partial';
+};
+
 // @desc   Get all students
 // @route  GET /api/students
 exports.getAllStudents = async (req, res) => {
@@ -82,10 +102,7 @@ exports.getAllStudents = async (req, res) => {
 
       enrichedStudents = students.map(s => {
         const obj = s.toObject ? s.toObject() : { ...s };
-        // Ensure students with 0 paid fee are not marked 'Paid'
-        if ((Number(obj.paidFee) || 0) === 0 && obj.feeStatus === 'Paid') {
-          obj.feeStatus = 'Pending';
-        }
+        obj.feeStatus = resolveFeeStatus(obj.feeStatus, obj.paidFee, obj.totalFee, obj.pendingFee);
         const roll = (obj.rollNo || '').trim().toUpperCase();
         if (attMap.has(roll)) {
           const { total, attended } = attMap.get(roll);
@@ -135,6 +152,7 @@ exports.getStudentById = async (req, res) => {
     }
 
     const obj = student.toObject ? student.toObject() : { ...student };
+    obj.feeStatus = resolveFeeStatus(obj.feeStatus, obj.paidFee, obj.totalFee, obj.pendingFee);
     const roll = (obj.rollNo || '').trim().toUpperCase();
     try {
       const sessions = await Attendance.find().lean();
@@ -254,7 +272,7 @@ exports.createStudent = async (req, res) => {
       phone: (body.phone || body.mobile || '').trim(),
       email: (body.email || '').toLowerCase().trim(),
       attendance: Number(body.attendance) >= 0 ? Number(body.attendance) : 100,
-      feeStatus: body.feeStatus || 'Pending',
+      feeStatus: resolveFeeStatus(body.feeStatus, body.paidFee, body.totalFee, body.pendingFee),
       totalFee: Number(body.totalFee) || 0,
       paidFee: Number(body.paidFee) || 0,
       pendingFee: Number(body.pendingFee) || 0,
@@ -441,9 +459,14 @@ exports.updateStudent = async (req, res) => {
 
     // Statuses
     if (updates.feeStatus) student.feeStatus = updates.feeStatus;
-    if ((Number(student.paidFee) || 0) === 0 && student.feeStatus === 'Paid') {
-      student.feeStatus = 'Pending';
-    }
+    // Derive the paid status from the amounts that were actually recorded so a
+    // client cannot mark a student Paid without a payment.
+    student.feeStatus = resolveFeeStatus(
+      student.feeStatus,
+      student.paidFee,
+      student.totalFee,
+      updates.pendingFee !== undefined ? student.pendingFee : undefined
+    );
     if (updates.status) student.status = updates.status;
 
     // Personal & Parent details
@@ -479,7 +502,24 @@ exports.updateStudent = async (req, res) => {
     if (updates.parentOccupation) student.parentOccupation = updates.parentOccupation;
     if (updates.emergencyContact) student.emergencyContact = updates.emergencyContact;
 
-    const updated = await student.save();
+    const updateFields = {};
+    student.modifiedPaths().forEach(path => {
+      if (path !== '_id' && path !== '__v') {
+        updateFields[path] = student.get(path);
+      }
+    });
+
+    const updated = Object.keys(updateFields).length > 0
+      ? await Student.findOneAndUpdate(
+        { _id: student._id },
+        { $set: updateFields },
+        { new: true, runValidators: true }
+      )
+      : student;
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Student record not found.' });
+    }
 
     res.status(200).json({
       success: true,

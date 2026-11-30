@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { API_BASE, BACKEND_URL, getKnownDepartments } from '../apiConfig';
+import { downloadStructuredPdf } from '../utils/pdfExport';
 import {
   Search,
   Plus,
@@ -185,58 +186,54 @@ export default function StaffManagement({ user }) {
 
   // Super Admin Exclusive: Download Staff Credentials
   const handleDownloadStaffCredentials = (staff) => {
-    const slipText = `
-================================================================================
-          VIVEKANANDA COLLEGE OF ARTS AND SCIENCE
-          (AFFILIATED TO MANONMANIAM SUNDARANAR UNIVERSITY)
-                      VELLALANKULAM, TAMIL NADU
-                 CONFIDENTIAL STAFF CREDENTIAL SLIP
-================================================================================
-Generated On        : ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
-Issued By           : Super Administrator (VCAS Master Auth Controller)
-Security Level      : RESTRICTED / LEVEL-1 ACCESS
---------------------------------------------------------------------------------
-STAFF DETAILS:
-  Full Name         : ${staff.name}
-  Employee ID       : ${staff.empId || staff.staffId}
-  Department        : ${staff.department}
-  Designation       : ${staff.designation || 'Faculty Member'}
-  Official Email    : ${staff.email}
-  Contact Phone     : ${staff.phone || 'Pending setup'}
-  Employment Type   : ${staff.employmentType || 'Permanent / Full-Time'}
-  Status            : ${staff.status || 'Active'}
-  Joining Date      : ${staff.joiningDate || 'N/A'}
+    const empId = staff.empId || staff.staffId || 'STAFF';
+    downloadStructuredPdf({
+      title: 'Confidential Staff Credential Slip',
+      meta: [
+        ['Generated On', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })],
+        ['Issued By', 'Super Administrator'],
+        ['Security Level', 'RESTRICTED / LEVEL-1 ACCESS'],
+      ],
+      highlightTitle: 'Portal Access Credentials',
+      highlightItems: [
+        ['Role', 'Staff'],
+        ['Employee ID', empId],
+        ['Login Username', staff.email],
+        ['Initial Password', 'vcas@2026'],
+      ],
+      sections: [
+        {
+          title: '1. Staff Details',
+          rows: [
+            ['Full Name', staff.name],
+            ['Employee ID', empId],
+            ['Department', staff.department],
+            ['Designation', staff.designation || 'Faculty Member'],
+            ['Official Email', staff.email],
+            ['Contact Phone', staff.phone || 'Pending setup'],
+            ['Employment Type', staff.employmentType || 'Permanent / Full-Time'],
+            ['Status', staff.status || 'Active'],
+            ['Joining Date', staff.joiningDate || 'N/A'],
+            ['Account Security', staff.isProfileCompleted ? 'Completed by Staff' : 'Pending First Sign-in (Default Password Active)'],
+          ],
+        },
+        {
+          title: '2. Instructions for Staff',
+          rows: [
+            ['Step 1', 'Navigate to the VCAS Portal Login URL (/login).'],
+            ['Step 2', "Select 'Staff' role and input the above email and default password."],
+            ['Step 3', 'Complete first-time profile configuration when prompted.'],
+            ['Step 4', 'For any credential issues, contact the Super Administration Desk.'],
+          ],
+        },
+      ],
+      signatures: ['Authorized Signatory', 'Super Administrator'],
+      footerNote:
+        'CONFIDENTIALITY NOTICE: This document contains sensitive authentication details. Only the Super Administrator is authorized to export or issue this credential sheet.',
+      fileName: `${empId}_${staff.name.replace(/[^a-zA-Z0-9]/g, '_')}_Credentials.pdf`,
+    });
 
-PORTAL ACCESS CREDENTIALS:
-  Portal Login URL  : http://localhost:5173/login
-  Role              : Staff
-  Login Username    : ${staff.email}
-  Initial Password  : vcas@2026
-  Account Security  : ${staff.isProfileCompleted ? 'Completed by Staff' : 'Pending First Sign-in (Default Password Active)'}
-
-INSTRUCTIONS FOR STAFF:
-  1. Navigate to the VCAS Portal Login URL.
-  2. Select 'Staff' role and input the above email and default password.
-  3. You will be prompted to complete first-time profile configuration.
-  4. For any credential issues, contact the Super Administration Desk.
---------------------------------------------------------------------------------
-CONFIDENTIALITY NOTICE:
-This document contains sensitive authentication details. Only the Super Administrator
-is authorized to export or issue this credential sheet.
-================================================================================
-`.trim();
-
-    const blob = new Blob([slipText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${(staff.empId || staff.staffId || 'STAFF')}_${staff.name.replace(/[^a-zA-Z0-9]/g, '_')}_Credentials.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    setToastMessage(`Credentials downloaded for ${staff.name}`);
+    setToastMessage(`Credentials PDF downloaded for ${staff.name}`);
     setTimeout(() => setToastMessage(''), 3500);
   };
 

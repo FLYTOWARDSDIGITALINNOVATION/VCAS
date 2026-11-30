@@ -6,6 +6,13 @@
 // The item was actually paid at the approved price (₹2,500), which made receipts
 // show ₹12,500 even though only ₹2,500 was collected.
 
+export const pickMiscItems = (...candidates) => {
+  for (const list of candidates) {
+    if (Array.isArray(list) && list.length > 0) return list;
+  }
+  return [];
+};
+
 export const getApprovedMiscFeePrice = (feeName, feeStructure = []) => {
   const name = String(feeName || '').trim().toLowerCase();
   if (!name) return null;
@@ -39,7 +46,7 @@ export const normalizeMiscFeeItems = (items, feeStructure = []) => {
         amount: price,
         total: price,
         balance: Math.max(0, price - paid),
-        status: paid >= price ? 'Paid' : paid > 0 ? 'Partial' : 'Pending'
+        status: price > 0 && paid >= price ? 'Paid' : paid > 0 ? 'Partial' : 'Pending'
       };
     }
 
@@ -54,11 +61,10 @@ export const sumMiscFeeItems = (items = []) => {
   );
   const paid = items.reduce(
     (sum, item) => {
+      // Only an explicitly recorded paid amount counts as collected. A bare
+      // status of "Paid" (legacy/auto-filled rows) must not inflate the total.
       if (item?.paid !== undefined && item?.paid !== null && item?.paid !== '') {
         return sum + Number(item.paid || 0);
-      }
-      if (item?.status === 'Paid') {
-        return sum + Number(item.amount ?? item.total ?? 0);
       }
       return sum;
     },

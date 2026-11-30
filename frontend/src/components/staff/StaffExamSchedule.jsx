@@ -518,7 +518,7 @@ export default function StaffExamSchedule({ staffUser, onNavigate }) {
     return students.map(st => {
       const roll = (st.rollNo || '').toUpperCase();
       const attendance = Number(st.attendance) || 85;
-      const feeStatus = (st.feeStatus || 'Paid').trim();
+      const feeStatus = (st.feeStatus || 'Pending').trim();
       const hasNoDue = feeStatus.toLowerCase() === 'paid';
       const meetsAttendance = attendance >= minAttendancePercent;
 

@@ -2,17 +2,17 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
-import { 
-  FileText, 
-  Save, 
-  User, 
-  CreditCard, 
-  Clock, 
-  AlertCircle, 
-  Search, 
-  Download, 
-  Printer, 
-  Layers, 
+import {
+  FileText,
+  Save,
+  User,
+  CreditCard,
+  Clock,
+  AlertCircle,
+  Search,
+  Download,
+  Printer,
+  Layers,
   Trash2,
   Plus,
   CheckCircle2,
@@ -21,10 +21,11 @@ import {
   Sparkles,
   DollarSign,
   Eye,
+  Edit2,
   X
 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
-import { normalizeMiscFeeItems, sumMiscFeeItems } from '../utils/miscFeeUtils';
+import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 
 const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
@@ -91,13 +92,14 @@ export const getAllFeeItems = (record, feeStructure = DEFAULT_MISC_FEES) => {
   const rawPaid = mData.paid !== undefined && mData.paid !== null && mData.paid !== ''
     ? Number(mData.paid)
     : (String(record.feeType || '').toLowerCase().includes('misc')
-        ? Number(record.paidAmount !== undefined && record.paidAmount !== '' ? record.paidAmount : (record.baseAmount || record.paidFee || 0))
-        : 0);
+      ? Number(record.paidAmount !== undefined && record.paidAmount !== '' ? record.paidAmount : (record.paidFee || 0))
+      : 0);
   const rawTotal = mData.total !== undefined && mData.total !== null && mData.total !== ''
     ? Number(mData.total)
     : (String(record.feeType || '').toLowerCase().includes('misc') ? Number(record.totalFee || rawPaid) : rawPaid);
 
-  const storedMisc = normalizeMiscFeeItems(
+  const miscCleared = mData.paid !== undefined && Number(mData.paid || 0) === 0 && Number(mData.total || 0) === 0;
+  const storedMisc = miscCleared ? [] : normalizeMiscFeeItems(
     (record.allMiscItems && record.allMiscItems.length > 0)
       ? record.allMiscItems
       : (mData.items && mData.items.length > 0 ? mData.items : []),
@@ -117,7 +119,7 @@ export const getAllFeeItems = (record, feeStructure = DEFAULT_MISC_FEES) => {
         amount: iTotal,
         paid: iPaid,
         balance: Math.max(0, iTotal - iPaid),
-        status: item.status || (iPaid >= iTotal && iTotal > 0 ? 'Paid' : (iPaid > 0 ? 'Partial' : 'Pending'))
+        status: iPaid >= iTotal && iTotal > 0 ? 'Paid' : (iPaid > 0 ? 'Partial' : 'Pending')
       });
     });
   } else if (rawPaid > 0 || rawTotal > 0) {
@@ -126,7 +128,7 @@ export const getAllFeeItems = (record, feeStructure = DEFAULT_MISC_FEES) => {
 
     if (isIdCard) {
       const idCardAssessed = 300;
-      const idCardPaid = Math.min(300, rawPaid > 0 ? rawPaid : 300);
+      const idCardPaid = Math.min(300, rawPaid > 0 ? rawPaid : 0);
       items.push({
         section: 'Miscellaneous Fees',
         feeType: 'ID Card / Badge Fees',
@@ -191,6 +193,7 @@ export default function MiscellaneousFeesManagement({
   studentOptions = [],
   recordsList = [],
   onDeleteRecord,
+  onUpdateMiscRecord,
   user
 }) {
   const [isCustomStudent, setIsCustomStudent] = useState(false);
@@ -202,6 +205,31 @@ export default function MiscellaneousFeesManagement({
   const [tableSemFilter, setTableSemFilter] = useState('All');
   const [tableBatchFilter, setTableBatchFilter] = useState('All');
   const [viewRecord, setViewRecord] = useState(null);
+  const [editingMiscRecord, setEditingMiscRecord] = useState(null);
+  const [editMiscItems, setEditMiscItems] = useState([]);
+  const [isSavingMiscEdit, setIsSavingMiscEdit] = useState(false);
+
+  const openEditMiscModal = (record) => {
+    const items = getMiscFeeItems(record, miscFeeStructure).map(it => ({
+      feeType: it.feeType || it.name || 'Miscellaneous Fees',
+      amount: Number(it.amount ?? it.total ?? it.paid ?? 0),
+      paid: Number(it.paid ?? 0)
+    }));
+    setEditMiscItems(items.length > 0 ? items : [{ feeType: 'Miscellaneous Fees', amount: 0, paid: 0 }]);
+    setEditingMiscRecord(record);
+  };
+
+  const handleSaveMiscEditModal = async () => {
+    if (!editingMiscRecord || !onUpdateMiscRecord) return;
+    setIsSavingMiscEdit(true);
+    try {
+      await onUpdateMiscRecord(editingMiscRecord, editMiscItems);
+      setEditingMiscRecord(null);
+      setEditMiscItems([]);
+    } finally {
+      setIsSavingMiscEdit(false);
+    }
+  };
 
   // Super Admin vs Accountant Role detection
   const currentUser = user || (typeof window !== 'undefined' && JSON.parse(sessionStorage.getItem('vcas_user') || '{}'));
@@ -291,8 +319,8 @@ export default function MiscellaneousFeesManagement({
       uniformFee: '0',
       bookFee: '0',
       totalAmount: String(price),
-      paidAmount: String(price),
-      balance: '0'
+      paidAmount: '0',    // FIX: do not pre-fill paid; accountant must enter actual amount collected
+      balance: String(price)
     }));
   }, [miscFeeStructure, entryFormData.miscFeeName]);
 
@@ -403,7 +431,7 @@ export default function MiscellaneousFeesManagement({
     const priceAmount = matched ? matched.amount : (parseFloat(entryFormData.amount) || 0);
     const fineAmt = parseFloat(entryFormData.fine) || 0;
     const total = priceAmount + fineAmt;
-    const currentPaid = priceAmount; // Auto-fills full payment by default
+    const currentPaid = 0; // FIX: do not pre-fill paid; accountant must enter the actual collected amount
 
     setEntryFormData(prev => ({
       ...prev,
@@ -580,29 +608,30 @@ export default function MiscellaneousFeesManagement({
         academicYear: found.academicYear || prev.academicYear || '2024 - 2025',
         amount: String(baseAmt),
         totalAmount: String(total),
-        paidAmount: String(baseAmt),
-        balance: '0'
+        paidAmount: '0',    // FIX: do not pre-fill paid; accountant must enter actual amount collected
+        balance: String(total)
       }));
     }
   };
 
   const matchesFeeSection = (record) => {
     if (!record) return false;
-    const feeType = String(record.feeType || record.feeCategory || '').toLowerCase();
     const breakdown = record.feeBreakdown || {};
-    const miscItems = record.allMiscItems || breakdown.misc?.items || [];
+    const miscPaid = Number(breakdown.misc?.paid || 0);
+    const miscTotal = Number(breakdown.misc?.total || 0);
 
-    // Must have actual miscellaneous payment or at least one misc item with paid > 0
-    const hasMiscPaid = Number(breakdown.misc?.paid || 0) > 0;
-    const hasMiscItemsPaid = Array.isArray(miscItems) && miscItems.some(it =>
-      Number(it.paid !== undefined && it.paid !== null && it.paid !== '' ? it.paid : 0) > 0 || it.status === 'Paid'
+    // Guard: if misc section was explicitly zeroed out, exclude
+    if (miscPaid === 0 && miscTotal === 0) return false;
+
+    const miscItems = pickMiscItems(record.allMiscItems, breakdown.misc?.items);
+    // At least one item must have an actual paid amount > 0
+    const hasMiscItemsPaid = miscItems.some(it =>
+      Number(it.paid !== undefined && it.paid !== null && it.paid !== '' ? it.paid : 0) > 0
     );
-    const hasExplicitMiscType = feeType.includes('misc');
 
-    // Only show record if there's actual misc fee data with real payments recorded
-    return (hasExplicitMiscType && hasMiscPaid) ||
-      hasMiscItemsPaid ||
-      (Array.isArray(miscItems) && miscItems.length > 0 && hasMiscPaid);
+    // Only show if the breakdown explicitly records a misc payment AND
+    // either there are itemised paid entries or misc.paid > 0 with misc.total > 0
+    return miscPaid > 0 && (hasMiscItemsPaid || miscTotal > 0);
   };
 
   const miscRecords = (recordsList || []).filter(r => matchesFeeSection(r));
@@ -658,7 +687,7 @@ export default function MiscellaneousFeesManagement({
     const rollNo = r.rollNo || r.id || 'N/A';
     const dept = r.department || r.course || 'UG Program';
     const feeItems = getMiscFeeItems(r, miscFeeStructure);
-    
+
     let totalFee = feeItems.reduce((acc, it) => acc + Number(it.amount || 0), 0);
     let paidFee = feeItems.reduce((acc, it) => {
       const p = it.paid !== undefined && it.paid !== null && it.paid !== '' ? Number(it.paid) : 0;
@@ -976,7 +1005,7 @@ export default function MiscellaneousFeesManagement({
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 z-10 pointer-events-none" />
                   <input
                     type="text"
-                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or roll no… (${(studentOptions||[]).length} students)`}
+                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or roll no… (${(studentOptions || []).length} students)`}
                     value={studentSearchTerm}
                     onChange={(e) => { setStudentSearchTerm(e.target.value); }}
                     onFocus={(e) => { if (!studentSearchTerm && entryFormData.studentName) e.target.placeholder = 'Type to search…'; }}
@@ -1019,7 +1048,7 @@ export default function MiscellaneousFeesManagement({
                     </div>
                   )}
                   {!studentSearchTerm && !entryFormData.studentName && (
-                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or roll number to search all {(studentOptions||[]).length} students</div>
+                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or roll number to search all {(studentOptions || []).length} students</div>
                   )}
                 </div>
               ) : (
@@ -1114,7 +1143,7 @@ export default function MiscellaneousFeesManagement({
 
           {/* ROW 2: Name of the fees (Fetched from Super Admin schedule), Amount (Auto-filled), Due Date, Fine */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            
+
             {/* Miscellaneous Fee Name Selector (Fetched from Super Admin schedule) */}
             <div>
               <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
@@ -1200,7 +1229,7 @@ export default function MiscellaneousFeesManagement({
                   const total = baseAmt + fineNum;
                   const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
                     ? parseFloat(entryFormData.paidAmount) || 0
-                    : baseAmt;
+                    : 0;
                   setEntryFormData(prev => ({
                     ...prev,
                     fine: fineVal,
@@ -1264,7 +1293,7 @@ export default function MiscellaneousFeesManagement({
                 value={
                   entryFormData.balance !== undefined
                     ? entryFormData.balance
-                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : entryFormData.amount) || 0)))
+                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount) || 0)))
                 }
                 readOnly
                 className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 font-black shadow-2xs cursor-not-allowed"
@@ -1379,7 +1408,8 @@ export default function MiscellaneousFeesManagement({
                 searchedMiscRecords.map((r, idx) => {
                   const mData = r.feeBreakdown?.misc || {};
                   const mBase = Number(r.baseAmount || 0);
-                  const normalizedItems = normalizeMiscFeeItems(
+                  const miscCleared = mData.paid !== undefined && Number(mData.paid || 0) === 0 && Number(mData.total || 0) === 0;
+                  const normalizedItems = miscCleared ? [] : normalizeMiscFeeItems(
                     (r.allMiscItems && r.allMiscItems.length > 0)
                       ? r.allMiscItems
                       : (mData.items && mData.items.length > 0 ? mData.items : []),
@@ -1400,8 +1430,8 @@ export default function MiscellaneousFeesManagement({
                   let paid = itemTotals
                     ? Math.max(itemTotals.paid, Number(mData.paid || 0))
                     : (mData.paid !== undefined && mData.paid !== null && mData.paid !== ''
-                        ? Number(mData.paid)
-                        : (resolvedMiscAmounts.paid > 0 ? resolvedMiscAmounts.paid : 0));
+                      ? Number(mData.paid)
+                      : (resolvedMiscAmounts.paid > 0 ? resolvedMiscAmounts.paid : 0));
                   if (paid > total) {
                     total = paid;
                   }
@@ -1438,13 +1468,12 @@ export default function MiscellaneousFeesManagement({
                         {(() => {
                           const miscStatus = (paid >= total && total > 0) ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
                           return (
-                            <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${
-                              miscStatus === 'Paid'
+                            <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${miscStatus === 'Paid'
                                 ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                                 : miscStatus === 'Partial'
                                   ? 'bg-blue-50 text-blue-600 border border-blue-200'
                                   : 'bg-amber-50 text-amber-600 border border-amber-200'
-                            }`}>
+                              }`}>
                               {miscStatus}
                             </span>
                           );
@@ -1460,6 +1489,16 @@ export default function MiscellaneousFeesManagement({
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+                          {onUpdateMiscRecord && (
+                            <button
+                              type="button"
+                              onClick={() => openEditMiscModal(r)}
+                              className="p-1 hover:text-emerald-600 text-slate-500 cursor-pointer"
+                              title="Edit Miscellaneous Fee"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDownloadReceipt(r)}
@@ -1553,7 +1592,7 @@ export default function MiscellaneousFeesManagement({
                           ? Number(item.paid)
                           : 0;
                         const itemTotal = Number(item.amount ?? item.total ?? 0);
-                        const itemStatus = item.status || (itemPaid >= itemTotal && itemTotal > 0 ? 'Paid' : (itemPaid > 0 ? 'Partial' : 'Pending'));
+                        const itemStatus = itemPaid >= itemTotal && itemTotal > 0 ? 'Paid' : (itemPaid > 0 ? 'Partial' : 'Pending');
                         return (
                           <tr key={i} className="hover:bg-slate-50/80">
                             <td className="px-4 py-2.5 text-slate-400 font-mono text-center">{i + 1}</td>
@@ -1570,11 +1609,10 @@ export default function MiscellaneousFeesManagement({
                               )}
                             </td>
                             <td className="px-4 py-2.5 text-center">
-                              <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                itemStatus === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : itemStatus === 'Partial' ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
-                              }`}>{itemStatus}</span>
+                              <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${itemStatus === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : itemStatus === 'Partial' ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}>{itemStatus}</span>
                             </td>
                           </tr>
                         );
@@ -1639,6 +1677,128 @@ export default function MiscellaneousFeesManagement({
               </button>
             </div>
 
+          </div>
+        </div>,
+        document.body
+      )}
+      {/* ======================================================== */}
+      {/* EDIT MISCELLANEOUS FEE MODAL                             */}
+      {/* ======================================================== */}
+      {editingMiscRecord && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-md">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg border border-slate-200 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-teal-50">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center border border-emerald-200">
+                  <Edit2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800">Edit Miscellaneous Fees</h3>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {editingMiscRecord.name} • {editingMiscRecord.rollNo || editingMiscRecord.id}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMiscRecord(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 max-h-[65vh] overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Fee Items</span>
+                <button
+                  type="button"
+                  onClick={() => setEditMiscItems(prev => prev.map(it => ({ ...it, amount: 0, paid: 0 })))}
+                  className="px-2.5 py-1 text-[11px] font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
+                >
+                  Reset All to ₹0
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {editMiscItems.map((it, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                    <div className="col-span-5">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Fee Name</label>
+                      <input
+                        type="text"
+                        value={it.feeType}
+                        onChange={(e) => setEditMiscItems(prev => prev.map((row, i) => i === idx ? { ...row, feeType: e.target.value } : row))}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Total (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={it.amount}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          setEditMiscItems(prev => prev.map((row, i) => i === idx ? { ...row, amount: val } : row));
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Paid (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={it.paid}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          setEditMiscItems(prev => prev.map((row, i) => i === idx ? { ...row, paid: val } : row));
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-emerald-700"
+                      />
+                    </div>
+                    <div className="col-span-1 flex justify-end pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setEditMiscItems(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                        title="Remove Item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-600">
+                  Total Paid: <span className="text-emerald-600">₹{editMiscItems.reduce((s, it) => s + Number(it.paid || 0), 0).toLocaleString('en-IN')}</span>
+                </span>
+                <span className="font-bold text-slate-600">
+                  Total Assessed: <span className="text-slate-900">₹{editMiscItems.reduce((s, it) => s + Math.max(Number(it.amount || 0), Number(it.paid || 0)), 0).toLocaleString('en-IN')}</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingMiscRecord(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSavingMiscEdit}
+                onClick={handleSaveMiscEditModal}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl cursor-pointer transition-colors shadow-md"
+              >
+                {isSavingMiscEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
           </div>
         </div>,
         document.body

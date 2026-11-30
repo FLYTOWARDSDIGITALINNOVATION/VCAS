@@ -134,8 +134,8 @@ export default function TransportFeesManagement({
         academicYear: found.academicYear || prev.academicYear || '2024 - 2025',
         amount: prev.amount || '800',
         totalAmount: String(total),
-        paidAmount: prev.paidAmount !== undefined ? prev.paidAmount : String(total),
-        balance: String(Math.max(0, total - (parseFloat(prev.paidAmount !== undefined ? prev.paidAmount : total) || 0)))
+        paidAmount: prev.paidAmount !== undefined ? prev.paidAmount : '0',
+        balance: String(Math.max(0, total - (parseFloat(prev.paidAmount) || 0)))
       }));
     }
   };
@@ -609,7 +609,7 @@ export default function TransportFeesManagement({
                   const total = baseAmt + fineNum;
                   const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
                     ? parseFloat(entryFormData.paidAmount) || 0
-                    : baseAmt;
+                    : 0;
                   setEntryFormData(prev => ({
                     ...prev,
                     fine: fineVal,
@@ -678,7 +678,7 @@ export default function TransportFeesManagement({
                 value={
                   entryFormData.balance !== undefined
                     ? entryFormData.balance
-                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : entryFormData.amount) || 0)))
+                    : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount) || 0)))
                 }
                 readOnly
                 className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 font-black shadow-2xs cursor-not-allowed"

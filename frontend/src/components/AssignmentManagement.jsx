@@ -144,30 +144,57 @@ export default function AssignmentManagement({ user }) {
   const [toastMessage, setToastMessage] = useState(null);
   const [viewingDoc, setViewingDoc] = useState(null);
 
-  const handleViewDocument = (a) => {
-    if (!a.attachmentData) {
-      setToastMessage('No preview data attached to this document.');
-      setTimeout(() => setToastMessage(null), 3000);
-      return;
+  const fetchAssignmentDetails = async (assignmentId) => {
+    const response = await fetch(`${API_BASE}/assignments/id/${encodeURIComponent(assignmentId)}`);
+    const result = await response.json();
+    if (!response.ok || !result.success || !result.data) {
+      throw new Error(result.message || 'Unable to load assignment details.');
     }
-    setViewingDoc({
-      name: a.attachmentName || a.attachedDoc || 'Assignment_Document.pdf',
-      data: a.attachmentData,
-      size: a.attachmentSize || '',
-      type: a.attachmentType || ''
-    });
+    return result.data;
   };
 
-  const handleViewSubmissionDoc = (sub) => {
-    if (sub.fileData) {
+  const handleViewDocument = async (a) => {
+    try {
+      const assignment = a.attachmentData || !a._id ? a : await fetchAssignmentDetails(a._id);
+      if (!assignment.attachmentData) {
+        setToastMessage('No preview data attached to this document.');
+        setTimeout(() => setToastMessage(null), 3000);
+        return;
+      }
       setViewingDoc({
-        name: sub.fileName || `${sub.rollNo}_Submission.pdf`,
-        data: sub.fileData,
-        size: sub.fileSize || '',
-        type: sub.fileType || 'application/pdf'
+        name: assignment.attachmentName || a.attachedDoc || 'Assignment_Document.pdf',
+        data: assignment.attachmentData,
+        size: assignment.attachmentSize || '',
+        type: assignment.attachmentType || ''
       });
-    } else {
-      setToastMessage(`Viewing submission info for ${sub.studentName}: ${sub.fileName || 'Submission.pdf'}`);
+    } catch (err) {
+      setToastMessage(`Could not load assignment document: ${err.message}`);
+      setTimeout(() => setToastMessage(null), 3000);
+    }
+  };
+
+  const handleViewSubmissionDoc = async (sub) => {
+    try {
+      let submission = sub;
+      if (!submission.fileData && sub.assignmentDbId) {
+        const assignment = await fetchAssignmentDetails(sub.assignmentDbId);
+        submission = assignment.studentSubmissions?.find(item => String(item._id) === String(sub._id))
+          || assignment.studentSubmissions?.find(item => item.rollNo === sub.rollNo)
+          || sub;
+      }
+      if (submission.fileData) {
+        setViewingDoc({
+          name: submission.fileName || `${sub.rollNo}_Submission.pdf`,
+          data: submission.fileData,
+          size: submission.fileSize || '',
+          type: submission.fileType || 'application/pdf'
+        });
+      } else {
+        setToastMessage(`Viewing submission info for ${sub.studentName}: ${sub.fileName || 'Submission.pdf'}`);
+        setTimeout(() => setToastMessage(null), 3000);
+      }
+    } catch (err) {
+      setToastMessage(`Could not load submission document: ${err.message}`);
       setTimeout(() => setToastMessage(null), 3000);
     }
   };
@@ -1387,7 +1414,7 @@ export default function AssignmentManagement({ user }) {
                           </div>
                         </div>
 
-                        {a.attachmentData && (
+                        {(a.attachmentData || a.attachmentName) && (
                           <button
                             onClick={() => handleViewDocument(a)}
                             className="flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-blue-50 text-blue-600 font-bold text-xs rounded-xl border border-blue-200 shadow-2xs transition-all shrink-0 cursor-pointer"

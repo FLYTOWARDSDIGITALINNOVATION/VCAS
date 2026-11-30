@@ -152,7 +152,7 @@ export default function TuitionFeesManagement({
     const grandTotal = total + uniformNum + bookNum + fineNum;
     const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== '' && entryFormData.paidAmount !== '0'
       ? parseFloat(entryFormData.paidAmount) || 0
-      : grandTotal;
+      : 0;
     const nextDepartment = explicitDepartment || entryFormData.department || selectedCourse;
 
     setEntryFormData(prev => ({
@@ -161,7 +161,7 @@ export default function TuitionFeesManagement({
       department: explicitDepartment || prev.department || selectedCourse,
       amount: String(total),
       totalAmount: String(grandTotal),
-      paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? prev.paidAmount : String(grandTotal),
+      paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? prev.paidAmount : '0',
       balance: String(Math.max(0, grandTotal - currentPaid))
     }));
   };
@@ -231,7 +231,7 @@ export default function TuitionFeesManagement({
       const totalPayable = calcAmt + uniformNum + bookNum + fineNum;
       const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== '' && entryFormData.paidAmount !== '0'
         ? parseFloat(entryFormData.paidAmount) || 0
-        : totalPayable;
+        : 0;
 
       const studentBatch = (found.batch || getStudentBatch(found) || found.academicYear || availableBatches[0] || '').trim();
 
@@ -248,7 +248,7 @@ export default function TuitionFeesManagement({
         academicYear: found.academicYear || prev.academicYear || '2025 - 2026',
         amount: String(calcAmt),
         totalAmount: String(totalPayable),
-        paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? String(prev.paidAmount) : String(totalPayable),
+        paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? String(prev.paidAmount) : '0',
         balance: String(Math.max(0, totalPayable - currentPaid))
       }));
     }
@@ -922,7 +922,7 @@ export default function TuitionFeesManagement({
                   value={
                     entryFormData.balance !== undefined
                       ? entryFormData.balance
-                      : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.uniformFee) || 0) + (parseFloat(entryFormData.bookFee) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : entryFormData.amount) || 0)))
+                      : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.uniformFee) || 0) + (parseFloat(entryFormData.bookFee) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount) || 0)))
                   }
                   readOnly
                   className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 font-black shadow-2xs cursor-not-allowed"
