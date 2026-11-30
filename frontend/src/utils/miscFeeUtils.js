@@ -1,11 +1,5 @@
-// Helpers for repairing and totalling itemised miscellaneous fee records.
-//
-// Historically the fee entry form shared its monetary fields across tabs, so an
-// inflated value from another fee head (e.g. a ₹10,000 tuition amount/fine) could
-// be stored as the "assessed" amount of a miscellaneous item such as Lab Fees.
-// The item was actually paid at the approved price (₹2,500), which made receipts
-// show ₹12,500 even though only ₹2,500 was collected.
 
+<<<<<<< HEAD
 export const pickMiscItems = (...candidates) => {
   for (const list of candidates) {
     if (Array.isArray(list) && list.length > 0) return list;
@@ -73,3 +67,5 @@ export const sumMiscFeeItems = (items = []) => {
 
   return { total: Math.max(total, paid), paid };
 };
+=======
+>>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a

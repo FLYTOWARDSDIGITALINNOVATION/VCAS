@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 const Student = require('../models/Student');
 const Attendance = require('../models/Attendance');
 const xlsx = require('xlsx');
@@ -1727,4 +1728,6 @@ exports.getSemesterInfo = async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 };
+=======
+>>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a
 

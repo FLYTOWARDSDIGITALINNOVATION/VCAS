@@ -1,5 +1,5 @@
-const mongoose = require('mongoose');
 
+<<<<<<< HEAD
 const studentSchema = new mongoose.Schema({
   studentId: {
     type: String,
@@ -556,3 +556,5 @@ studentSchema.virtual('registerNo').get(function () {
 });
 
 module.exports = mongoose.model('Student', studentSchema, 'students');
+=======
+>>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a

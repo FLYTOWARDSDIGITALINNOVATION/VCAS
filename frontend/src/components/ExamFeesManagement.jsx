@@ -1,9 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { API_BASE } from '../apiConfig';
-import { getCollegeLogoHtml } from './CollegeLogo';
-import { FileText, Save, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
-import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
 
+<<<<<<< HEAD
 export default function ExamFeesManagement({
   entryFormData,
   setEntryFormData,
@@ -1026,3 +1022,5 @@ export default function ExamFeesManagement({
     </div>
   );
 }
+=======
+>>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a

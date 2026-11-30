@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { API_BASE, BACKEND_URL } from '../apiConfig';
 import { createPortal } from 'react-dom';
@@ -4019,3 +4020,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     </div>
   );
 }
+=======
+
+>>>>>>> d7cb4dca5310a67fe2839fad15706cb38324494a
