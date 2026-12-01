@@ -664,7 +664,11 @@ const getStudentInternalMarks = async (req, res) => {
 
       const cls = classByCode.get(subjectCode);
       const classRoster = cls?.students || [];
-      const isOnClassRoster = !cls || classRoster.some(rosterStudent =>
+      // The class roster is only authoritative when it actually contains students.
+      // Most subject/class documents keep an empty roster while the marksheet itself
+      // holds the authoritative student list, so an empty roster must not exclude
+      // a student who is present on the marksheet.
+      const isOnClassRoster = !cls || classRoster.length === 0 || classRoster.some(rosterStudent =>
         [rosterStudent.rollNo, rosterStudent.studentId, rosterStudent.regNo]
           .some(id => studentIds.has(String(id || '').toLowerCase().trim()))
       );

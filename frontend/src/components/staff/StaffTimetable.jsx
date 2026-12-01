@@ -115,6 +115,9 @@ export default function StaffTimetable({ staffUser }) {
                 staffUser?.role?.toUpperCase()?.includes('ADMIN') || 
                 staffUser?.isHod === true ||
                 staffUser?.canAllocateTasks === true;
+  const canViewOtherTimetables = staffUser?.designation?.toUpperCase()?.includes('HOD') ||
+                staffUser?.role?.toUpperCase()?.includes('HOD') ||
+                staffUser?.isHod === true;
 
   const [selectedStaffId, setSelectedStaffId] = useState(currentStaffId);
   const [departmentStaffList, setDepartmentStaffList] = useState([]);
@@ -194,7 +197,7 @@ export default function StaffTimetable({ staffUser }) {
 
   // Fetch timetable and classes from backend API for selected staff, plus all classes & venues
   const fetchData = async (targetId = selectedStaffId) => {
-    const idToFetch = targetId || currentStaffId;
+    const idToFetch = canViewOtherTimetables ? (targetId || currentStaffId) : currentStaffId;
     try {
       setLoading(true);
       const timetableParams = new URLSearchParams();
@@ -205,7 +208,7 @@ export default function StaffTimetable({ staffUser }) {
         idToFetch ? fetch(`${API_BASE}/timetable/staff/${encodeURIComponent(idToFetch)}${timetableQuery ? `?${timetableQuery}` : ''}`).catch(() => null) : Promise.resolve(null),
         idToFetch ? fetch(`${API_BASE}/classes/staff/${idToFetch}`).catch(() => null) : Promise.resolve(null),
         fetch(`${API_BASE}/classes`).catch(() => null),
-        fetch(`${API_BASE}/timetable`).catch(() => null)
+        canViewOtherTimetables ? fetch(`${API_BASE}/timetable`).catch(() => null) : Promise.resolve(null)
       ]);
 
       if (tRes && tRes.ok) {
@@ -259,8 +262,14 @@ export default function StaffTimetable({ staffUser }) {
     }
   };
 
-  // Fetch all staff members from department so normal staff & HOD can view department timetables
+  // Fetch staff members so HODs can view department timetables.
   useEffect(() => {
+    if (!canViewOtherTimetables) {
+      setAllStaffList([]);
+      setDepartmentStaffList([]);
+      return;
+    }
+
     fetch(`${API_BASE}/staff`)
       .then(r => r.json())
       .then(data => {
@@ -287,7 +296,7 @@ export default function StaffTimetable({ staffUser }) {
         setAllStaffList([]);
         setDepartmentStaffList([]);
       });
-  }, [staffUser?.department]);
+  }, [staffUser?.department, canViewOtherTimetables]);
 
   useEffect(() => {
     fetchData(selectedStaffId);
@@ -653,7 +662,7 @@ export default function StaffTimetable({ staffUser }) {
           <Building2 className="w-5 h-5 text-indigo-600 shrink-0" />
           <div>
             <h3 className="font-extrabold text-slate-900 text-xs sm:text-sm">
-              Department Faculty Timetable Viewer
+              {canViewOtherTimetables ? 'Department Faculty Timetable Viewer' : 'My Timetable'}
             </h3>
             <p className="text-[11px] text-slate-500">
               Department: <span className="font-bold text-slate-700">{staffUser?.department || 'College'}</span> • Viewing:{' '}
@@ -678,22 +687,26 @@ export default function StaffTimetable({ staffUser }) {
             <option value="2">2nd Year</option>
             <option value="3">3rd Year</option>
           </select>
-          <label className="text-xs font-bold text-slate-600 whitespace-nowrap">View Faculty:</label>
-          <select
-            value={selectedStaffId}
-            onChange={(e) => setSelectedStaffId(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-          >
-            <option value={currentStaffId}>👤 My Timetable ({staffUser?.name || 'Me'})</option>
-            {departmentStaffList
-              .filter(s => (s.staffId || s.employeeId) && (s.staffId || s.employeeId) !== currentStaffId)
-              .map(s => (
-                <option key={s.staffId || s._id} value={s.staffId || s.employeeId}>
-                  👤 {s.name} ({s.designation || 'Faculty'} - {s.staffId || s.employeeId})
-                </option>
-              ))
-            }
-          </select>
+          {canViewOtherTimetables && (
+            <>
+              <label className="text-xs font-bold text-slate-600 whitespace-nowrap">View Faculty:</label>
+              <select
+                value={selectedStaffId}
+                onChange={(e) => setSelectedStaffId(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+              >
+                <option value={currentStaffId}>👤 My Timetable ({staffUser?.name || 'Me'})</option>
+                {departmentStaffList
+                  .filter(s => (s.staffId || s.employeeId) && (s.staffId || s.employeeId) !== currentStaffId)
+                  .map(s => (
+                    <option key={s.staffId || s._id} value={s.staffId || s.employeeId}>
+                      👤 {s.name} ({s.designation || 'Faculty'} - {s.staffId || s.employeeId})
+                    </option>
+                  ))
+                }
+              </select>
+            </>
+          )}
         </div>
       </div>
 
@@ -702,7 +715,7 @@ export default function StaffTimetable({ staffUser }) {
         <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-medium">
           <Info className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            🔒 <strong>View-Only Mode:</strong> Timetables are scheduled &amp; managed exclusively by the Head of Department (HOD). You can view the timetable of any faculty member in your department.
+            🔒 <strong>View-Only Mode:</strong> Timetables are scheduled &amp; managed by the Head of Department (HOD). You can view your timetable here.
           </span>
         </div>
       ) : (
@@ -756,7 +769,7 @@ export default function StaffTimetable({ staffUser }) {
               {dailyHoursForSelectedDay} {dailyHoursForSelectedDay === 1 ? 'Hour' : 'Hours'}
             </p>
             <p className="text-[11px] text-slate-500 font-medium mt-1">
-              {selectedDay} • {dailyHoursForSelectedDay} of 8 Periods
+              {selectedDay} • {dailyHoursForSelectedDay} of {SLOT_TIMES.filter(slot => !slot.isBreak).length} Periods
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-50 text-indigo-600 shrink-0">
@@ -843,6 +856,72 @@ export default function StaffTimetable({ staffUser }) {
 
       {/* Full Week Matrix */}
       <div className="grid grid-cols-1 gap-6">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="font-extrabold text-slate-900 text-sm">{selectedDay} Timetable</h3>
+              <p className="text-[11px] text-slate-500">Periods and timings for the selected day</p>
+            </div>
+            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-200">
+              {dailyHoursForSelectedDay} {dailyHoursForSelectedDay === 1 ? 'Hour' : 'Hours'} Taken
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px] text-xs border-collapse border border-slate-200">
+              <thead>
+                <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]">
+                  <th className="border border-slate-200 p-3 text-left">Period</th>
+                  <th className="border border-slate-200 p-3 text-left">Time</th>
+                  <th className="border border-slate-200 p-3 text-left">Subject / Class</th>
+                  <th className="border border-slate-200 p-3 text-left">Room</th>
+                </tr>
+              </thead>
+              <tbody>
+                {slotTimes.map((slotItem, idx) => {
+                  if (slotItem.isBreak) {
+                    return (
+                      <tr key={`selected-break-${idx}`} className="bg-amber-50/50 text-amber-700">
+                        <td className="border border-slate-200 p-3 font-bold">{slotItem.label}</td>
+                        <td className="border border-slate-200 p-3 whitespace-nowrap">{slotItem.time}</td>
+                        <td colSpan={2} className="border border-slate-200 p-3 text-[10px] font-bold uppercase">Break</td>
+                      </tr>
+                    );
+                  }
+
+                  const slot = slotItem.slot;
+                  const cell = schedule[selectedDay]?.[String(slot)];
+                  return (
+                    <tr
+                      key={`selected-period-${slot}`}
+                      onClick={() => isHod && handleOpenSlotModal(selectedDay, slot)}
+                      className={isHod ? 'cursor-pointer hover:bg-blue-50/50' : 'hover:bg-slate-50/70'}
+                    >
+                      <td className="border border-slate-200 p-3 font-bold text-slate-700">Period {slot}</td>
+                      <td className="border border-slate-200 p-3 text-slate-500 whitespace-nowrap">{slotItem.time}</td>
+                      <td className="border border-slate-200 p-3">
+                        {cell ? (
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-800">{cell.name || cell.code}</div>
+                            {cell.code && cell.name && cell.code !== cell.name && (
+                              <div className="text-[10px] text-slate-500">{cell.code}</div>
+                            )}
+                            {cell.year && (
+                              <div className="text-[10px] text-indigo-600">Year {cell.year}</div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Free</span>
+                        )}
+                      </td>
+                      <td className="border border-slate-200 p-3 text-slate-600">{cell?.room || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         {/* Full Week Matrix Overview */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden flex flex-col">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">

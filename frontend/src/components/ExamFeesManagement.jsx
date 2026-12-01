@@ -170,7 +170,9 @@ export default function ExamFeesManagement({
   };
 
   // Filter exam fee records to list added students
-  const examRecords = (recordsList || []).filter(r => matchesFeeSection(r, 'exam'));
+  const examRecords = (recordsList || []).filter(r =>
+    matchesFeeSection(r, 'exam') && getSectionFeeAmounts(r, 'exam').paid > 0
+  );
 
   // Filtered student options based on search query
   const filteredStudentOptions = (studentOptions || []).filter(s => {

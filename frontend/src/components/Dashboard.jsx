@@ -1721,7 +1721,7 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                 )}
 
                 {/* Subject Attendance Vertical Bar with Full Real Subject Name on Hover */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col justify-between">
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col justify-between min-w-0">
                   <div className="flex items-center justify-between mb-4">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900">Subject Attendance</h3>
@@ -1731,9 +1731,9 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                       Live Rate
                     </span>
                   </div>
-                  <div className="flex items-end justify-between h-44 gap-3 px-2 pt-6">
+                  <div className="flex items-end justify-between h-44 gap-3 px-2 pt-6 min-w-0">
                     {(dashboardStats.subjectAttendance || []).map((s, i) => (
-                      <div key={i} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group relative cursor-pointer">
+                      <div key={i} className="flex-1 min-w-0 flex flex-col items-center gap-2 h-full justify-end group relative cursor-pointer">
                         {/* Floating Tooltip Card with Real Subject Name */}
                         <div className="absolute -top-12 z-30 opacity-0 group-hover:opacity-100 transition-all pointer-events-none transform -translate-y-1 group-hover:translate-y-0 duration-200 flex flex-col items-center">
                           <div className="bg-slate-900 text-white text-[10px] font-bold py-1.5 px-2.5 rounded-lg shadow-xl whitespace-nowrap border border-slate-700">
@@ -1758,7 +1758,7 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                         ></div>
 
                         {/* Subject Code & Hoverable Real Subject Name */}
-                        <div className="text-center w-full">
+                        <div className="text-center w-full min-w-0">
                           <span
                             className="text-xs font-bold text-slate-800 group-hover:text-purple-600 transition-colors block truncate"
                             title={`${s.code}: ${s.name}`}

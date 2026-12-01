@@ -71,10 +71,38 @@ const formatDateForPrint = (value) => {
   return `${d}.${m}.${y}`;
 };
 
+const getTopicPlannedDates = (topic) =>
+  Array.isArray(topic?.plannedDates)
+    ? topic.plannedDates
+    : (topic?.plannedDate ? [topic.plannedDate] : []);
+
+const formatTopicPlannedDates = (topic) => {
+  const dates = getTopicPlannedDates(topic)
+    .map(formatDateForPrint)
+    .filter(date => date !== '--');
+  return dates.length > 0 ? dates.join(', ') : '--';
+};
+
+const getTopicExecutionDates = (topic) =>
+  Array.isArray(topic?.executionDates)
+    ? topic.executionDates
+    : (topic?.executionDate ? [topic.executionDate] : []);
+
+const formatTopicExecutionDates = (topic) => {
+  const dates = getTopicExecutionDates(topic)
+    .map(formatDateForPrint)
+    .filter(date => date !== '--');
+  return dates.length > 0 ? dates.join(', ') : '--';
+};
+
 const hasInvalidTopicDates = (topics) => topics.some(topic =>
-  ['plannedDate', 'executionDate'].some(field => {
-    const value = String(topic[field] || '').trim();
-    return value !== '' && !normalizeDateValue(value);
+  getTopicPlannedDates(topic).some(value => {
+    const date = String(value || '').trim();
+    return date !== '' && !normalizeDateValue(date);
+  }) ||
+  getTopicExecutionDates(topic).some(value => {
+    const date = String(value || '').trim();
+    return date !== '' && !normalizeDateValue(date);
   })
 );
 
@@ -189,9 +217,11 @@ export default function StaffCoursePlan({ staffUser }) {
       {
         sNo: 1,
         plannedDate: '',
+        plannedDates: [''],
         noOfHours: '',
         topic: '',
         executionDate: '',
+        executionDates: [''],
         executionHours: '',
         deviation: '',
         sign: 'Pending',
@@ -220,15 +250,21 @@ export default function StaffCoursePlan({ staffUser }) {
         ? plan.topics.map(t => ({
             sNo: t.sNo,
             plannedDate: normalizeDateValue(t.plannedDate),
+            plannedDates: (Array.isArray(t.plannedDates) && t.plannedDates.length > 0)
+              ? t.plannedDates.map(normalizeDateValue)
+              : (normalizeDateValue(t.plannedDate) ? [normalizeDateValue(t.plannedDate)] : ['']),
             noOfHours: t.noOfHours ?? '',
             topic: t.topic || '',
             executionDate: normalizeDateValue(t.executionDate),
+            executionDates: (Array.isArray(t.executionDates) && t.executionDates.length > 0)
+              ? t.executionDates.map(normalizeDateValue)
+              : (normalizeDateValue(t.executionDate) ? [normalizeDateValue(t.executionDate)] : ['']),
             executionHours: t.executionHours ?? '',
             deviation: t.deviation || '',
             sign: t.sign || t.status || 'Pending',
             status: t.status || t.sign || 'Pending'
           }))
-        : [{ sNo: 1, plannedDate: '', noOfHours: '', topic: '', executionDate: '', executionHours: '', deviation: '', sign: 'Pending', status: 'Pending' }]
+        : [{ sNo: 1, plannedDate: '', plannedDates: [''], noOfHours: '', topic: '', executionDate: '', executionDates: [''], executionHours: '', deviation: '', sign: 'Pending', status: 'Pending' }]
     });
   };
 
@@ -282,9 +318,11 @@ export default function StaffCoursePlan({ staffUser }) {
           {
             sNo: nextSNo,
             plannedDate: '',
+            plannedDates: [''],
             noOfHours: '',
             topic: '',
             executionDate: '',
+            executionDates: [''],
             executionHours: '',
             deviation: '',
             sign: 'Pending',
@@ -303,7 +341,7 @@ export default function StaffCoursePlan({ staffUser }) {
         sNo: idx + 1
       }));
       return { ...prev, topics: updated.length > 0 ? updated : [
-        { sNo: 1, plannedDate: '', noOfHours: '', topic: '', executionDate: '', executionHours: '', deviation: '', sign: 'Pending', status: 'Pending' }
+        { sNo: 1, plannedDate: '', plannedDates: [''], noOfHours: '', topic: '', executionDate: '', executionDates: [''], executionHours: '', deviation: '', sign: 'Pending', status: 'Pending' }
       ]};
     });
   };
@@ -317,6 +355,80 @@ export default function StaffCoursePlan({ staffUser }) {
     setPlanForm(prev => {
       const updated = [...prev.topics];
       updated[index] = { ...updated[index], [field]: value };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handlePlannedDateChange = (topicIndex, dateIndex, value) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = [...getTopicPlannedDates(updated[topicIndex])];
+      dates[dateIndex] = value;
+      updated[topicIndex] = {
+        ...updated[topicIndex],
+        plannedDates: dates,
+        plannedDate: dates.find(date => String(date || '').trim()) || ''
+      };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handleAddPlannedDate = (topicIndex) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = [...getTopicPlannedDates(updated[topicIndex]), ''];
+      updated[topicIndex] = { ...updated[topicIndex], plannedDates: dates };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handleRemovePlannedDate = (topicIndex, dateIndex) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = getTopicPlannedDates(updated[topicIndex]).filter((_, index) => index !== dateIndex);
+      const nextDates = dates.length > 0 ? dates : [''];
+      updated[topicIndex] = {
+        ...updated[topicIndex],
+        plannedDates: nextDates,
+        plannedDate: nextDates.find(date => String(date || '').trim()) || ''
+      };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handleExecutionDateChange = (topicIndex, dateIndex, value) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = [...getTopicExecutionDates(updated[topicIndex])];
+      dates[dateIndex] = value;
+      updated[topicIndex] = {
+        ...updated[topicIndex],
+        executionDates: dates,
+        executionDate: dates.find(date => String(date || '').trim()) || ''
+      };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handleAddExecutionDate = (topicIndex) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = [...getTopicExecutionDates(updated[topicIndex]), ''];
+      updated[topicIndex] = { ...updated[topicIndex], executionDates: dates };
+      return { ...prev, topics: updated };
+    });
+  };
+
+  const handleRemoveExecutionDate = (topicIndex, dateIndex) => {
+    setPlanForm(prev => {
+      const updated = [...prev.topics];
+      const dates = getTopicExecutionDates(updated[topicIndex]).filter((_, index) => index !== dateIndex);
+      const nextDates = dates.length > 0 ? dates : [''];
+      updated[topicIndex] = {
+        ...updated[topicIndex],
+        executionDates: nextDates,
+        executionDate: nextDates.find(date => String(date || '').trim()) || ''
+      };
       return { ...prev, topics: updated };
     });
   };
@@ -336,11 +448,14 @@ export default function StaffCoursePlan({ staffUser }) {
 
     const updatedTopics = planForm.topics.map((item, idx) => {
       if (idx !== index) return item;
+      const executionDates = getTopicExecutionDates(item).filter(date => String(date || '').trim());
+      const nextExecutionDate = (newStatus === 'Completed' || newStatus === 'Signed') && executionDates.length === 0 ? todayStr : (executionDates[0] || item.executionDate || '');
       return {
         ...item,
         sign: newStatus,
         status: newStatus,
-        executionDate: (newStatus === 'Completed' || newStatus === 'Signed') && !item.executionDate ? todayStr : item.executionDate,
+        executionDate: nextExecutionDate,
+        executionDates: nextExecutionDate ? [nextExecutionDate, ...executionDates.filter(date => date !== nextExecutionDate)] : [''],
         executionHours: (newStatus === 'Completed' || newStatus === 'Signed') && (!item.executionHours || Number(item.executionHours) === 0) ? (Number(item.noOfHours) || 0) : item.executionHours
       };
     });
@@ -354,9 +469,11 @@ export default function StaffCoursePlan({ staffUser }) {
           ...t,
           sNo: Number(t.sNo) || 1,
           plannedDate: String(t.plannedDate || ''),
+          plannedDates: getTopicPlannedDates(t).map(date => String(date || '').trim()).filter(Boolean),
           noOfHours: t.noOfHours === '' ? 0 : (Number(t.noOfHours) || 0),
           topic: String(t.topic || ''),
           executionDate: String(t.executionDate || ''),
+          executionDates: getTopicExecutionDates(t).map(date => String(date || '').trim()).filter(Boolean),
           executionHours: t.executionHours === '' ? 0 : (Number(t.executionHours) || 0),
           deviation: String(t.deviation || ''),
           sign: t.sign || t.status || 'Pending',
@@ -405,15 +522,17 @@ export default function StaffCoursePlan({ staffUser }) {
         ? planForm.topics.map((t, idx) => ({
             sNo: Number(t.sNo) || (idx + 1),
             plannedDate: String(t.plannedDate || ''),
+            plannedDates: getTopicPlannedDates(t).map(date => String(date || '').trim()).filter(Boolean),
             noOfHours: (t.noOfHours === '' || t.noOfHours === null || t.noOfHours === undefined) ? 0 : Math.max(0, Number(t.noOfHours) || 0),
             topic: String(t.topic || ''),
             executionDate: String(t.executionDate || ''),
+            executionDates: getTopicExecutionDates(t).map(date => String(date || '').trim()).filter(Boolean),
             executionHours: (t.executionHours === '' || t.executionHours === null || t.executionHours === undefined) ? 0 : Math.max(0, Number(t.executionHours) || 0),
             deviation: String(t.deviation || ''),
             sign: t.sign || t.status || 'Pending',
             status: t.status || t.sign || 'Pending'
           }))
-        : [{ sNo: 1, plannedDate: '', noOfHours: 0, topic: '', executionDate: '', executionHours: 0, deviation: '', sign: 'Pending', status: 'Pending' }];
+        : [{ sNo: 1, plannedDate: '', plannedDates: [''], noOfHours: 0, topic: '', executionDate: '', executionDates: [''], executionHours: 0, deviation: '', sign: 'Pending', status: 'Pending' }];
 
       const payload = {
         staffId: staffId || 'STF001',
@@ -553,6 +672,9 @@ export default function StaffCoursePlan({ staffUser }) {
             border-radius: 0 !important;
             margin-bottom: 0 !important;
           }
+          .action-plan-signature-column {
+            display: none !important;
+          }
           .action-plan-table {
             width: 100% !important;
             table-layout: fixed;
@@ -577,8 +699,8 @@ export default function StaffCoursePlan({ staffUser }) {
             min-height: 2rem !important;
             resize: none !important;
             overflow: hidden !important;
-            font-size: 8pt !important;
-            line-height: 1.15 !important;
+            font-size: 10pt !important;
+            line-height: 1.2 !important;
           }
           .action-plan-table tbody tr {
             break-inside: avoid;
@@ -621,8 +743,8 @@ export default function StaffCoursePlan({ staffUser }) {
             font-size: 8pt !important;
           }
           @page {
-            size: landscape;
-            margin: 6mm;
+            size: portrait;
+            margin: 8mm;
           }
         }
       `}</style>
@@ -846,18 +968,19 @@ export default function StaffCoursePlan({ staffUser }) {
               <thead>
                 <tr className="bg-slate-100 text-slate-900 font-extrabold border-b-2 border-slate-900 uppercase tracking-tight text-sm text-center">
                   <th className="py-2.5 px-2 border-r border-slate-400 w-12">S.No</th>
-                  <th className="py-2.5 px-3 border-r border-slate-400 w-28">Planned Date</th>
+                  <th className="py-2.5 px-3 border-r border-slate-400 w-28">Planned Dates</th>
                   <th className="py-2.5 px-2 border-r border-slate-400 w-24">
                     No. Of Hours
                     <span className="block text-[10px] font-bold normal-case text-slate-500">(Hrs / Min)</span>
                   </th>
                   <th className="py-2.5 px-4 border-r border-slate-400 text-left">TOPIC</th>
-                  <th className="py-2.5 px-3 border-r border-slate-400 w-28">Execution Date</th>
+                  <th className="py-2.5 px-3 border-r border-slate-400 w-28">Execution Dates</th>
                   <th className="py-2.5 px-2 border-r border-slate-400 w-24">
                     No. Of Hours
                     <span className="block text-[10px] font-bold normal-case text-slate-500">(Hrs / Min)</span>
                   </th>
                   <th className="py-2.5 px-3 border-r border-slate-400 w-36">DEVIATION</th>
+                  <th className="action-plan-signature-column py-2.5 px-3 border-r border-slate-400 w-32 print:hidden">SIGNATURE / STATUS</th>
                   <th className="action-plan-actions-column py-2.5 px-2 w-12"><span className="print:hidden">Action</span></th>
                 </tr>
               </thead>
@@ -871,14 +994,37 @@ export default function StaffCoursePlan({ staffUser }) {
 
                     {/* Planned Date */}
                     <td className="py-1 px-2 border-r border-slate-300">
-                      <div className="relative flex items-center justify-center">
-                        <span className="hidden print:inline-block font-semibold text-center text-sm">{formatDateForPrint(t.plannedDate)}</span>
-                        <PlanDateInput
-                          value={t.plannedDate || ''}
-                          onChange={(value) => handleTopicChange(idx, 'plannedDate', value)}
-                          ariaLabel={`planned date for row ${idx + 1}`}
-                          className="print:hidden"
-                        />
+                      <span className="hidden print:block font-semibold text-center text-sm">{formatTopicPlannedDates(t)}</span>
+                      <div className="print:hidden space-y-1">
+                        {getTopicPlannedDates(t).map((date, dateIndex) => (
+                          <div key={dateIndex} className="flex items-center justify-center gap-1">
+                            <PlanDateInput
+                              value={date || ''}
+                              onChange={(value) => handlePlannedDateChange(idx, dateIndex, value)}
+                              ariaLabel={`planned date ${dateIndex + 1} for row ${idx + 1}`}
+                              className="min-w-[112px]"
+                            />
+                            {getTopicPlannedDates(t).length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePlannedDate(idx, dateIndex)}
+                                title="Remove date"
+                                className="p-1 text-red-500 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleAddPlannedDate(idx)}
+                          title="Add another planned date"
+                          className="mx-auto flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-blue-600 hover:bg-blue-50 rounded"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Add Date
+                        </button>
                       </div>
                     </td>
 
@@ -899,20 +1045,43 @@ export default function StaffCoursePlan({ staffUser }) {
                         value={t.topic}
                         onChange={(e) => handleTopicChange(idx, 'topic', e.target.value)}
                         placeholder=""
-                        className="w-full p-1.5 bg-transparent border-0 font-semibold text-sm leading-relaxed focus:ring-1 focus:ring-blue-500 rounded resize-y"
+                        className="w-full p-1.5 bg-transparent border-0 font-semibold text-lg leading-relaxed focus:ring-1 focus:ring-blue-500 rounded resize-y"
                       />
                     </td>
 
                     {/* Execution Date */}
                     <td className="py-1 px-2 border-r border-slate-300">
-                      <div className="relative flex items-center justify-center">
-                        <span className="hidden print:inline-block font-semibold text-center text-sm">{formatDateForPrint(t.executionDate)}</span>
-                        <PlanDateInput
-                          value={t.executionDate || ''}
-                          onChange={(value) => handleTopicChange(idx, 'executionDate', value)}
-                          ariaLabel={`execution date for row ${idx + 1}`}
-                          className="print:hidden"
-                        />
+                      <span className="hidden print:block font-semibold text-center text-sm">{formatTopicExecutionDates(t)}</span>
+                      <div className="print:hidden space-y-1">
+                        {getTopicExecutionDates(t).map((date, dateIndex) => (
+                          <div key={dateIndex} className="flex items-center justify-center gap-1">
+                            <PlanDateInput
+                              value={date || ''}
+                              onChange={(value) => handleExecutionDateChange(idx, dateIndex, value)}
+                              ariaLabel={`execution date ${dateIndex + 1} for row ${idx + 1}`}
+                              className="min-w-[112px]"
+                            />
+                            {getTopicExecutionDates(t).length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveExecutionDate(idx, dateIndex)}
+                                title="Remove execution date"
+                                className="p-1 text-red-500 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleAddExecutionDate(idx)}
+                          title="Add another execution date"
+                          className="mx-auto flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-blue-600 hover:bg-blue-50 rounded"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Add Date
+                        </button>
                       </div>
                     </td>
 
@@ -935,6 +1104,21 @@ export default function StaffCoursePlan({ staffUser }) {
                         placeholder=""
                         className="w-full p-1 bg-transparent border-0 text-slate-700 text-sm focus:ring-1 focus:ring-blue-500 rounded"
                       />
+                    </td>
+
+                    {/* SIGNATURE / STATUS */}
+                    <td className="action-plan-signature-column py-1 px-2 border-r border-slate-300 text-center print:hidden">
+                      <select
+                        value={t.sign || t.status || 'Pending'}
+                        onChange={(e) => handleTopicChange(idx, 'sign', e.target.value)}
+                        aria-label={`Signature status for row ${idx + 1}`}
+                        className="action-plan-status-select print:hidden w-full p-1 bg-transparent border-0 text-sm font-bold text-center focus:ring-1 focus:ring-blue-500 rounded cursor-pointer"
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Signed">Signed</option>
+                      </select>
                     </td>
 
                     {/* Delete Row Button */}
@@ -1106,8 +1290,8 @@ export default function StaffCoursePlan({ staffUser }) {
                     <th className="py-3.5 px-4 w-12 text-center">S.No</th>
                     <th className="py-3.5 px-4">Topic / Syllabus Module</th>
                     <th className="py-3.5 px-3 text-center w-24">Planned Hrs</th>
-                    <th className="py-3.5 px-3 text-center w-28">Planned Date</th>
-                    <th className="py-3.5 px-3 text-center w-28">Execution Date</th>
+                    <th className="py-3.5 px-3 text-center w-28">Planned Dates</th>
+                    <th className="py-3.5 px-3 text-center w-28">Execution Dates</th>
                     <th className="py-3.5 px-3 text-center w-32">Status</th>
                     <th className="py-3.5 px-4 text-center w-52">Quick Status Action</th>
                   </tr>
@@ -1128,14 +1312,38 @@ export default function StaffCoursePlan({ staffUser }) {
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-bold text-slate-800 text-sm">{formatDuration(t.noOfHours) || '--'}</td>
-                        <td className="py-3 px-3 text-center font-semibold text-slate-700 text-sm">{formatDateForPrint(t.plannedDate)}</td>
+                        <td className="py-3 px-3 text-center font-semibold text-slate-700 text-sm">{formatTopicPlannedDates(t)}</td>
                         <td className="py-3 px-3 text-center font-semibold text-slate-700">
-                          <PlanDateInput
-                            value={t.executionDate || ''}
-                            onChange={(value) => handleTopicChange(idx, 'executionDate', value)}
-                            ariaLabel={`execution date for row ${idx + 1}`}
-                            className="w-32"
-                          />
+                          <span className="block mb-1">{formatTopicExecutionDates(t)}</span>
+                          {getTopicExecutionDates(t).map((date, dateIndex) => (
+                            <div key={dateIndex} className="flex items-center justify-center gap-1 mb-1">
+                              <PlanDateInput
+                                value={date || ''}
+                                onChange={(value) => handleExecutionDateChange(idx, dateIndex, value)}
+                                ariaLabel={`execution date ${dateIndex + 1} for row ${idx + 1}`}
+                                className="w-32"
+                              />
+                              {getTopicExecutionDates(t).length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveExecutionDate(idx, dateIndex)}
+                                  title="Remove execution date"
+                                  className="p-1 text-red-500 hover:bg-red-50 rounded"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => handleAddExecutionDate(idx)}
+                            title="Add another execution date"
+                            className="mx-auto flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-blue-600 hover:bg-blue-50 rounded"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Add Date
+                          </button>
                         </td>
                         <td className="py-3 px-3 text-center">
                           <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-black uppercase ${

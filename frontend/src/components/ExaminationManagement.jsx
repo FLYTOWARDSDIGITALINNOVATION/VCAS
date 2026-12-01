@@ -704,7 +704,7 @@ export default function ExaminationManagement({ user }) {
       }
     }
     return list;
-  }, [availableSubjects, scheduleForm.department, scheduleForm.sem]);
+  }, [userScopedSubjects, scheduleForm.department, scheduleForm.sem]);
 
   // Conflict detection for Add Exam Schedule (Hall and Invigilator allocation)
   const addScheduleInvigilatorConflict = useMemo(() => {
@@ -4253,7 +4253,13 @@ export default function ExaminationManagement({ user }) {
                   <label className="block text-xs font-bold text-slate-700 mb-1">Department *</label>
                   <select
                     value={scheduleForm.department}
-                    onChange={(e) => setScheduleForm({ ...scheduleForm, department: e.target.value })}
+                    onChange={(e) => setScheduleForm(prev => ({
+                      ...prev,
+                      department: e.target.value,
+                      code: '',
+                      name: '',
+                      customCode: ''
+                    }))}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-800 focus:bg-white focus:border-purple-500 focus:outline-none cursor-pointer"
                     required
                   >
@@ -4268,7 +4274,13 @@ export default function ExaminationManagement({ user }) {
                   <label className="block text-xs font-bold text-slate-700 mb-1">Semester *</label>
                   <select
                     value={scheduleForm.sem || 'Sem 1'}
-                    onChange={(e) => setScheduleForm({ ...scheduleForm, sem: e.target.value })}
+                    onChange={(e) => setScheduleForm(prev => ({
+                      ...prev,
+                      sem: e.target.value,
+                      code: '',
+                      name: '',
+                      customCode: ''
+                    }))}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-800 focus:bg-white focus:border-purple-500 focus:outline-none cursor-pointer"
                     required
                   >

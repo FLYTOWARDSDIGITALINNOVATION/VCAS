@@ -150,6 +150,11 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showAddWizard, setShowAddWizard] = useState(false);
+  const [showAddBatchModal, setShowAddBatchModal] = useState(false);
+  const [newBatchName, setNewBatchName] = useState('');
+  const [batchError, setBatchError] = useState('');
+  const [isSavingBatch, setIsSavingBatch] = useState(false);
+  const [registeredBatches, setRegisteredBatches] = useState([]);
   const [showExportModal, setShowExportModal] = useState(false);
   const [selectedExportFields, setSelectedExportFields] = useState(['regNo', 'rollNo', 'name', 'aadhaar']);
   const [showExcelUploadModal, setShowExcelUploadModal] = useState(false);
@@ -298,8 +303,53 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
     }
   };
 
+  const handleAddBatch = async (event) => {
+    event.preventDefault();
+    const name = newBatchName.trim().replace(/[–—]/g, '-');
+    if (!name) {
+      setBatchError('Enter a batch name.');
+      return;
+    }
+
+    setIsSavingBatch(true);
+    setBatchError('');
+    try {
+      const response = await fetch(`${API_BASE}/batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Failed to save batch.');
+      }
+
+      const savedName = result.data?.name || name;
+      setRegisteredBatches(previous => (
+        previous.some(batch => batch.toLowerCase() === savedName.toLowerCase())
+          ? previous
+          : [...previous, savedName]
+      ));
+      setNewBatchName('');
+      setShowAddBatchModal(false);
+      showToast(`Batch "${savedName}" added successfully.`);
+    } catch (error) {
+      setBatchError(error.message || 'Could not save batch. Please try again.');
+    } finally {
+      setIsSavingBatch(false);
+    }
+  };
+
   useEffect(() => {
     fetchStudents();
+    fetch(`${API_BASE}/batches`)
+      .then(res => res.json())
+      .then(result => {
+        if (result.success && Array.isArray(result.data)) {
+          setRegisteredBatches(result.data);
+        }
+      })
+      .catch(err => console.error('Failed to fetch batches:', err));
   }, []);
 
   // Ensure main scroll container is active and unlocked for students page, wizard, and profile views
@@ -329,15 +379,19 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
     status: 'Active'
   });
 
-  // Compute unique batches present in the students collection (only added batches)
+  // Keep batches registered before students alongside batches already in use.
   const uniqueBatches = useMemo(() => {
     const bSet = new Set();
+    registeredBatches.forEach(batch => {
+      const value = String(batch || '').replace(/[–—]/g, '-').trim();
+      if (value) bSet.add(value);
+    });
     students.forEach(s => {
-      const b = (s.batch || '').replace('–', '-').trim();
+      const b = (s.batch || '').replace(/[–—]/g, '-').trim();
       if (b) bSet.add(b);
     });
     return Array.from(bSet).sort().reverse();
-  }, [students]);
+  }, [students, registeredBatches]);
 
   // Always provide standard 3 years: 1st Year, 2nd Year, 3rd Year
   const uniqueYears = useMemo(() => {
@@ -1261,6 +1315,16 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
               >
                 <FileSpreadsheet className="w-4 h-4 text-white" />
                 <span>Upload Excel</span>
+              </button>
+              <button
+                onClick={() => {
+                  setBatchError('');
+                  setShowAddBatchModal(true);
+                }}
+                className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl text-xs shadow-md shadow-purple-500/20 flex items-center gap-2 transition-all cursor-pointer"
+              >
+                <Layers className="w-4 h-4" />
+                <span>Add Batch</span>
               </button>
               <button
                 onClick={() => setShowAddWizard(true)}
@@ -2643,6 +2707,42 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
 
             </div>
           </div>
+        </ModalPortal>
+      )}
+
+      {showAddBatchModal && (
+        <ModalPortal isOpen={showAddBatchModal} onClose={() => setShowAddBatchModal(false)}>
+          <form onSubmit={handleAddBatch} className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 w-full max-w-md space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">Add Batch</h2>
+                <p className="text-xs text-slate-500 mt-1">Create a batch now, then assign it while adding students.</p>
+              </div>
+              <button type="button" onClick={() => setShowAddBatchModal(false)} className="p-1 text-slate-400 hover:text-slate-700" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <label className="block text-xs font-bold text-slate-700">
+              Batch name
+              <input
+                autoFocus
+                type="text"
+                value={newBatchName}
+                onChange={event => setNewBatchName(event.target.value)}
+                placeholder="e.g. 2025-2028"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100"
+              />
+            </label>
+            {batchError && <p className="text-xs font-semibold text-rose-600">{batchError}</p>}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowAddBatchModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200">
+                Cancel
+              </button>
+              <button type="submit" disabled={isSavingBatch} className="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 disabled:opacity-60">
+                {isSavingBatch ? 'Saving...' : 'Save Batch'}
+              </button>
+            </div>
+          </form>
         </ModalPortal>
       )}
 

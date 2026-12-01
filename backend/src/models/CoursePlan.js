@@ -3,9 +3,11 @@ const mongoose = require('mongoose');
 const topicEntrySchema = new mongoose.Schema({
   sNo:            { type: Number, default: 1 },
   plannedDate:    { type: String, default: '' },
+  plannedDates:   { type: [String], default: [] },
   noOfHours:      { type: Number, default: 0 },
   topic:          { type: String, default: '' },
   executionDate:  { type: String, default: '' },
+  executionDates: { type: [String], default: [] },
   executionHours: { type: Number, default: 0 },
   deviation:      { type: String, default: '' },
   sign:           { type: String, default: 'Pending' },

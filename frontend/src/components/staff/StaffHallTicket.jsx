@@ -223,17 +223,15 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
   const [showHallGridModal, setShowHallGridModal] = useState(false);
 
   // Arrear Section state
-  const [activeHallTab, setActiveHallTab] = useState('regular'); // 'regular' | 'arrear'
   const [arrearStudents, setArrearStudents] = useState([]);
-  const [arrearOptionStudents, setArrearOptionStudents] = useState([]);
   const [loadingArrear, setLoadingArrear] = useState(false);
+  const [arrearPageError, setArrearPageError] = useState('');
   const [arrearDept, setArrearDept] = useState(staffUser?.department || '');
   const [arrearYear, setArrearYear] = useState('All Years');
   const [arrearSemester, setArrearSemester] = useState('All Semesters');
   const [arrearBatch, setArrearBatch] = useState('All Batches');
   const [arrearSubject, setArrearSubject] = useState('All Subjects');
   const [arrearSearch, setArrearSearch] = useState('');
-  const [selectedArrearStudent, setSelectedArrearStudent] = useState(null);
 
   const [hallsList, setHallsList] = useState(() => {
     try {
@@ -289,7 +287,15 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         .filter(item => item.code || item.name);
     }
 
-    const total = Number(student.arrearsYetToBeCleared || student.totalArrearsTillLastSem || student.totalArrears || 0) || 0;
+    const explicitPending = student.arrearsYetToBeCleared;
+    const pending = explicitPending !== undefined && explicitPending !== null && String(explicitPending).trim() !== ''
+      ? Number(explicitPending)
+      : Math.max(
+          0,
+          Number(student.totalArrearsTillLastSem || student.totalArrears || student.backlogs || 0) -
+          Number(student.arrearsClearedThisSem || student.arrearsCleared || 0)
+        );
+    const total = Number.isFinite(pending) ? Math.max(0, pending) : 0;
     if (!total) return [];
 
     const subjectPool = (catalogSubjects || []).filter(subject => {
@@ -315,25 +321,25 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
   const arrearYearOptions = useMemo(() => {
     const values = new Set(['All Years']);
-    [...arrearStudents, ...arrearOptionStudents].forEach(student => {
+    arrearStudents.forEach(student => {
       const year = String(student.year || student.currentYear || '').trim();
       if (year) values.add(year);
     });
     return Array.from(values);
-  }, [arrearStudents, arrearOptionStudents]);
+  }, [arrearStudents]);
 
   const arrearBatchOptions = useMemo(() => {
     const values = new Set(['All Batches']);
-    [...arrearStudents, ...arrearOptionStudents].forEach(student => {
+    arrearStudents.forEach(student => {
       const batch = String(student.batch || '').trim();
       if (batch) values.add(batch);
     });
     return Array.from(values);
-  }, [arrearStudents, arrearOptionStudents]);
+  }, [arrearStudents]);
 
   const arrearSubjectOptions = useMemo(() => {
     const subjectMap = new Map();
-    [...arrearStudents, ...arrearOptionStudents].forEach(student => {
+    arrearStudents.forEach(student => {
       getStudentArrearList(student).forEach(item => {
         const code = String(item.code || '').trim();
         if (!code) return;
@@ -357,12 +363,12 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
     const items = Array.from(subjectMap.values()).sort((a, b) => a.label.localeCompare(b.label));
     return [{ value: 'All Subjects', label: 'All Subjects' }, ...items];
-  }, [arrearStudents, arrearOptionStudents, catalogSubjects]);
+  }, [arrearStudents, catalogSubjects]);
 
   const filteredArrearStudents = useMemo(() => {
     const query = arrearSearch.trim().toLowerCase();
     return arrearStudents.filter(student => {
-      const deptOk = !arrearDept || !student.department || student.department.toLowerCase() === arrearDept.toLowerCase();
+      const deptOk = !arrearDept || !student.department || String(student.department).toLowerCase() === arrearDept.toLowerCase();
       const yearOk = arrearYear === 'All Years' || String(student.year || '').trim().toLowerCase() === arrearYear.toLowerCase();
       const semesterText = String(student.semester || student.sem || '').trim();
       const semOk = arrearSemester === 'All Semesters' || String(arrearSemester).replace(/\D/g, '') === String(semesterText).replace(/\D/g, '');
@@ -388,16 +394,6 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     });
   }, [arrearStudents, arrearDept, arrearYear, arrearSemester, arrearBatch, arrearSubject, arrearSearch]);
 
-  useEffect(() => {
-    if (!filteredArrearStudents.length) {
-      setSelectedArrearStudent(null);
-      return;
-    }
-
-    if (!selectedArrearStudent || !filteredArrearStudents.some(student => (student._id || student.regNo || student.rollNo) === (selectedArrearStudent._id || selectedArrearStudent.regNo || selectedArrearStudent.rollNo))) {
-      setSelectedArrearStudent(filteredArrearStudents[0]);
-    }
-  }, [filteredArrearStudents, selectedArrearStudent]);
   const [newSubCode, setNewSubCode] = useState('');
   const [customSubCode, setCustomSubCode] = useState('');
   const [newSubName, setNewSubName] = useState('');
@@ -431,6 +427,47 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     window.addEventListener('vcas_subject_removed', handleSubjectRemoved);
     return () => window.removeEventListener('vcas_subject_removed', handleSubjectRemoved);
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'arrear') return undefined;
+    let active = true;
+    const fetchArrearStudents = async () => {
+      setLoadingArrear(true);
+      setArrearPageError('');
+      try {
+        const roleKey = String(staffUser?.role || '').toUpperCase().replace(/[^A-Z]/g, '');
+        const designationKey = String(staffUser?.designation || '').toUpperCase().replace(/[^A-Z]/g, '');
+        const canViewAllDepartments = roleKey.includes('ADMIN') || roleKey.includes('PRINCIPAL') ||
+          roleKey.includes('MANAGINGDIRECTOR') || roleKey.includes('MD') ||
+          designationKey.includes('PRINCIPAL') || designationKey.includes('MANAGINGDIRECTOR') ||
+          designationKey.includes('MD');
+        const params = new URLSearchParams();
+        if (staffUser?.department && !canViewAllDepartments) {
+          params.set('department', staffUser.department);
+        }
+        const query = params.toString();
+        const response = await fetch(`${API_BASE}/students${query ? `?${query}` : ''}`);
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.data)) {
+          throw new Error(result.message || 'Failed to load students with arrears.');
+        }
+        const records = result.data.filter(student => getStudentArrearList(student).length > 0);
+        if (active) setArrearStudents(records);
+      } catch (error) {
+        if (active) {
+          setArrearStudents([]);
+          setArrearPageError(error.message || 'Could not load arrear students.');
+        }
+      } finally {
+        if (active) setLoadingArrear(false);
+      }
+    };
+
+    fetchArrearStudents();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, catalogSubjects, staffUser?.department, staffUser?.designation, staffUser?.role]);
 
   // Enrolled students loaded for allocation
   const [studentsToAllocate, setStudentsToAllocate] = useState([]);
@@ -2645,6 +2682,109 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       </div>
 
       <div className="p-6 max-w-7xl mx-auto w-full space-y-6">
+
+        {activeTab === 'arrear' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="rounded-2xl border border-rose-100 bg-white p-5 shadow-sm">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Students with pending arrears</p>
+                <p className="mt-1 text-3xl font-black text-rose-600">{arrearStudents.length}</p>
+              </div>
+              <div className="rounded-2xl border border-amber-100 bg-white p-5 shadow-sm">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Pending arrear papers</p>
+                <p className="mt-1 text-3xl font-black text-amber-600">
+                  {arrearStudents.reduce((total, student) => total + getStudentArrearList(student).length, 0)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="relative sm:col-span-2 lg:col-span-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={arrearSearch}
+                    onChange={event => setArrearSearch(event.target.value)}
+                    placeholder="Search students..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium focus:border-rose-400 focus:outline-none"
+                  />
+                </div>
+                <select value={arrearDept} onChange={event => setArrearDept(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold">
+                  <option value="">All Departments</option>
+                  {availableDepts.map(department => <option key={department} value={department}>{department}</option>)}
+                </select>
+                <select value={arrearYear} onChange={event => setArrearYear(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold">
+                  {arrearYearOptions.map(year => <option key={year} value={year}>{year}</option>)}
+                </select>
+                <select value={arrearSemester} onChange={event => setArrearSemester(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold">
+                  {['All Semesters', ...ALL_SEMESTERS.map(semester => `Semester ${semester}`)].map(semester => <option key={semester} value={semester}>{semester}</option>)}
+                </select>
+                <select value={arrearBatch} onChange={event => setArrearBatch(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold">
+                  {arrearBatchOptions.map(batch => <option key={batch} value={batch}>{batch}</option>)}
+                </select>
+                <select value={arrearSubject} onChange={event => setArrearSubject(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold sm:col-span-2">
+                  {arrearSubjectOptions.map(subject => <option key={subject.value} value={subject.value}>{subject.label}</option>)}
+                </select>
+              </div>
+
+              {arrearPageError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                  {arrearPageError}
+                </div>
+              )}
+              {loadingArrear ? (
+                <div className="py-12 text-center text-sm font-semibold text-slate-500">Loading arrear students...</div>
+              ) : filteredArrearStudents.length ? (
+                <div className="overflow-x-auto rounded-xl border border-slate-100">
+                  <table className="w-full text-left text-xs text-slate-600">
+                    <thead className="bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Register No.</th>
+                        <th className="px-4 py-3">Student</th>
+                        <th className="px-4 py-3">Department</th>
+                        <th className="px-4 py-3">Batch / Semester</th>
+                        <th className="px-4 py-3">Arrear subjects</th>
+                        <th className="px-4 py-3 text-right">Pending</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredArrearStudents.map(student => {
+                        const subjects = getStudentArrearList(student);
+                        return (
+                          <tr key={student._id || student.regNo || student.rollNo} className="hover:bg-rose-50/40">
+                            <td className="px-4 py-3 font-bold text-slate-700">{student.regNo || student.studentId || '—'}</td>
+                            <td className="px-4 py-3">
+                              <p className="font-bold text-slate-900">{student.name || student.fullName || 'Unnamed student'}</p>
+                              <p className="mt-0.5 text-[10px] text-slate-400">Roll: {student.rollNo || '—'}</p>
+                            </td>
+                            <td className="px-4 py-3">{student.department || '—'}</td>
+                            <td className="px-4 py-3">{student.batch || '—'} / {student.semester || student.sem || '—'}</td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap gap-1">
+                                {subjects.map((subject, index) => (
+                                  <span key={`${subject.code}-${index}`} className="rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700">
+                                    {subject.code ? `${subject.code} - ` : ''}{subject.name}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-black text-rose-600">{subjects.length}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center">
+                  <Award className="mx-auto h-8 w-8 text-slate-300" />
+                  <p className="mt-2 text-sm font-bold text-slate-700">No pending arrear students found</p>
+                  <p className="mt-1 text-xs text-slate-400">Try adjusting the filters or add arrear details to student records.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* ------------------- TAB 1: HALL TICKETS & DOWNLOAD ------------------- */}
         {activeTab === 'tickets' && (

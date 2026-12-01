@@ -283,7 +283,9 @@ export default function TuitionFeesManagement({
   };
 
   // Filter tuition fee records to list added students
-  const tuitionRecords = (recordsList || []).filter(r => matchesFeeSection(r, 'tuition'));
+  const tuitionRecords = (recordsList || []).filter(r =>
+    matchesFeeSection(r, 'tuition') && getSectionFeeAmounts(r, 'tuition').paid > 0
+  );
 
   // Unique batches dynamically fetched from student details section
   const availableBatches = useMemo(() => {

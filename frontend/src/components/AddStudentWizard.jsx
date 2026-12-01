@@ -59,16 +59,11 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
       })
       .catch(() => { });
 
-    fetch(`${BACKEND_URL}/api/students`)
+    fetch(`${BACKEND_URL}/api/batches`)
       .then(res => res.json())
       .then(data => {
         if (data.success && Array.isArray(data.data)) {
-          const set = new Set();
-          data.data.forEach(s => {
-            const b = (s.batch || s.academicYear || '').trim().replace('–', '-');
-            if (b && !b.toLowerCase().includes('batch')) set.add(b);
-          });
-          setBatchesList(Array.from(set).sort().reverse());
+          setBatchesList(data.data);
         }
       })
       .catch(() => { });

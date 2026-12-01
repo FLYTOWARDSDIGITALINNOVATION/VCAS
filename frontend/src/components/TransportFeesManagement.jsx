@@ -161,7 +161,9 @@ export default function TransportFeesManagement({
   };
 
   // Filter transport fee records to list added students
-  const transportRecords = (recordsList || []).filter(r => matchesFeeSection(r, 'transport'));
+  const transportRecords = (recordsList || []).filter(r =>
+    matchesFeeSection(r, 'transport') && getSectionFeeAmounts(r, 'transport').paid > 0
+  );
 
   // Filtered student options based on search query
   const filteredStudentOptions = (studentOptions || []).filter(s => {

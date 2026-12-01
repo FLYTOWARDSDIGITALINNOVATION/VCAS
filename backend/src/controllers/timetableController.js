@@ -50,6 +50,29 @@ function departmentsMatch(first, second) {
   return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
 }
 
+function findYearScheduleConflict(timetable, academicYear, department, year, day, slots) {
+  const yearSchedules = timetable.yearSchedules?.[academicYear] || {};
+  for (const [scheduledDepartment, years] of Object.entries(yearSchedules)) {
+    for (const [scheduledYear, schedule] of Object.entries(years || {})) {
+      if (departmentsMatch(scheduledDepartment, department) && Number(scheduledYear) === Number(year)) {
+        continue;
+      }
+
+      const daySlots = schedule?.[day] || {};
+      const conflictingSlot = slots.find(slot => daySlots[String(slot)]?.code);
+      if (conflictingSlot !== undefined) {
+        return {
+          department: scheduledDepartment,
+          year: scheduledYear,
+          slot: conflictingSlot,
+          assignment: daySlots[String(conflictingSlot)]
+        };
+      }
+    }
+  }
+  return null;
+}
+
 function getTimetableEntries(timetable) {
   const entries = [];
   const legacySchedule = toPlainSchedule(timetable.schedule);
@@ -265,8 +288,6 @@ exports.updateSlot = async (req, res) => {
         department: targetDept
       };
 
-      currentSchedule[day][String(slot)] = slotObj;
-
       // Check if multiple / continuous periods were specified (e.g. 1, 2, 3 or typed periods)
       let targetSlots = [slot];
       if (Array.isArray(slotData.continuousSlots) && slotData.continuousSlots.length > 0) {
@@ -286,6 +307,23 @@ exports.updateSlot = async (req, res) => {
           if (targetSlot <= 6) targetSlots.push(targetSlot);
         }
       }
+
+      const conflict = findYearScheduleConflict(
+        timetable,
+        session,
+        targetDept,
+        targetYear,
+        day,
+        targetSlots
+      );
+      if (conflict) {
+        return res.status(409).json({
+          success: false,
+          message: `${conflict.assignment.name || conflict.assignment.code} is already assigned to this faculty member for Year ${conflict.year} (${conflict.department}) on ${day}, Period ${conflict.slot}. A faculty member cannot be assigned to overlapping periods across years or departments.`
+        });
+      }
+
+      currentSchedule[day][String(slot)] = slotObj;
 
       // Only clear other days if explicitly requested by client (never by default)
       if (slotData.clearOtherDays === true) {
@@ -541,6 +579,30 @@ exports.getStudentTimetable = async (req, res) => {
       });
     });
 
+    // Class rosters are not always populated, so also derive the student's
+    // registered subjects from their internal-marks records. This keeps the
+    // timetable working for students whose enrollment only exists on marksheets.
+    try {
+      const InternalMarks = require('../models/InternalMarks');
+      const studentRegexes = [...studentIds].map(id => new RegExp(`^${escapeRegex(id)}$`, 'i'));
+      const marksheets = await InternalMarks.find({
+        'students.rollNo': { $in: studentRegexes }
+      }).select('subjectCode subjectName staffId staffName department semester');
+
+      marksheets.forEach(marksheet => {
+        const code = normalizeCode(marksheet.subjectCode);
+        if (!code || enrolledClassMap[code]) return;
+        enrolledClassMap[code] = {
+          code: marksheet.subjectCode,
+          name: marksheet.subjectName || marksheet.subjectCode,
+          staffId: marksheet.staffId || '',
+          staffName: marksheet.staffName || '',
+          dept: marksheet.department || dept,
+          semester: marksheet.semester
+        };
+      });
+    } catch (_) { }
+
     // Scoped schedules replace their legacy mirror; use legacy schedules only for older records.
     const timetableRecords = await Timetable.find({});
     const timetableEntries = timetableRecords.flatMap(timetable => {
@@ -753,6 +815,22 @@ exports.autoGenerateTimetableSchedule = async ({
     // 2. Schedule CONTINUOUS LAB HOURS if labHours > 0
     if (numLab > 0) {
       const continuousCount = Math.min(5, numLab);
+      const labSlots = Array.from({ length: continuousCount }, (_, index) => index + 1);
+      const conflict = findYearScheduleConflict(
+        timetable,
+        session,
+        targetDepartment,
+        targetYear,
+        targetDay,
+        labSlots
+      );
+      if (conflict) {
+        console.warn(
+          `Auto timetable assignment skipped: ${conflict.assignment.name || conflict.assignment.code} already occupies ${targetDay}, Period ${conflict.slot} for Year ${conflict.year} (${conflict.department}) on staff ${targetStaffId}.`
+        );
+        return null;
+      }
+
       const daySlots = currentSchedule[targetDay] || {};
       for (let s = 1; s <= continuousCount; s++) {
         daySlots[String(s)] = {
@@ -793,6 +871,21 @@ exports.autoGenerateTimetableSchedule = async ({
         for (let p = 1; p <= totalContinuous; p++) {
           periodsToAssign.push(p);
         }
+      }
+
+      const conflict = findYearScheduleConflict(
+        timetable,
+        session,
+        targetDepartment,
+        targetYear,
+        targetDay,
+        periodsToAssign
+      );
+      if (conflict) {
+        console.warn(
+          `Auto timetable assignment skipped: ${conflict.assignment.name || conflict.assignment.code} already occupies ${targetDay}, Period ${conflict.slot} for Year ${conflict.year} (${conflict.department}) on staff ${targetStaffId}.`
+        );
+        return null;
       }
 
       const assignedType = classCategory === 'part-time' ? 'part-time' : classCategory === 'combined' ? 'combined' : 'theory';

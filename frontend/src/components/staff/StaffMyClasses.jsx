@@ -11,6 +11,22 @@ import ModalPortal from '../ModalPortal';
 
 // API_BASE imported from apiConfig
 
+// The registered-students request can be slow (large collection over a remote
+// database). Keep the last successful response so the assignment roster still
+// renders instantly on a later visit while a fresh copy loads in the background.
+const STUDENTS_CACHE_KEY = 'vcas_registered_students_cache';
+
+const readStudentsCache = () => {
+  try {
+    const raw = localStorage.getItem(STUDENTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+};
+
 export default function StaffMyClasses({ staffUser }) {
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,7 +76,9 @@ export default function StaffMyClasses({ staffUser }) {
   const [enrollingClassCode, setEnrollingClassCode] = useState(null);
   const [isSubmittingStudent, setIsSubmittingStudent] = useState(false);
   const [studentError, setStudentError] = useState('');
-  const [registeredStudents, setRegisteredStudents] = useState([]);
+  const [registeredStudents, setRegisteredStudents] = useState(() => readStudentsCache());
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState('');
   const [selectedRegisteredRoll, setSelectedRegisteredRoll] = useState('');
   const [enrollMode, setEnrollMode] = useState('select'); // 'select' | 'manual'
   const [newStudent, setNewStudent] = useState({
@@ -141,17 +159,40 @@ export default function StaffMyClasses({ staffUser }) {
     }
   };
 
-  // Fetch registered students from main Student database
-  const fetchRegisteredStudents = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/students`);
-      const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        setRegisteredStudents(data.data);
+  // Fetch registered students from main Student database.
+  // The endpoint can take a while on a slow/remote database, so retry a few
+  // times and keep the previous successful list instead of leaving the roster
+  // permanently empty when a single request fails.
+  const fetchRegisteredStudents = async ({ retries = 2 } = {}) => {
+    setStudentsLoading(true);
+    setStudentsError('');
+    let lastError = null;
+
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(`${API_BASE}/students`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const list = Array.isArray(data?.data)
+          ? data.data
+          : (Array.isArray(data?.students) ? data.students : (Array.isArray(data) ? data : null));
+        if (!Array.isArray(list)) throw new Error('Unexpected students response');
+
+        setRegisteredStudents(list);
+        try { localStorage.setItem(STUDENTS_CACHE_KEY, JSON.stringify(list)); } catch (_) {}
+        setStudentsLoading(false);
+        return;
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
+        }
       }
-    } catch (err) {
-      console.error('Error fetching registered students:', err);
     }
+
+    console.error('Error fetching registered students:', lastError);
+    setStudentsError(lastError?.message || 'Unable to load students');
+    setStudentsLoading(false);
   };
 
   // Fetch departments list
@@ -942,7 +983,7 @@ export default function StaffMyClasses({ staffUser }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">
-            {isHod ? `${staffUser?.department || ''} Department — All Classes & Subjects` : 'My Classes & Subjects'}
+            {isHod ? `${staffUser?.department || ''} Department ï¿½ All Classes & Subjects` : 'My Classes & Subjects'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {isHod ? 'Showing all subjects added by all staff in your department' : 'Manage your teaching subjects, assign students, and enter marks for examination approval'}
@@ -1069,7 +1110,7 @@ export default function StaffMyClasses({ staffUser }) {
                         )}
                       </div>
                       <p className="text-[10px] text-slate-500 font-medium">
-                        {sId}{staff.designation ? ` · ${staff.designation}` : ''}
+                        {sId}{staff.designation ? ` ï¿½ ${staff.designation}` : ''}
                       </p>
                     </div>
                     <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
@@ -1275,6 +1316,15 @@ export default function StaffMyClasses({ staffUser }) {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => fetchRegisteredStudents()}
+                    disabled={studentsLoading}
+                    title="Reload the registered students list"
+                    className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold text-slate-600 cursor-pointer shadow-2xs disabled:opacity-60 flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${studentsLoading ? 'animate-spin' : ''}`} /> Refresh
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleSelectAllEligible}
                     className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold text-blue-600 cursor-pointer shadow-2xs"
                   >
@@ -1292,9 +1342,28 @@ export default function StaffMyClasses({ staffUser }) {
 
               {/* Eligible Students List Box */}
               {eligibleStudentsToAssign.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200">
-                  No registered students found matching Department: {filterDept}, Year: {filterYear}, Semester: {filterSem}.
-                </div>
+                studentsLoading ? (
+                  <div className="p-6 text-center text-xs text-slate-500 bg-white rounded-xl border border-slate-200 flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    Loading registered studentsâ€¦
+                  </div>
+                ) : studentsError && registeredStudents.length === 0 ? (
+                  <div className="p-6 text-center text-xs bg-white rounded-xl border border-rose-200 space-y-2">
+                    <p className="font-bold text-rose-600">Could not load the registered students list.</p>
+                    <p className="text-[11px] text-slate-500">{studentsError}</p>
+                    <button
+                      type="button"
+                      onClick={() => fetchRegisteredStudents()}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-6 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200">
+                    No registered students found matching Department: {filterDept}, Year: {filterYear}, Semester: {filterSem}.
+                  </div>
+                )
               ) : (
                 <div className="max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 shadow-2xs">
                   {eligibleStudentsToAssign.map(st => {
@@ -1960,7 +2029,7 @@ export default function StaffMyClasses({ staffUser }) {
                         const sId = staff.staffId || staff._id;
                         return (
                           <option key={sId} value={sId}>
-                            {staff.name} ({sId}){staff.designation ? ` — ${staff.designation}` : ''}
+                            {staff.name} ({sId}){staff.designation ? ` ï¿½ ${staff.designation}` : ''}
                           </option>
                         );
                       })

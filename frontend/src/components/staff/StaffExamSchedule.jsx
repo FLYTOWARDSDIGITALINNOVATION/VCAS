@@ -388,11 +388,6 @@ export default function StaffExamSchedule({ staffUser, onNavigate }) {
         const staffIdLower = String(staffUser?.staffId || staffUser?.employeeId || '').trim().toLowerCase();
         const staffNameLower = String(staffUser?.name || '').trim().toLowerCase();
         const staffDeptLower = String(staffUser?.department || '').trim().toLowerCase();
-        const isHod = Boolean(
-          staffUser?.isHod ||
-          String(staffUser?.role || '').toUpperCase().includes('HOD') ||
-          String(staffUser?.designation || '').toUpperCase().includes('HOD')
-        );
 
         const allowedSubjects = data.subjects.filter((s) => {
           if (!s || !s.code) return false;
@@ -403,8 +398,14 @@ export default function StaffExamSchedule({ staffUser, onNavigate }) {
           const subjectDept = String(s.department || s.dept || '').trim().toLowerCase();
           const sameFaculty = Boolean(faculty && (faculty === staffIdLower || faculty === staffNameLower || faculty.includes(staffNameLower) || staffIdField === staffIdLower || staffIdField === staffNameLower));
           const sameCreatedBy = Boolean((createdBy && (createdBy === staffIdLower || createdBy === staffNameLower)) || (createdByName && (createdByName === staffNameLower || createdByName.includes(staffNameLower))));
-          const sameDept = Boolean(staffDeptLower && subjectDept && subjectDept === staffDeptLower);
-          return sameFaculty || sameCreatedBy || (isHod && sameDept);
+          const sameDept = Boolean(
+            staffDeptLower &&
+            subjectDept &&
+            (subjectDept === staffDeptLower ||
+              subjectDept.includes(staffDeptLower) ||
+              staffDeptLower.includes(subjectDept))
+          );
+          return sameFaculty || sameCreatedBy || sameDept;
         });
 
         setAvailableCatalogSubjects(allowedSubjects);
