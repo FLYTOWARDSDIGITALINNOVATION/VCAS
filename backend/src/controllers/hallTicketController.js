@@ -1128,7 +1128,7 @@ exports.updateSubjectSchedule = async (req, res) => {
 // @route   POST /api/hall-tickets/remove-subject-schedule
 exports.removeSubjectSchedule = async (req, res) => {
   try {
-    const { code, department, semester, allocationId } = req.body;
+    const { code, department, allocationId } = req.body;
     if (!code) {
       return res.status(400).json({ success: false, message: 'Subject code is required' });
     }
@@ -1138,11 +1138,8 @@ exports.removeSubjectSchedule = async (req, res) => {
     if (allocationId) {
       filter._id = allocationId;
     } else {
-      if (department && department !== 'All') {
+      if (department && department !== 'All' && department !== 'All Departments') {
         filter.department = new RegExp(department.trim().split(' ')[0], 'i');
-      }
-      if (semester && semester !== 'All') {
-        filter.semester = Number(semester);
       }
     }
 
@@ -1163,11 +1160,21 @@ exports.removeSubjectSchedule = async (req, res) => {
       await allocation.save();
     }));
 
+    const examFilter = {
+      code: new RegExp(`^${cleanCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+    };
+    if (department && department !== 'All' && department !== 'All Departments') {
+      const cleanDepartment = department.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      examFilter.department = new RegExp(`^${cleanDepartment}$`, 'i');
+    }
+    const deletedExams = await Exam.deleteMany(examFilter);
+
     return res.status(200).json({
       success: true,
       removedCode: cleanCode,
       updatedAllocations: allocations.length,
-      message: `Subject ${cleanCode} removed from the selected hall-ticket schedule successfully.`
+      deletedExams: deletedExams.deletedCount,
+      message: `Subject ${cleanCode} removed from the selected hall-ticket and exam schedules successfully.`
     });
   } catch (error) {
     console.error('removeSubjectSchedule error:', error);

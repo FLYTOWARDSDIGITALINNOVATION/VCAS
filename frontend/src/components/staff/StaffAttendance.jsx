@@ -29,6 +29,15 @@ const getSheetJS = () => {
   });
 };
 
+const normalizeStaffAttendanceStatus = (value) => {
+  const status = String(value || '').trim().toLowerCase();
+  if (status === 'present') return 'Present';
+  if (status === 'absent') return 'Absent';
+  if (status === 'late') return 'Late';
+  if (status === 'od' || status === 'on duty') return 'On Duty';
+  return 'Not Marked';
+};
+
 export default function StaffAttendance({ staffUser }) {
   const isHodUser = Boolean(
     staffUser?.isHod ||
@@ -838,17 +847,17 @@ export default function StaffAttendance({ staffUser }) {
       const savedMap = {};
       existing.records.forEach(r => {
         if (r && r.rollNo) {
-          savedMap[r.rollNo.toUpperCase()] = r.status || 'Present';
+          savedMap[r.rollNo.toUpperCase()] = normalizeStaffAttendanceStatus(r.status);
         }
       });
 
       effectiveStudents.forEach(s => {
         const rollUpper = (s.rollNo || '').toUpperCase();
-        newMap[s.rollNo] = savedMap[rollUpper] || 'Present';
+        newMap[s.rollNo] = savedMap[rollUpper] || 'Not Marked';
       });
     } else {
       effectiveStudents.forEach(s => {
-        newMap[s.rollNo] = 'Present';
+        newMap[s.rollNo] = 'Not Marked';
       });
     }
 
@@ -966,6 +975,11 @@ export default function StaffAttendance({ staffUser }) {
       return;
     }
 
+    if (effectiveStudents.some(student => !attendanceState[student.rollNo] || attendanceState[student.rollNo] === 'Not Marked')) {
+      setSubmitError('Mark an attendance status for every student before saving.');
+      return;
+    }
+
     const isAllDept = selectedClassCode === 'ALL_DEPT' || currentClass?.isAllDept;
     const yrDigits = (selectedYear && selectedYear !== 'All') ? selectedYear.match(/\d+/)?.[0] : null;
     const yrSuffix = yrDigits ? `-Y${yrDigits}` : '';
@@ -987,7 +1001,7 @@ export default function StaffAttendance({ staffUser }) {
         rollNo: s.rollNo,
         name: s.name,
         department: s.department || selectedDepartment,
-        status: attendanceState[s.rollNo] || 'Present'
+        status: attendanceState[s.rollNo]
       }));
 
       const payload = {
@@ -1517,7 +1531,7 @@ export default function StaffAttendance({ staffUser }) {
                         </thead>
                         <tbody className="divide-y divide-slate-50">
                           {displayedStudents.map((student, idx) => {
-                            const status = attendanceState[student.rollNo] || 'Present';
+                            const status = attendanceState[student.rollNo] || 'Not Marked';
                             const normalizedStatus = status === 'On Duty' ? 'OD' : status;
                             return (
                               <tr key={student.rollNo} className="hover:bg-slate-50/80 transition-colors">

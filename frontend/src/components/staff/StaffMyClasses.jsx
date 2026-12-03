@@ -93,7 +93,7 @@ export default function StaffMyClasses({ staffUser }) {
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [editError, setEditError] = useState('');
   const [editForm, setEditForm] = useState({
-    name: '', section: '', year: 2, semester: 4, credits: 3, room: '', staffId: '', staffName: ''
+    code: '', name: '', section: '', year: 2, semester: 4, credits: 3, room: '', staffId: '', staffName: ''
   });
 
   // Success Feedback
@@ -820,6 +820,7 @@ export default function StaffMyClasses({ staffUser }) {
     e.stopPropagation();
     setEditError('');
     setEditForm({
+      code: cls.code || '',
       name: cls.name || '',
       section: cls.section || 'A',
       year: cls.year || 2,
@@ -835,13 +836,16 @@ export default function StaffMyClasses({ staffUser }) {
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     setEditError('');
+    if (!editForm.code.trim()) { setEditError('Subject code is required.'); return; }
     if (!editForm.name.trim()) { setEditError('Subject name is required.'); return; }
     try {
       setIsSubmittingEdit(true);
-      const res = await fetch(`${API_BASE}/classes/staff/${staffUser.staffId}/${editingClass.code}`, {
+      const newCode = editForm.code.trim().toUpperCase();
+      const res = await fetch(`${API_BASE}/classes/staff/${staffUser.staffId}/${encodeURIComponent(editingClass.code)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          code: newCode,
           name: editForm.name.trim(),
           section: editForm.section.trim().toUpperCase(),
           year: Number(editForm.year),
@@ -856,7 +860,7 @@ export default function StaffMyClasses({ staffUser }) {
       });
       const data = await res.json();
       if (!res.ok || !data.success) { setEditError(data.message || 'Update failed.'); return; }
-      showFeedback(`Class ${editingClass.code} updated successfully!`);
+      showFeedback(`Class ${newCode} updated successfully!`);
       setEditingClass(null);
       fetchClasses();
     } catch (err) {
@@ -2183,15 +2187,13 @@ export default function StaffMyClasses({ staffUser }) {
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Subject Code
-                  <span className="ml-2 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md">Read-only</span>
-                </label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Subject Code *</label>
                 <input
                   type="text"
-                  readOnly
-                  value={editingClass.code}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-extrabold text-slate-500 cursor-not-allowed tracking-wider uppercase"
+                  required
+                  value={editForm.code}
+                  onChange={(e) => setEditForm({ ...editForm, code: e.target.value.toUpperCase() })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-extrabold text-slate-800 tracking-wider uppercase focus:bg-white focus:outline-none focus:border-amber-500"
                 />
               </div>
 

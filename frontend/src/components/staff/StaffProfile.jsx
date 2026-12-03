@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE, BACKEND_URL } from '../../apiConfig';
-import { 
-  User, 
-  Mail, 
-  Phone, 
-  MapPin, 
-  GraduationCap, 
-  Briefcase, 
-  Calendar, 
-  Heart, 
-  ShieldCheck, 
-  Save, 
-  CheckCircle2, 
+import {
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  GraduationCap,
+  Briefcase,
+  Calendar,
+  Heart,
+  ShieldCheck,
+  Save,
+  CheckCircle2,
   Building2,
   BookOpen,
   Users,
@@ -33,17 +33,18 @@ import {
   Download,
   Eye,
   ExternalLink,
-  AlertCircle
+  AlertCircle,
+  Pencil
 } from 'lucide-react';
 import StaffApplicationView from './StaffApplicationView';
 
 const CATEGORY_CONFIG = {
-  Award:         { label: 'Award',         color: 'bg-amber-50 text-amber-700 border-amber-200',     icon: Trophy },
-  Certification: { label: 'Certification', color: 'bg-blue-50 text-blue-700 border-blue-200',        icon: ShieldCheck },
-  Publication:   { label: 'Publication',   color: 'bg-violet-50 text-violet-700 border-violet-200',  icon: FileText },
-  Conference:    { label: 'Conference',    color: 'bg-teal-50 text-teal-700 border-teal-200',        icon: Mic },
-  Research:      { label: 'Research',      color: 'bg-rose-50 text-rose-700 border-rose-200',        icon: FlaskConical },
-  Other:         { label: 'Other',         color: 'bg-slate-50 text-slate-600 border-slate-200',     icon: Sparkles },
+  Award: { label: 'Award', color: 'bg-amber-50 text-amber-700 border-amber-200', icon: Trophy },
+  Certification: { label: 'Certification', color: 'bg-blue-50 text-blue-700 border-blue-200', icon: ShieldCheck },
+  Publication: { label: 'Publication', color: 'bg-violet-50 text-violet-700 border-violet-200', icon: FileText },
+  Conference: { label: 'Conference', color: 'bg-teal-50 text-teal-700 border-teal-200', icon: Mic },
+  Research: { label: 'Research', color: 'bg-rose-50 text-rose-700 border-rose-200', icon: FlaskConical },
+  Other: { label: 'Other', color: 'bg-slate-50 text-slate-600 border-slate-200', icon: Sparkles },
 };
 
 const CATEGORIES = Object.keys(CATEGORY_CONFIG);
@@ -60,9 +61,33 @@ const NET_SET_STATUS_OPTIONS = [
   'Not Applicable'
 ];
 
+const BLOOD_GROUPS = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
+const GENDERS = ['Male', 'Female', 'Other'];
+const MARITAL_STATUSES = ['Single', 'Married'];
+const COMMUNITIES = ['OC', 'BC', 'BCM', 'MBC / DNC', 'SC', 'SCA', 'ST'];
+const STUDY_MODES = ['Full time', 'Part time', 'Distance mode', 'Regular'];
+
 export default function StaffProfile({ staffUser = {} }) {
+  const [isEditMode, setIsEditMode] = useState(false);
   const [profileImage, setProfileImage] = useState(staffUser?.profileImage || '');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [qualification, setQualification] = useState(staffUser?.qualification || '');
+  const [experience, setExperience] = useState(staffUser?.experience || '');
+  const [bloodGroup, setBloodGroup] = useState(staffUser?.bloodGroup || 'O+');
+  const [dob, setDob] = useState(staffUser?.dob || '');
+  const [gender, setGender] = useState(staffUser?.gender || 'Male');
+  const [maritalStatus, setMaritalStatus] = useState(staffUser?.maritalStatus || 'Single');
+  const [fatherOrSpouseName, setFatherOrSpouseName] = useState(staffUser?.fatherOrSpouseName || '');
+  const [community, setCommunity] = useState(staffUser?.community || 'BC');
+  const [caste, setCaste] = useState(staffUser?.caste || '');
+  const [nationality, setNationality] = useState(staffUser?.nationality || 'Indian');
+  const [religion, setReligion] = useState(staffUser?.religion || '');
+  const [academicQualifications, setAcademicQualifications] = useState(
+    Array.isArray(staffUser?.academicQualifications) ? staffUser.academicQualifications : []
+  );
+  const [experienceDetails, setExperienceDetails] = useState(
+    Array.isArray(staffUser?.experienceDetails) ? staffUser.experienceDetails : []
+  );
   const [phone, setPhone] = useState(staffUser?.phone || '');
   const [altPhone, setAltPhone] = useState(staffUser?.altPhone || '');
   const [address, setAddress] = useState(staffUser?.address || '');
@@ -97,24 +122,42 @@ export default function StaffProfile({ staffUser = {} }) {
   const [fullStaffData, setFullStaffData] = useState(staffUser);
   const [showApplicationModal, setShowApplicationModal] = useState(false);
 
+  const syncFieldsFromStaff = (data) => {
+    if (!data) return;
+    if (data.profileImage !== undefined) setProfileImage(data.profileImage || '');
+    if (data.qualification !== undefined) setQualification(data.qualification || '');
+    if (data.experience !== undefined) setExperience(data.experience || '');
+    if (data.bloodGroup !== undefined) setBloodGroup(data.bloodGroup || 'O+');
+    if (data.dob !== undefined) setDob(data.dob || '');
+    if (data.gender !== undefined) setGender(data.gender || 'Male');
+    if (data.maritalStatus !== undefined) setMaritalStatus(data.maritalStatus || 'Single');
+    if (data.fatherOrSpouseName !== undefined) setFatherOrSpouseName(data.fatherOrSpouseName || '');
+    if (data.community !== undefined) setCommunity(data.community || 'BC');
+    if (data.caste !== undefined) setCaste(data.caste || '');
+    if (data.nationality !== undefined) setNationality(data.nationality || 'Indian');
+    if (data.religion !== undefined) setReligion(data.religion || '');
+    if (Array.isArray(data.academicQualifications)) setAcademicQualifications(data.academicQualifications);
+    if (Array.isArray(data.experienceDetails)) setExperienceDetails(data.experienceDetails);
+    if (data.phone !== undefined) setPhone(data.phone || '');
+    if (data.altPhone !== undefined) setAltPhone(data.altPhone || '');
+    if (data.address !== undefined) setAddress(data.address || '');
+    if (data.emergencyContact !== undefined) setEmergencyContact(data.emergencyContact || '');
+    if (data.aadhaar !== undefined) setAadhaar(data.aadhaar || '');
+    if (data.pan !== undefined) setPan(data.pan || '');
+    if (data.bankAccountNo !== undefined) setBankAccountNo(data.bankAccountNo || '');
+    if (data.bankName !== undefined) setBankName(data.bankName || '');
+    if (data.ifscCode !== undefined) setIfscCode(data.ifscCode || '');
+    if (data.bankBranch !== undefined) setBankBranch(data.bankBranch || '');
+    if (data.netSetExamStatus) setNetSetExamStatus(data.netSetExamStatus);
+    if (data.netSetExamCertificate !== undefined) setNetSetExamCertificate(data.netSetExamCertificate || '');
+    if (data.netSetCertificateName !== undefined) setNetSetCertificateName(data.netSetCertificateName || '');
+    if (Array.isArray(data.achievements)) setAchievements(data.achievements);
+  };
+
   useEffect(() => {
     if (staffUser) {
       setFullStaffData(staffUser);
-      if (staffUser.profileImage) setProfileImage(staffUser.profileImage);
-      if (staffUser.phone) setPhone(staffUser.phone);
-      if (staffUser.altPhone) setAltPhone(staffUser.altPhone);
-      if (staffUser.address) setAddress(staffUser.address);
-      if (staffUser.emergencyContact) setEmergencyContact(staffUser.emergencyContact);
-      if (staffUser.aadhaar) setAadhaar(staffUser.aadhaar);
-      if (staffUser.pan) setPan(staffUser.pan);
-      if (staffUser.bankAccountNo) setBankAccountNo(staffUser.bankAccountNo);
-      if (staffUser.bankName) setBankName(staffUser.bankName);
-      if (staffUser.ifscCode) setIfscCode(staffUser.ifscCode);
-      if (staffUser.bankBranch) setBankBranch(staffUser.bankBranch);
-      if (staffUser.netSetExamStatus) setNetSetExamStatus(staffUser.netSetExamStatus);
-      if (staffUser.netSetExamCertificate) setNetSetExamCertificate(staffUser.netSetExamCertificate);
-      if (staffUser.netSetCertificateName) setNetSetCertificateName(staffUser.netSetCertificateName);
-      if (Array.isArray(staffUser.achievements)) setAchievements(staffUser.achievements);
+      syncFieldsFromStaff(staffUser);
     }
 
     if (staffUser?.staffId) {
@@ -123,12 +166,10 @@ export default function StaffProfile({ staffUser = {} }) {
         .then(d => {
           if (d.success && d.data) {
             setFullStaffData(d.data);
-            if (Array.isArray(d.data.achievements)) {
-              setAchievements(d.data.achievements);
-            }
+            syncFieldsFromStaff(d.data);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [staffUser]);
 
@@ -333,60 +374,70 @@ export default function StaffProfile({ staffUser = {} }) {
           setMySubjects(d.classes);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [staffUser?.staffId]);
 
   const handleSave = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     if (!staffUser?.staffId) {
       alert('Staff ID not found.');
       return;
     }
     setIsSaving(true);
     try {
+      const cleanedQuals = (academicQualifications || []).filter(q => q.degree || q.specialization || q.institution);
+      const cleanedExp = (experienceDetails || []).filter(exp => exp.institution || exp.institutionOrIndustry || exp.designation || exp.position);
+      const payload = {
+        phone,
+        altPhone,
+        address,
+        permanentAddress: address,
+        emergencyContact,
+        profileImage,
+        qualification,
+        experience,
+        bloodGroup,
+        dob,
+        gender,
+        maritalStatus,
+        fatherOrSpouseName,
+        community,
+        caste,
+        nationality,
+        religion,
+        academicQualifications: cleanedQuals,
+        experienceDetails: cleanedExp,
+        netSetExamStatus,
+        netSetExamCertificate,
+        netSetCertificateName,
+        aadhaar,
+        pan,
+        bankAccountNo,
+        bankName,
+        ifscCode,
+        bankBranch
+      };
+
       const res = await fetch(`${API_BASE}/auth/staff/${staffUser.staffId}/profile`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone,
-          altPhone,
-          address,
-          emergencyContact,
-          profileImage,
-          netSetExamStatus,
-          netSetExamCertificate,
-          netSetCertificateName,
-          aadhaar,
-          pan,
-          bankAccountNo,
-          bankName,
-          ifscCode,
-          bankBranch
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        if (data.staff) {
+          setFullStaffData(data.staff);
+          syncFieldsFromStaff(data.staff);
+        }
+        setIsEditMode(false);
         setIsSaved(true);
         try {
           const stored = JSON.parse(sessionStorage.getItem('vcas_user') || '{}');
           sessionStorage.setItem('vcas_user', JSON.stringify({
             ...stored,
-            phone,
-            altPhone,
-            address,
-            emergencyContact,
-            profileImage,
-            netSetExamStatus,
-            netSetExamCertificate,
-            netSetCertificateName,
-            aadhaar,
-            pan,
-            bankAccountNo,
-            bankName,
-            ifscCode,
-            bankBranch
+            ...payload
           }));
-        } catch (_) {}
+        } catch (_) { }
         setTimeout(() => setIsSaved(false), 4000);
       } else {
         alert(data.message || 'Failed to update profile.');
@@ -425,7 +476,7 @@ export default function StaffProfile({ staffUser = {} }) {
           const stored = JSON.parse(sessionStorage.getItem('vcas_user') || '{}');
           const updated = [...(stored.achievements || []), data.achievement];
           sessionStorage.setItem('vcas_user', JSON.stringify({ ...stored, achievements: updated }));
-        } catch (_) {}
+        } catch (_) { }
       } else {
         showAchievementMsg('error', data.message || 'Failed to add achievement.');
       }
@@ -454,7 +505,7 @@ export default function StaffProfile({ staffUser = {} }) {
           const stored = JSON.parse(sessionStorage.getItem('vcas_user') || '{}');
           const updated = (stored.achievements || []).filter(a => a._id !== achievementId);
           sessionStorage.setItem('vcas_user', JSON.stringify({ ...stored, achievements: updated }));
-        } catch (_) {}
+        } catch (_) { }
       } else {
         showAchievementMsg('error', data.message || 'Failed to delete achievement.');
       }
@@ -472,19 +523,65 @@ export default function StaffProfile({ staffUser = {} }) {
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">Faculty Profile</h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            View your employment details and keep your contact information up to date
+            View your employment details and keep your profile information up to date
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowApplicationModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-500/20 transition-all cursor-pointer self-start sm:self-auto active:scale-95"
-        >
-          <FileText className="w-4 h-4" />
-          <span>View / Print College Application Form (2-Page A4)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {!isEditMode ? (
+            <button
+              type="button"
+              onClick={() => setIsEditMode(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer active:scale-95"
+            >
+              <Pencil className="w-4 h-4" />
+              <span>Edit Profile</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => {
+                  syncFieldsFromStaff(fullStaffData);
+                  setIsEditMode(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Cancel</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowApplicationModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-500/20 transition-all cursor-pointer active:scale-95"
+          >
+            <FileText className="w-4 h-4" />
+            <span>View / Print College Application Form (2-Page A4)</span>
+          </button>
+        </div>
       </div>
+
+      {isEditMode && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-blue-50 border border-blue-200 text-blue-900 rounded-xl text-xs font-bold">
+          <div className="flex items-center gap-2">
+            <Pencil className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>Edit Mode Active — You can edit your personal, qualification, experience, contact, and banking details below.</span>
+          </div>
+        </div>
+      )}
 
       {isSaved && (
         <div className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold animate-in fade-in">
@@ -496,16 +593,16 @@ export default function StaffProfile({ staffUser = {} }) {
       {/* Main Profile Card */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
-          
+
           {/* Profile Photo / Initials Avatar Box */}
           <div className="flex flex-col items-center gap-2 shrink-0">
             <div className="relative group">
               <div className={`w-24 h-24 rounded-2xl overflow-hidden ${!profileImage ? `bg-gradient-to-br ${staffUser?.avatarColor || 'from-blue-600 to-indigo-700'}` : 'bg-slate-100'} flex items-center justify-center text-white font-extrabold text-2xl shadow-lg ring-4 ring-slate-100`}>
                 {profileImage ? (
-                  <img 
-                    src={profileImage} 
-                    alt={staffUser?.name || 'Staff Member'} 
-                    className="w-full h-full object-cover" 
+                  <img
+                    src={profileImage}
+                    alt={staffUser?.name || 'Staff Member'}
+                    className="w-full h-full object-cover"
                   />
                 ) : (
                   <span>{staffUser?.avatarInitials || staffUser?.avatarText || staffUser?.name?.substring(0, 2)?.toUpperCase() || 'ST'}</span>
@@ -513,8 +610,8 @@ export default function StaffProfile({ staffUser = {} }) {
               </div>
 
               {/* Hover overlay to change photo */}
-              <label 
-                htmlFor="staff-profile-upload" 
+              <label
+                htmlFor="staff-profile-upload"
                 className="absolute inset-0 bg-slate-900/60 rounded-2xl flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer backdrop-blur-2xs"
                 title="Click to upload profile photo"
               >
@@ -522,12 +619,12 @@ export default function StaffProfile({ staffUser = {} }) {
                 <span className="text-[10px] font-bold">Change</span>
               </label>
 
-              <input 
-                id="staff-profile-upload" 
-                type="file" 
-                accept="image/*" 
-                onChange={handlePhotoSelect} 
-                className="hidden" 
+              <input
+                id="staff-profile-upload"
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoSelect}
+                className="hidden"
               />
 
               {profileImage && (
@@ -544,8 +641,8 @@ export default function StaffProfile({ staffUser = {} }) {
 
             {/* Direct Upload Button for easy access */}
             <div className="flex items-center gap-1.5">
-              <label 
-                htmlFor="staff-profile-upload" 
+              <label
+                htmlFor="staff-profile-upload"
                 className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded-lg text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1 border border-slate-200"
               >
                 <Upload className="w-3 h-3" />
@@ -567,32 +664,141 @@ export default function StaffProfile({ staffUser = {} }) {
           </div>
           <div className="flex-1 text-center sm:text-left">
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              <h3 className="text-xl font-extrabold text-slate-900">{staffUser?.name || 'Faculty Member'}</h3>
+              <h3 className="text-xl font-extrabold text-slate-900">{fullStaffData?.name || staffUser?.name || 'Faculty Member'}</h3>
               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100">
                 {staffUser?.staffId || 'EMP---'}
               </span>
             </div>
             <p className="text-xs font-semibold text-blue-600 mt-1">
-              {staffUser?.designation || 'Faculty'} – Department of {staffUser?.department || 'General'}
+              {fullStaffData?.designation || staffUser?.designation || 'Faculty'} – Department of {fullStaffData?.department || staffUser?.department || 'General'}
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              {staffUser?.qualification || 'Not Specified'}
+              {qualification || 'Not Specified'}
             </p>
 
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 mt-3 text-xs text-slate-600">
               <span className="flex items-center gap-1">
                 <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                {staffUser?.experience || '0 Years'} Experience
+                {experience || '0 Years'} Experience
               </span>
               <span className="flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                Joined: {staffUser?.joiningDate || 'N/A'}
+                Joined: {fullStaffData?.joiningDate || staffUser?.joiningDate || 'N/A'}
               </span>
               <span className="flex items-center gap-1">
                 <Heart className="w-3.5 h-3.5 text-rose-400" />
-                Blood Group: {staffUser?.bloodGroup || 'O+'}
+                Blood Group: {bloodGroup || 'O+'}
               </span>
             </div>
+
+            {isEditMode && (
+              <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-left text-xs">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Qualification Summary</label>
+                  <input
+                    type="text"
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                    placeholder="e.g. Ph.D., M.Phil, NET"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Total Experience</label>
+                  <input
+                    type="text"
+                    value={experience}
+                    onChange={(e) => setExperience(e.target.value)}
+                    placeholder="e.g. 5 Years"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Blood Group</label>
+                  <select
+                    value={bloodGroup}
+                    onChange={(e) => setBloodGroup(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  >
+                    {BLOOD_GROUPS.map(bg => <option key={bg} value={bg}>{bg}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Gender / Marital Status</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      className="bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    >
+                      {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                    <select
+                      value={maritalStatus}
+                      onChange={(e) => setMaritalStatus(e.target.value)}
+                      className="bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    >
+                      {MARITAL_STATUSES.map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Father's / Spouse's Name</label>
+                  <input
+                    type="text"
+                    value={fatherOrSpouseName}
+                    onChange={(e) => setFatherOrSpouseName(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Community &amp; Caste</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={community}
+                      onChange={(e) => setCommunity(e.target.value)}
+                      className="bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    >
+                      {COMMUNITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Caste"
+                      value={caste}
+                      onChange={(e) => setCaste(e.target.value)}
+                      className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Nationality</label>
+                  <input
+                    type="text"
+                    value={nationality}
+                    onChange={(e) => setNationality(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Religion</label>
+                  <input
+                    type="text"
+                    value={religion}
+                    onChange={(e) => setReligion(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -622,82 +828,224 @@ export default function StaffProfile({ staffUser = {} }) {
         </div>
 
         {/* Academic Qualifications & College Application Summary */}
-        {Array.isArray(fullStaffData?.academicQualifications) && fullStaffData.academicQualifications.length > 0 && (
+        {(isEditMode || (Array.isArray(academicQualifications) && academicQualifications.length > 0)) && (
           <div className="py-5 border-b border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                 <GraduationCap className="w-4 h-4 text-purple-600" />
                 Academic Qualifications (Official Record)
               </h4>
-              <button
-                type="button"
-                onClick={() => setShowApplicationModal(true)}
-                className="text-xs font-bold text-purple-600 hover:text-purple-700 flex items-center gap-1 cursor-pointer"
-              >
-                <span>View Full Application</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
+              {isEditMode ? (
+                <button
+                  type="button"
+                  onClick={() => setAcademicQualifications(prev => [
+                    ...prev,
+                    { degree: '', specialization: '', institution: '', mode: 'Full time', marksOrCgpa: '', yearOfPassing: '' }
+                  ])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Qualification
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationModal(true)}
+                  className="text-xs font-bold text-purple-600 hover:text-purple-700 flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View Full Application</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
-                    <th className="p-2.5">Exam / Degree</th>
-                    <th className="p-2.5">Specialization</th>
-                    <th className="p-2.5">Institution / University</th>
-                    <th className="p-2.5 text-center">Mode</th>
-                    <th className="p-2.5 text-center">% / CGPA</th>
-                    <th className="p-2.5 text-center">Year</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {fullStaffData.academicQualifications.map((q, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/50">
-                      <td className="p-2.5 font-bold text-slate-800">{q.degree}</td>
-                      <td className="p-2.5 text-slate-700">{q.specialization || '—'}</td>
-                      <td className="p-2.5 text-slate-600">{q.institution || '—'}</td>
-                      <td className="p-2.5 text-center text-slate-600">{q.mode || 'Regular'}</td>
-                      <td className="p-2.5 text-center font-bold text-slate-800">{q.percentageOrCgpa || '—'}</td>
-                      <td className="p-2.5 text-center font-mono text-slate-600">{q.yearOfPassing || '—'}</td>
+            {isEditMode ? (
+              <div className="space-y-2">
+                {academicQualifications.map((q, idx) => (
+                  <div key={idx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs items-center">
+                    <input
+                      type="text"
+                      placeholder="Degree"
+                      value={q.degree || ''}
+                      onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, degree: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Specialization"
+                      value={q.specialization || ''}
+                      onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, specialization: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Institution"
+                      value={q.institution || ''}
+                      onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, institution: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <select
+                      value={q.mode || 'Full time'}
+                      onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, mode: e.target.value } : item))}
+                      className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    >
+                      {STUDY_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="% / CGPA"
+                      value={q.marksOrCgpa || q.percentageOrCgpa || ''}
+                      onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, marksOrCgpa: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        placeholder="Year"
+                        value={q.yearOfPassing || ''}
+                        onChange={(e) => setAcademicQualifications(prev => prev.map((item, i) => i === idx ? { ...item, yearOfPassing: e.target.value } : item))}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-mono text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setAcademicQualifications(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                        title="Remove"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
+                      <th className="p-2.5">Exam / Degree</th>
+                      <th className="p-2.5">Specialization</th>
+                      <th className="p-2.5">Institution / University</th>
+                      <th className="p-2.5 text-center">Mode</th>
+                      <th className="p-2.5 text-center">% / CGPA</th>
+                      <th className="p-2.5 text-center">Year</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {academicQualifications.map((q, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50">
+                        <td className="p-2.5 font-bold text-slate-800">{q.degree}</td>
+                        <td className="p-2.5 text-slate-700">{q.specialization || '—'}</td>
+                        <td className="p-2.5 text-slate-600">{q.institution || '—'}</td>
+                        <td className="p-2.5 text-center text-slate-600">{q.mode || 'Regular'}</td>
+                        <td className="p-2.5 text-center font-bold text-slate-800">{q.marksOrCgpa || q.percentageOrCgpa || '—'}</td>
+                        <td className="p-2.5 text-center font-mono text-slate-600">{q.yearOfPassing || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
         {/* Experience Details Table */}
-        {Array.isArray(fullStaffData?.experienceDetails) && fullStaffData.experienceDetails.length > 0 && (
+        {(isEditMode || (Array.isArray(experienceDetails) && experienceDetails.length > 0)) && (
           <div className="py-5 border-b border-slate-100 space-y-3">
-            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Briefcase className="w-4 h-4 text-blue-600" />
-              Prior &amp; Current Experience Details
-            </h4>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
-                    <th className="p-2.5">Institution / Industry</th>
-                    <th className="p-2.5">Designation</th>
-                    <th className="p-2.5 text-center">From</th>
-                    <th className="p-2.5 text-center">To</th>
-                    <th className="p-2.5 text-center">Duration</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {fullStaffData.experienceDetails.map((exp, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/50">
-                      <td className="p-2.5 font-medium text-slate-800">{exp.institutionOrIndustry || '—'}</td>
-                      <td className="p-2.5 font-bold text-slate-700">{exp.position || '—'}</td>
-                      <td className="p-2.5 text-center font-mono text-slate-600">{exp.from || '—'}</td>
-                      <td className="p-2.5 text-center font-mono text-slate-600">{exp.to || '—'}</td>
-                      <td className="p-2.5 text-center font-semibold text-slate-800">{exp.duration || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Briefcase className="w-4 h-4 text-blue-600" />
+                Prior &amp; Current Experience Details
+              </h4>
+              {isEditMode && (
+                <button
+                  type="button"
+                  onClick={() => setExperienceDetails(prev => [
+                    ...prev,
+                    { institution: '', designation: '', fromDate: '', toDate: '', duration: '' }
+                  ])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Experience
+                </button>
+              )}
             </div>
+            {isEditMode ? (
+              <div className="space-y-2">
+                {experienceDetails.map((exp, idx) => (
+                  <div key={idx} className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs items-center">
+                    <input
+                      type="text"
+                      placeholder="Institution / Industry"
+                      value={exp.institution || exp.institutionOrIndustry || ''}
+                      onChange={(e) => setExperienceDetails(prev => prev.map((item, i) => i === idx ? { ...item, institution: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Designation"
+                      value={exp.designation || exp.position || ''}
+                      onChange={(e) => setExperienceDetails(prev => prev.map((item, i) => i === idx ? { ...item, designation: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      placeholder="From"
+                      value={exp.fromDate || exp.from || ''}
+                      onChange={(e) => setExperienceDetails(prev => prev.map((item, i) => i === idx ? { ...item, fromDate: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <input
+                      type="text"
+                      placeholder="To"
+                      value={exp.toDate || exp.to || ''}
+                      onChange={(e) => setExperienceDetails(prev => prev.map((item, i) => i === idx ? { ...item, toDate: e.target.value } : item))}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        placeholder="Duration"
+                        value={exp.duration || ''}
+                        onChange={(e) => setExperienceDetails(prev => prev.map((item, i) => i === idx ? { ...item, duration: e.target.value } : item))}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setExperienceDetails(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                        title="Remove"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
+                      <th className="p-2.5">Institution / Industry</th>
+                      <th className="p-2.5">Designation</th>
+                      <th className="p-2.5 text-center">From</th>
+                      <th className="p-2.5 text-center">To</th>
+                      <th className="p-2.5 text-center">Duration</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {experienceDetails.map((exp, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50">
+                        <td className="p-2.5 font-medium text-slate-800">{exp.institution || exp.institutionOrIndustry || '—'}</td>
+                        <td className="p-2.5 font-bold text-slate-700">{exp.designation || exp.position || '—'}</td>
+                        <td className="p-2.5 text-center font-mono text-slate-600">{exp.fromDate || exp.from || '—'}</td>
+                        <td className="p-2.5 text-center font-mono text-slate-600">{exp.toDate || exp.to || '—'}</td>
+                        <td className="p-2.5 text-center font-semibold text-slate-800">{exp.duration || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -732,11 +1080,10 @@ export default function StaffProfile({ staffUser = {} }) {
 
           {/* Alert Message for Certificate Operations */}
           {certMsg && (
-            <div className={`mb-4 flex items-center gap-2 p-3 rounded-xl text-xs font-semibold border ${
-              certMsg.type === 'success'
+            <div className={`mb-4 flex items-center gap-2 p-3 rounded-xl text-xs font-semibold border ${certMsg.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}>
+              }`}>
               <CheckCircle2 className={`w-4 h-4 shrink-0 ${certMsg.type === 'success' ? 'text-emerald-500' : 'text-rose-500'}`} />
               {certMsg.text}
             </div>
@@ -1038,11 +1385,10 @@ export default function StaffProfile({ staffUser = {} }) {
           <button
             type="button"
             onClick={() => { setShowAddForm(v => !v); setForm(EMPTY_FORM); }}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${
-              showAddForm
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${showAddForm
                 ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 : 'bg-blue-600 text-white hover:bg-blue-700 shadow-md shadow-blue-500/20'
-            }`}
+              }`}
           >
             {showAddForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             {showAddForm ? 'Cancel' : 'Add Achievement'}
@@ -1051,11 +1397,10 @@ export default function StaffProfile({ staffUser = {} }) {
 
         {/* Status message */}
         {achievementMsg && (
-          <div className={`mx-6 mt-4 flex items-center gap-2 p-3 rounded-xl text-xs font-semibold border ${
-            achievementMsg.type === 'success'
+          <div className={`mx-6 mt-4 flex items-center gap-2 p-3 rounded-xl text-xs font-semibold border ${achievementMsg.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}>
+            }`}>
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${achievementMsg.type === 'success' ? 'text-emerald-500' : 'text-rose-500'}`} />
             {achievementMsg.text}
           </div>
@@ -1296,10 +1641,10 @@ export default function StaffProfile({ staffUser = {} }) {
               </button>
             </div>
             <div className="p-4 sm:p-6 overflow-y-auto flex-1">
-              <StaffApplicationView 
-                staff={fullStaffData || staffUser} 
-                onClose={() => setShowApplicationModal(false)} 
-                showCloseButton={true} 
+              <StaffApplicationView
+                staff={fullStaffData || staffUser}
+                onClose={() => setShowApplicationModal(false)}
+                showCloseButton={true}
               />
             </div>
           </div>

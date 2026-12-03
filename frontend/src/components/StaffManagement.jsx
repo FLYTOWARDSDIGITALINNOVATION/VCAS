@@ -142,6 +142,9 @@ function getInitials(name) {
 export default function StaffManagement({ user }) {
   const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin;
   const [credentialModalStaff, setCredentialModalStaff] = useState(null);
+  const [credentialDetails, setCredentialDetails] = useState(null);
+  const [isLoadingCredentialDetails, setIsLoadingCredentialDetails] = useState(false);
+  const [credentialDetailsError, setCredentialDetailsError] = useState('');
   const [copiedCredential, setCopiedCredential] = useState(false);
 
   const [staffList, setStaffList] = useState([]);
@@ -158,7 +161,7 @@ export default function StaffManagement({ user }) {
     try {
       const cached = JSON.parse(localStorage.getItem('vcas_departments_cache') || '[]');
       if (Array.isArray(cached) && cached.length > 0) return cached;
-    } catch (_) {}
+    } catch (_) { }
     return [];
   });
   const [subjectsList, setSubjectsList] = useState(() => {
@@ -167,7 +170,7 @@ export default function StaffManagement({ user }) {
       if (Array.isArray(cached) && cached.length > 0) {
         return cached.filter(s => Boolean(s.code) && s.code !== 'CS101');
       }
-    } catch (_) {}
+    } catch (_) { }
     return [];
   });
 
@@ -184,9 +187,47 @@ export default function StaffManagement({ user }) {
   const [toastMessage, setToastMessage] = useState('');
   const [modalError, setModalError] = useState('');
 
+  const fetchStaffCredentials = async (staff) => {
+    const staffId = staff?._id || staff?.id || staff?.staffId;
+    if (!staffId) {
+      throw new Error('Staff ID is missing.');
+    }
+
+    const response = await fetch(`${API_BASE}/staff/${encodeURIComponent(staffId)}/credentials`);
+    const result = await response.json();
+    if (!response.ok || !result.success || !result.credentials) {
+      throw new Error(result.message || 'Unable to load staff credentials.');
+    }
+    return result.credentials;
+  };
+
+  const openStaffCredentialModal = async (staff) => {
+    setCredentialModalStaff(staff);
+    setCredentialDetails(null);
+    setCredentialDetailsError('');
+    setIsLoadingCredentialDetails(true);
+    try {
+      setCredentialDetails(await fetchStaffCredentials(staff));
+    } catch (error) {
+      setCredentialDetailsError(error.message || 'Unable to load staff credentials.');
+    } finally {
+      setIsLoadingCredentialDetails(false);
+    }
+  };
+
   // Super Admin Exclusive: Download Staff Credentials
-  const handleDownloadStaffCredentials = (staff) => {
+  const handleDownloadStaffCredentials = async (staff, loadedCredentials) => {
+    let credentials;
+    try {
+      credentials = loadedCredentials || await fetchStaffCredentials(staff);
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to load staff credentials.');
+      setTimeout(() => setToastMessage(''), 3500);
+      return;
+    }
+
     const empId = staff.empId || staff.staffId || 'STAFF';
+    const passwordDisplay = credentials.defaultPassword || 'Not viewable (password is securely hashed)';
     downloadStructuredPdf({
       title: 'Confidential Staff Credential Slip',
       meta: [
@@ -199,7 +240,7 @@ export default function StaffManagement({ user }) {
         ['Role', 'Staff'],
         ['Employee ID', empId],
         ['Login Username', staff.email],
-        ['Initial Password', 'vcas@2026'],
+        ['Initial Password', passwordDisplay],
       ],
       sections: [
         {
@@ -214,14 +255,16 @@ export default function StaffManagement({ user }) {
             ['Employment Type', staff.employmentType || 'Permanent / Full-Time'],
             ['Status', staff.status || 'Active'],
             ['Joining Date', staff.joiningDate || 'N/A'],
-            ['Account Security', staff.isProfileCompleted ? 'Completed by Staff' : 'Pending First Sign-in (Default Password Active)'],
+            ['Account Security', credentials.isDefaultPassword ? 'Initial password is active' : 'Password changed; securely hashed'],
           ],
         },
         {
           title: '2. Instructions for Staff',
           rows: [
             ['Step 1', 'Navigate to the VCAS Portal Login URL (/login).'],
-            ['Step 2', "Select 'Staff' role and input the above email and default password."],
+            ['Step 2', credentials.isDefaultPassword
+              ? "Select 'Staff' role and input the above email and initial password."
+              : 'Select Staff role and sign in with the password set by the staff member.'],
             ['Step 3', 'Complete first-time profile configuration when prompted.'],
             ['Step 4', 'For any credential issues, contact the Super Administration Desk.'],
           ],
@@ -238,12 +281,22 @@ export default function StaffManagement({ user }) {
   };
 
   // Super Admin Exclusive: Print Staff Credentials Slip
-  const handlePrintStaffCredentials = (staff) => {
+  const handlePrintStaffCredentials = async (staff, loadedCredentials) => {
+    let credentials;
+    try {
+      credentials = loadedCredentials || await fetchStaffCredentials(staff);
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to load staff credentials.');
+      setTimeout(() => setToastMessage(''), 3500);
+      return;
+    }
+
     const printWindow = window.open('', '_blank', 'width=800,height=900');
     if (!printWindow) {
       alert('Please allow popups to print credential slips.');
       return;
     }
+    const passwordDisplay = credentials.defaultPassword || 'Not viewable (password is securely hashed)';
     const html = `
       <!DOCTYPE html>
       <html>
@@ -309,12 +362,12 @@ export default function StaffManagement({ user }) {
                 <strong>${staff.email}</strong>
               </div>
               <div class="cred-item">
-                <span>INITIAL PASSWORD</span>
-                <strong>vcas@2026</strong>
+                <span>${credentials.isDefaultPassword ? 'INITIAL PASSWORD' : 'PASSWORD STATUS'}</span>
+                <strong>${passwordDisplay}</strong>
               </div>
               <div class="cred-item">
                 <span>SECURITY STATUS</span>
-                <strong>${staff.isProfileCompleted ? 'Configured by Staff' : 'Default Password Active'}</strong>
+                <strong>${credentials.isDefaultPassword ? 'Initial password is active' : 'Password changed; securely hashed'}</strong>
               </div>
               <div class="cred-item">
                 <span>PORTAL ADDRESS</span>
@@ -342,7 +395,7 @@ export default function StaffManagement({ user }) {
 
   // Super Admin Exclusive: Bulk export CSV
   const handleDownloadAllStaffSummary = () => {
-    const headers = ['Employee ID', 'Name', 'Email', 'Department', 'Designation', 'Phone', 'Status', 'Default Password', 'Profile Setup'];
+    const headers = ['Employee ID', 'Name', 'Email', 'Department', 'Designation', 'Phone', 'Status', 'Profile Setup'];
     const rows = staffList.map(s => [
       `"${s.empId || s.staffId}"`,
       `"${s.name}"`,
@@ -351,19 +404,18 @@ export default function StaffManagement({ user }) {
       `"${s.designation || ''}"`,
       `"${s.phone || ''}"`,
       `"${s.status || 'Active'}"`,
-      `"vcas@2026"`,
       `"${s.isProfileCompleted ? 'Completed' : 'Pending'}"`
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `VCAS_Staff_Credentials_Master_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `VCAS_Staff_Directory_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
-    setToastMessage('Exported master staff credentials CSV');
+    setToastMessage('Exported master staff directory CSV');
     setTimeout(() => setToastMessage(''), 3500);
   };
 
@@ -376,7 +428,7 @@ export default function StaffManagement({ user }) {
         setDepartmentsList(data.data);
         try {
           localStorage.setItem('vcas_departments_cache', JSON.stringify(data.data));
-        } catch (_) {}
+        } catch (_) { }
       }
     } catch (err) {
       console.warn('Notice fetching departments in StaffManagement:', err);
@@ -436,13 +488,13 @@ export default function StaffManagement({ user }) {
           if (Array.isArray(cached) && cached.length > 0) {
             clean = cached.filter(s => Boolean(s.code) && s.code !== 'CS101');
           }
-        } catch (_) {}
+        } catch (_) { }
       }
       if (clean.length > 0) {
         setSubjectsList(clean);
         try {
           localStorage.setItem('vcas_subjects_cache', JSON.stringify(clean));
-        } catch (_) {}
+        } catch (_) { }
       }
     } catch (err) {
       console.warn('Notice fetching subjects in StaffManagement:', err);
@@ -510,7 +562,7 @@ export default function StaffManagement({ user }) {
       if (Array.isArray(cached) && cached.length > 0) {
         firstDept = cached[0]?.name || (typeof cached[0] === 'string' ? cached[0] : '');
       }
-    } catch (_) {}
+    } catch (_) { }
     return {
       name: '',
       empId: '',
@@ -864,11 +916,11 @@ export default function StaffManagement({ user }) {
         || (selectedNetSetFilter === 'Pending' && !item.netSetExamCertificate);
 
       const matchesSubject = selectedSubject === 'All Subjects' || (
-        (Array.isArray(item.classes) && item.classes.some(c => 
+        (Array.isArray(item.classes) && item.classes.some(c =>
           (c.code || '').toUpperCase() === selectedSubject.toUpperCase() ||
           (c.name || '').toLowerCase() === selectedSubject.toLowerCase()
         )) ||
-        (item.name && subjectsList.some(s => 
+        (item.name && subjectsList.some(s =>
           (s.code || '').toUpperCase() === selectedSubject.toUpperCase() &&
           s.faculty && s.faculty.trim().toLowerCase() === item.name.trim().toLowerCase()
         )) ||
@@ -901,6 +953,17 @@ export default function StaffManagement({ user }) {
           staff={selectedStaffForDetails}
           onBack={() => setSelectedStaffForDetails(null)}
           onEdit={(staff) => handleOpenEditModal(staff)}
+          onStaffUpdated={(updatedRaw) => {
+            const normalized = normalizeStaff(updatedRaw);
+            if (!normalized) return;
+            setStaffList(prev => prev.map(item =>
+              (item.id === normalized.id || item._id === normalized._id || item.staffId === normalized.staffId)
+                ? normalized
+                : item
+            ));
+            setSelectedStaffForDetails(normalized);
+            showToast(`Staff profile for "${normalized.name}" updated successfully!`);
+          }}
           user={user}
           onDownloadCredentials={handleDownloadStaffCredentials}
           onPrintCredentials={handlePrintStaffCredentials}
@@ -923,12 +986,12 @@ export default function StaffManagement({ user }) {
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                {isSuperAdmin 
-                  ? 'Master Directory: Manage faculty records and download individual or master login credentials.' 
+                {isSuperAdmin
+                  ? 'Master Directory: Manage faculty records and download individual or master login credentials.'
                   : 'Institutional faculty records, course allocations, and profile verifications.'}
               </p>
             </div>
-            
+
             <div className="flex items-center gap-2.5">
               {isSuperAdmin && (
                 <button
@@ -943,51 +1006,74 @@ export default function StaffManagement({ user }) {
           </div>
 
           {/* 2. SEARCH & FILTER BAR */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col xl:flex-row xl:items-center gap-3.5">
-            {/* Search input - Prominent, Wide, Never Squished */}
-            <div className="relative flex-1 min-w-[280px] lg:min-w-[360px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, employee ID, email, department..."
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all h-11"
-              />
-              {searchQuery && (
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs space-y-3">
+            {/* Search row */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by name, employee ID, email, department..."
+                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all h-10.5"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                    title="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {(searchQuery || selectedDept !== 'All Departments' || selectedSubject !== 'All Subjects' || selectedDesignation !== 'All Designations' || selectedStatus !== 'All Status' || selectedNetSetFilter !== 'All' || selectedRoleCategory !== 'All Roles') && (
                 <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-md"
-                  title="Clear search"
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedDept('All Departments');
+                    setSelectedSubject('All Subjects');
+                    setSelectedDesignation('All Designations');
+                    setSelectedStatus('All Status');
+                    setSelectedNetSetFilter('All');
+                    setSelectedRoleCategory('All Roles');
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
+                  <span>Reset Filters</span>
                 </button>
               )}
             </div>
 
-            {/* Dropdown Filters */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            {/* Dropdown Filters - Aligned Single-Row Grid on Desktop */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
 
               {/* Department */}
-              <div className="relative min-w-[150px]">
+              <div className="relative min-w-0">
                 <select
                   value={selectedDept}
                   onChange={(e) => setSelectedDept(e.target.value)}
-                  className="w-full appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedDept}
+                  className="w-full min-w-0 truncate appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   {dynamicDepartments.map(d => (
                     <option key={d} value={d}>{d}</option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
               {/* Original Real Subjects Filter */}
-              <div className="relative min-w-[150px]">
+              <div className="relative min-w-0">
                 <select
                   value={selectedSubject}
                   onChange={(e) => setSelectedSubject(e.target.value)}
-                  className="w-full appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedSubject}
+                  className="w-full min-w-0 truncate appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   <option value="All Subjects">All Subjects</option>
                   {dynamicSubjects.map(sub => (
@@ -996,64 +1082,68 @@ export default function StaffManagement({ user }) {
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
               {/* Designation */}
-              <div className="relative min-w-[140px]">
+              <div className="relative min-w-0">
                 <select
                   value={selectedDesignation}
                   onChange={(e) => setSelectedDesignation(e.target.value)}
-                  className="w-full appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedDesignation}
+                  className="w-full min-w-0 truncate appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   {DESIGNATIONS.map(des => (
                     <option key={des} value={des}>{des}</option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
               {/* Status */}
-              <div className="relative min-w-[120px]">
+              <div className="relative min-w-0">
                 <select
                   value={selectedStatus}
                   onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="w-full appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedStatus}
+                  className="w-full min-w-0 truncate appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   {STATUSES.map(s => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
               {/* NET / SET Certificate Filter */}
-              <div className="relative min-w-[150px]">
+              <div className="relative min-w-0">
                 <select
                   value={selectedNetSetFilter}
                   onChange={(e) => setSelectedNetSetFilter(e.target.value)}
-                  className="w-full appearance-none bg-indigo-50/50 hover:bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-semibold text-indigo-900 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedNetSetFilter === 'All' ? 'All NET/SET Status' : selectedNetSetFilter}
+                  className="w-full min-w-0 truncate appearance-none bg-indigo-50/50 hover:bg-indigo-50 border border-indigo-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-indigo-900 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   <option value="All">All NET/SET Status</option>
                   <option value="Uploaded">📜 Certificate Uploaded</option>
                   <option value="Pending">⏳ Pending Certificate</option>
                 </select>
-                <ChevronDown className="w-4 h-4 text-indigo-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-indigo-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
-              {/* Role Category Filter (Image 2) */}
-              <div className="relative min-w-[150px]">
+              {/* Role Category Filter */}
+              <div className="relative min-w-0">
                 <select
                   value={selectedRoleCategory}
                   onChange={(e) => setSelectedRoleCategory(e.target.value)}
-                  className="w-full appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 pr-8 text-xs sm:text-sm font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-11"
+                  title={selectedRoleCategory}
+                  className="w-full min-w-0 truncate appearance-none bg-slate-50/80 hover:bg-slate-100 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none cursor-pointer transition-all h-10"
                 >
                   <option value="All Roles">All Role Categories</option>
                   <option value="Staff">Teaching Faculty</option>
                   <option value="Accountant">Accountant</option>
                   <option value="Office Staff">Office Staff</option>
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
             </div>
@@ -1074,11 +1164,10 @@ export default function StaffManagement({ user }) {
                   key={catItem.value}
                   type="button"
                   onClick={() => setSelectedDept(catItem.value)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                    isSelected 
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20' 
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${isSelected
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
                       : 'bg-white text-slate-600 border border-slate-200/90 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   <span>{catItem.label}</span>
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${isSelected ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'}`}>
@@ -1153,13 +1242,12 @@ export default function StaffManagement({ user }) {
                         {/* DESIGNATION & ROLE CATEGORY */}
                         <td className="py-4 px-4 text-xs">
                           <p className="font-semibold text-slate-800">{staff.designation}</p>
-                          <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            staff.role === 'Office Staff' 
+                          <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${staff.role === 'Office Staff'
                               ? 'bg-amber-50 text-amber-700 border border-amber-200'
                               : staff.role === 'Accountant'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-blue-50 text-blue-700 border border-blue-200'
-                          }`}>
+                            }`}>
                             {staff.role === 'Staff' ? 'Teaching Faculty' : (staff.role || 'Teaching Faculty')}
                           </span>
                         </td>
@@ -1224,7 +1312,7 @@ export default function StaffManagement({ user }) {
                         {isSuperAdmin && (
                           <td className="py-4 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                             <button
-                              onClick={() => setCredentialModalStaff(staff)}
+                              onClick={() => openStaffCredentialModal(staff)}
                               title="Download & View Staff Credentials Slip"
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition-all shadow-2xs"
                             >
@@ -2256,8 +2344,16 @@ export default function StaffManagement({ user }) {
                     <span className="font-bold text-slate-900">{credentialModalStaff.email}</span>
                   </div>
                   <div className="flex justify-between border-b border-slate-200 pb-2">
-                    <span className="text-slate-500 font-sans">Default Password:</span>
-                    <span className="font-bold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded border border-emerald-300">vcas@2026</span>
+                    <span className="text-slate-500 font-sans">
+                      {credentialDetails?.isDefaultPassword ? 'Initial Password:' : 'Password:'}
+                    </span>
+                    <span className="font-bold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded border border-emerald-300">
+                      {isLoadingCredentialDetails
+                        ? 'Checking...'
+                        : credentialDetailsError
+                          ? 'Could not load'
+                          : credentialDetails?.defaultPassword || 'Not viewable (securely hashed)'}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500 font-sans">Portal URL:</span>
@@ -2266,19 +2362,25 @@ export default function StaffManagement({ user }) {
                 </div>
 
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  🛡️ <strong>Master Authorization:</strong> As Super Administrator, you are exclusively authorized to download or issue this security pass.
+                  {credentialDetailsError
+                    ? credentialDetailsError
+                    : credentialDetails?.isDefaultPassword
+                      ? 'The initial password is active. Passwords changed by staff are securely hashed and cannot be recovered for display.'
+                      : 'Staff passwords are securely hashed and cannot be recovered for display. Reset the password if the staff member needs access assistance.'}
                 </p>
 
                 {/* Modal Actions */}
                 <div className="flex items-center justify-end gap-3 pt-2">
                   <button
                     type="button"
+                    disabled={isLoadingCredentialDetails || Boolean(credentialDetailsError) || !credentialDetails}
                     onClick={() => {
-                      navigator.clipboard.writeText(`VCAS Staff Credentials\nName: ${credentialModalStaff.name}\nEmp ID: ${credentialModalStaff.empId || credentialModalStaff.staffId}\nEmail: ${credentialModalStaff.email}\nPassword: vcas@2026\nPortal: http://localhost:5173/login`);
+                      const passwordInfo = credentialDetails.defaultPassword || 'Not viewable (securely hashed)';
+                      navigator.clipboard.writeText(`VCAS Staff Credentials\nName: ${credentialModalStaff.name}\nEmp ID: ${credentialModalStaff.empId || credentialModalStaff.staffId}\nEmail: ${credentialModalStaff.email}\nPassword: ${passwordInfo}\nPortal: http://localhost:5173/login`);
                       setCopiedCredential(true);
                       setTimeout(() => setCopiedCredential(false), 2000);
                     }}
-                    className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5"
+                    className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Check className={`w-3.5 h-3.5 ${copiedCredential ? 'text-emerald-600' : 'hidden'}`} />
                     <span>{copiedCredential ? 'Copied!' : 'Copy Info'}</span>
@@ -2287,7 +2389,7 @@ export default function StaffManagement({ user }) {
                   <button
                     type="button"
                     onClick={() => {
-                      handlePrintStaffCredentials(credentialModalStaff);
+                      handlePrintStaffCredentials(credentialModalStaff, credentialDetails);
                     }}
                     className="px-4 py-2.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition-all flex items-center gap-1.5"
                   >
@@ -2298,7 +2400,7 @@ export default function StaffManagement({ user }) {
                   <button
                     type="button"
                     onClick={() => {
-                      handleDownloadStaffCredentials(credentialModalStaff);
+                      handleDownloadStaffCredentials(credentialModalStaff, credentialDetails);
                       setCredentialModalStaff(null);
                     }}
                     className="px-5 py-2.5 text-xs font-extrabold text-white bg-purple-600 hover:bg-purple-700 rounded-xl shadow-md shadow-purple-500/20 transition-all flex items-center gap-2"

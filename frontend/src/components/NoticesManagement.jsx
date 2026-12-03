@@ -1,25 +1,25 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE, BACKEND_URL } from '../apiConfig';
-import { 
-  Bell, 
-  Plus, 
-  Search, 
-  Filter, 
-  Pin, 
-  Calendar, 
-  Users, 
-  FileText, 
-  Download, 
-  Eye, 
-  Pencil, 
-  Trash2, 
-  AlertTriangle, 
-  CheckCircle2, 
-  X, 
-  Share2, 
-  Sparkles, 
-  Tag, 
-  Clock, 
+import {
+  Bell,
+  Plus,
+  Search,
+  Filter,
+  Pin,
+  Calendar,
+  Users,
+  FileText,
+  Download,
+  Eye,
+  Pencil,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
+  X,
+  Share2,
+  Sparkles,
+  Tag,
+  Clock,
   Send,
   Building,
   GraduationCap,
@@ -146,7 +146,8 @@ const INITIAL_NOTICES = [
   }
 ];
 
-const CATEGORIES = ['All', 'Examinations', 'Academic', 'Placements', 'Holidays', 'Administrative', 'Events'];
+const CATEGORIES = ['All', 'Examinations', 'Academic', 'Placements', 'Holidays', 'Administrative', 'Events', 'Others'];
+const STANDARD_NOTICE_TAGS = ['Academic', 'Exam', 'Development', 'Event', 'Research'];
 const PRIORITIES = ['All', 'Urgent', 'High', 'Normal', 'Low'];
 const AUDIENCES = ['All', 'All Students', 'Students', 'Staff', 'HODs', 'Administration', 'Accountant'];
 
@@ -166,7 +167,7 @@ export default function NoticesManagement({ user }) {
   const [selectedPriority, setSelectedPriority] = useState('All');
   const [selectedAudience, setSelectedAudience] = useState('All');
   const [staffMembers, setStaffMembers] = useState([]);
-  
+
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(null);
@@ -256,6 +257,7 @@ export default function NoticesManagement({ user }) {
     assignedTo: null,
     content: '',
     category: 'Academic',
+    customCategory: '',
     urgent: false,
     attachments: []
   });
@@ -272,6 +274,7 @@ export default function NoticesManagement({ user }) {
 
   // Filtered Notices
   const filteredNotices = useMemo(() => {
+    const standardFilterCats = new Set(['Examinations', 'Academic', 'Placements', 'Holidays', 'Administrative', 'Events', 'Exam', 'Development', 'Event', 'Research']);
     return visibleNotices.filter(item => {
       const q = (searchTerm || '').toLowerCase().trim();
       const matchSearch = !q || (
@@ -282,11 +285,15 @@ export default function NoticesManagement({ user }) {
         String(item.content || item.body || '').toLowerCase().includes(q) ||
         String(item.category || item.tag || '').toLowerCase().includes(q)
       );
-      
-      const matchCategory = selectedCategory === 'All' || item.category === selectedCategory || item.tag === selectedCategory;
+
+      const itemCat = item.category || item.tag || '';
+      const matchCategory = selectedCategory === 'All' ||
+        (selectedCategory === 'Others'
+          ? !standardFilterCats.has(itemCat) || itemCat === 'Others'
+          : item.category === selectedCategory || item.tag === selectedCategory);
       const matchPriority = selectedPriority === 'All' || item.priority === selectedPriority;
-      const matchAudience = selectedAudience === 'All' || 
-        item.targetAudience === selectedAudience || 
+      const matchAudience = selectedAudience === 'All' ||
+        item.targetAudience === selectedAudience ||
         String(item.targetAudience || '').toLowerCase() === selectedAudience.toLowerCase();
 
       return matchSearch && matchCategory && matchPriority && matchAudience;
@@ -315,6 +322,7 @@ export default function NoticesManagement({ user }) {
       assignedTo: null,
       content: '',
       category: 'Academic',
+      customCategory: '',
       urgent: false,
       attachments: []
     });
@@ -328,10 +336,10 @@ export default function NoticesManagement({ user }) {
     files.forEach(file => {
       const reader = new FileReader();
       reader.onload = (uploadEvent) => {
-        const sizeFormatted = file.size > 1024 * 1024 
+        const sizeFormatted = file.size > 1024 * 1024
           ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
           : `${Math.round(file.size / 1024)} KB`;
-        
+
         const newAttachment = {
           name: file.name,
           size: sizeFormatted,
@@ -372,6 +380,15 @@ export default function NoticesManagement({ user }) {
 
   const handleSaveCreate = async (e) => {
     e.preventDefault();
+    const resolvedCategory = formData.category === 'Others'
+      ? (formData.customCategory || '').trim()
+      : (formData.category || 'Academic');
+
+    if (formData.category === 'Others' && !resolvedCategory) {
+      alert('Please enter a custom category.');
+      return;
+    }
+
     if (!(formData.title || '').trim() || !(formData.content || formData.body || '').trim()) {
       alert('Please fill out the circular title and detailed content.');
       return;
@@ -385,7 +402,7 @@ export default function NoticesManagement({ user }) {
           title: (formData.title || '').trim(),
           reason: (formData.reason || '').trim(),
           body: (formData.content || formData.body || '').trim(),
-          tag: formData.category || 'Academic',
+          tag: resolvedCategory,
           urgent: Boolean(formData.urgent),
           targetAudience: formData.targetAudience || 'All',
           assignedToStaffId: formData.assignedToStaffId || '',
@@ -413,12 +430,15 @@ export default function NoticesManagement({ user }) {
 
   const handleOpenEdit = (notice, e) => {
     if (e) e.stopPropagation();
+    const existingCat = (notice.category || notice.tag || 'Academic').trim();
+    const isStandard = STANDARD_NOTICE_TAGS.includes(existingCat);
     setShowEditModal(notice);
     setFormData({
       title: notice.title || '',
       reason: notice.reason || '',
       content: notice.content || notice.body || '',
-      category: notice.category || notice.tag || 'Academic',
+      category: isStandard ? existingCat : 'Others',
+      customCategory: isStandard ? '' : existingCat,
       urgent: Boolean(notice.urgent || notice.priority === 'Urgent'),
       targetAudience: notice.targetAudience || 'All Students',
       assignedToStaffId: notice.assignedToStaffId || notice.assignedTo?.staffId || '',
@@ -433,6 +453,14 @@ export default function NoticesManagement({ user }) {
     const cleanTitle = (formData.title || '').trim();
     const cleanReason = (formData.reason || '').trim();
     const cleanBody = (formData.content || formData.body || '').trim();
+    const resolvedCategory = formData.category === 'Others'
+      ? (formData.customCategory || '').trim()
+      : (formData.category || 'Academic');
+
+    if (formData.category === 'Others' && !resolvedCategory) {
+      alert('Please enter a custom category.');
+      return;
+    }
 
     try {
       const noticeId = showEditModal._id || showEditModal.id;
@@ -444,7 +472,7 @@ export default function NoticesManagement({ user }) {
             title: cleanTitle,
             reason: cleanReason,
             body: cleanBody,
-            tag: formData.category || 'Academic',
+            tag: resolvedCategory,
             urgent: Boolean(formData.urgent),
             targetAudience: formData.targetAudience || 'All Students',
             assignedToStaffId: formData.assignedToStaffId || '',
@@ -454,15 +482,15 @@ export default function NoticesManagement({ user }) {
           })
         });
       }
-    } catch (_) {}
+    } catch (_) { }
     setNotices(prev => prev.map(n => (n.id === showEditModal.id || n._id === showEditModal._id) ? {
       ...n,
       title: cleanTitle,
       reason: cleanReason,
       body: cleanBody,
       content: cleanBody,
-      tag: formData.category || 'Academic',
-      category: formData.category || 'Academic',
+      tag: resolvedCategory,
+      category: resolvedCategory,
       urgent: Boolean(formData.urgent),
       priority: formData.urgent ? 'Urgent' : 'Normal',
       targetAudience: formData.targetAudience || 'All Students',
@@ -489,7 +517,7 @@ export default function NoticesManagement({ user }) {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
-      
+
       {/* TOAST ALERT */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-slate-700 animate-fadeIn">
@@ -569,7 +597,7 @@ export default function NoticesManagement({ user }) {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {pinnedNotices.map((pin) => (
-              <div 
+              <div
                 key={pin.id}
                 onClick={() => setShowViewModal(pin)}
                 className="bg-white p-4 rounded-2xl border border-amber-200/70 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3 group"
@@ -612,7 +640,7 @@ export default function NoticesManagement({ user }) {
               className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
             />
             {searchTerm && (
-              <button 
+              <button
                 onClick={() => setSearchTerm('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
@@ -652,11 +680,10 @@ export default function NoticesManagement({ user }) {
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                selectedCategory === cat
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${selectedCategory === cat
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+                }`}
             >
               {cat}
             </button>
@@ -691,13 +718,12 @@ export default function NoticesManagement({ user }) {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* Priority Badge */}
-                    <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1 ${
-                      isUrgent 
+                    <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1 ${isUrgent
                         ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                        : isHigh 
-                        ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                        : 'bg-blue-100 text-blue-700 border border-blue-200'
-                    }`}>
+                        : isHigh
+                          ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                          : 'bg-blue-100 text-blue-700 border border-blue-200'
+                      }`}>
                       {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></span>}
                       {notice.priority}
                     </span>
@@ -725,7 +751,7 @@ export default function NoticesManagement({ user }) {
 
                   <div className="flex items-center gap-2 self-end sm:self-auto">
                     <span className="text-xs font-mono font-bold text-slate-400">{notice.refNo}</span>
-                    
+
                     {/* View Notice button */}
                     <button
                       onClick={(e) => {
@@ -743,11 +769,10 @@ export default function NoticesManagement({ user }) {
                     <button
                       onClick={(e) => handleTogglePin(notice.id, e)}
                       title={notice.isPinned ? "Unpin notice" : "Pin notice"}
-                      className={`p-1.5 rounded-lg transition-all ${
-                        notice.isPinned
+                      className={`p-1.5 rounded-lg transition-all ${notice.isPinned
                           ? 'bg-amber-100 text-amber-600 hover:bg-amber-200'
                           : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
-                      }`}
+                        }`}
                     >
                       <Pin className={`w-4 h-4 ${notice.isPinned ? 'fill-amber-600' : ''}`} />
                     </button>
@@ -818,7 +843,7 @@ export default function NoticesManagement({ user }) {
       {showViewModal && (
         <ModalPortal isOpen={Boolean(showViewModal)} onClose={() => setShowViewModal(null)}>
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-2xl p-6 sm:p-8 space-y-6 my-auto" onClick={(e) => e.stopPropagation()}>
-            
+
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
@@ -826,9 +851,8 @@ export default function NoticesManagement({ user }) {
                   <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
                     {showViewModal.category}
                   </span>
-                  <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
-                    showViewModal.priority === 'Urgent' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'
-                  }`}>
+                  <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${showViewModal.priority === 'Urgent' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'
+                    }`}>
                     {showViewModal.priority} Priority
                   </span>
                   <span className="text-xs font-mono font-bold text-slate-400">
@@ -998,7 +1022,14 @@ export default function NoticesManagement({ user }) {
                     </label>
                     <select
                       value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData({
+                          ...formData,
+                          category: val,
+                          customCategory: val === 'Others' ? formData.customCategory : ''
+                        });
+                      }}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                     >
                       <option value="Academic">Academic</option>
@@ -1006,8 +1037,25 @@ export default function NoticesManagement({ user }) {
                       <option value="Development">Development</option>
                       <option value="Event">Event</option>
                       <option value="Research">Research</option>
+                      <option value="Others">Others</option>
                     </select>
                   </div>
+
+                  {formData.category === 'Others' && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                        ✏️ Custom Category Name <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Type your category (e.g., Sports, Cultural, Scholarship, Hostel)..."
+                        value={formData.customCategory || ''}
+                        onChange={(e) => setFormData({ ...formData, customCategory: e.target.value })}
+                        className="w-full bg-white border border-blue-300 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
+                      />
+                    </div>
+                  )}
 
                   {/* Assign To Specific Staff (Exclusive Edit & View) */}
                   <div className="sm:col-span-2">

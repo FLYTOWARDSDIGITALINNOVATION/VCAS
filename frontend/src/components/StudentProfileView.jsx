@@ -51,7 +51,7 @@ export default function StudentProfileView({
     admNo: student?.admNo || student?.admissionNo || '—',
     rollNo: student?.rollNo || '—',
     year: val(student?.year || '1st Year'),
-    loginId: val(student?.loginId || student?.regNo || student?.studentId || student?.id),
+    loginId: val(student?.rollNo),
     course: val(student?.course),
     department: val(student?.department),
     sem: val(student?.sem || student?.semester),

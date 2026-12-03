@@ -2,6 +2,13 @@ const Class = require('../models/Class');
 const Staff = require('../models/Staff');
 const Student = require('../models/Student');
 const Subject = require('../models/Subject');
+const Attendance = require('../models/Attendance');
+const Assignment = require('../models/Assignment');
+const CoursePlan = require('../models/CoursePlan');
+const InternalMarks = require('../models/InternalMarks');
+const QuestionPaper = require('../models/QuestionPaper');
+const { Exam } = require('../models/Exam');
+const HallTicket = require('../models/HallTicket');
 const { autoGenerateExamAndHallTickets } = require('./courseSubjectController');
 const { autoGenerateTimetableSchedule } = require('./timetableController');
 
@@ -459,6 +466,7 @@ exports.updateClass = async (req, res) => {
     }
 
     const {
+      code,
       name,
       dept,
       semester,
@@ -470,6 +478,30 @@ exports.updateClass = async (req, res) => {
       room,
       academicYear
     } = req.body;
+
+    const previousCode = targetClass.code;
+    if (code !== undefined && typeof code !== 'string') {
+      return res.status(400).json({ success: false, message: 'Subject code must be a string.' });
+    }
+    const nextCode = code === undefined ? previousCode : code.trim().toUpperCase();
+    if (!nextCode) {
+      return res.status(400).json({ success: false, message: 'Subject code is required.' });
+    }
+
+    if (nextCode !== previousCode) {
+      const [classConflict, subjectConflict, marksConflict] = await Promise.all([
+        Class.findOne({ code: nextCode, _id: { $ne: targetClass._id } }),
+        Subject.findOne({ code: nextCode }),
+        InternalMarks.findOne({ subjectCode: nextCode })
+      ]);
+      if (classConflict || subjectConflict || marksConflict) {
+        return res.status(409).json({
+          success: false,
+          message: `Subject code "${nextCode}" is already in use.`
+        });
+      }
+      targetClass.code = nextCode;
+    }
 
     if (name) targetClass.name = name.trim();
     if (dept) targetClass.dept = dept.trim();
@@ -490,19 +522,42 @@ exports.updateClass = async (req, res) => {
 
     await targetClass.save();
 
-    // Sync updated subject name / faculty to Subject catalog
-    try {
-      const existingSubject = await Subject.findOne({ code: targetClass.code });
-      if (existingSubject) {
-        if (name) existingSubject.name = targetClass.name;
-        if (dept) existingSubject.department = targetClass.dept;
-        if (year !== undefined) existingSubject.year = Number(targetClass.year);
-        if (semester !== undefined) existingSubject.sem = `Sem ${targetClass.semester}`;
-        if (targetClass.staffName) existingSubject.faculty = targetClass.staffName;
-        await existingSubject.save();
-      }
-    } catch (syncErr) {
-      console.error('Error syncing updated class to subject catalog:', syncErr.message);
+    // Sync updated subject code, name, department, and faculty to the catalog.
+    const existingSubject = await Subject.findOne({ code: previousCode });
+    if (existingSubject) {
+      existingSubject.code = targetClass.code;
+      if (name) existingSubject.name = targetClass.name;
+      if (dept) existingSubject.department = targetClass.dept;
+      if (year !== undefined) existingSubject.year = Number(targetClass.year);
+      if (semester !== undefined) existingSubject.sem = `Sem ${targetClass.semester}`;
+      if (targetClass.staffName) existingSubject.faculty = targetClass.staffName;
+      await existingSubject.save();
+    }
+
+    if (nextCode !== previousCode) {
+      await Promise.all([
+        Attendance.updateMany({ classCode: previousCode }, { $set: { classCode: nextCode } }),
+        Assignment.updateMany({ subjectCode: previousCode }, { $set: { subjectCode: nextCode } }),
+        CoursePlan.updateMany({ subjectCode: previousCode }, { $set: { subjectCode: nextCode } }),
+        InternalMarks.updateMany({ subjectCode: previousCode }, { $set: { subjectCode: nextCode } }),
+        QuestionPaper.updateMany({ subjectCode: previousCode }, { $set: { subjectCode: nextCode } }),
+        Exam.updateMany({ code: previousCode }, { $set: { code: nextCode } }),
+        Staff.updateMany(
+          { 'classes.code': previousCode },
+          { $set: { 'classes.$[classEntry].code': nextCode } },
+          { arrayFilters: [{ 'classEntry.code': previousCode }] }
+        ),
+        HallTicket.updateMany(
+          { 'commonSubjects.code': previousCode },
+          { $set: { 'commonSubjects.$[subject].code': nextCode } },
+          { arrayFilters: [{ 'subject.code': previousCode }] }
+        ),
+        HallTicket.updateMany(
+          { 'students.subjects.code': previousCode },
+          { $set: { 'students.$[].subjects.$[subject].code': nextCode } },
+          { arrayFilters: [{ 'subject.code': previousCode }] }
+        )
+      ]);
     }
 
     res.status(200).json({
@@ -511,6 +566,9 @@ exports.updateClass = async (req, res) => {
       class: targetClass
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That subject code is already in use.' });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };

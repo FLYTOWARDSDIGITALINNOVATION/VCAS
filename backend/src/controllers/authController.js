@@ -130,9 +130,9 @@ exports.staffLogin = async (req, res) => {
     }
 
     // Check if profile is already considered complete (e.g. if qualification & phone exist)
-    const isAccountantOrOffice = staff.role === 'Accountant' || 
-      staff.role === 'Office Staff' || 
-      staff.designation === 'Accountant' || 
+    const isAccountantOrOffice = staff.role === 'Accountant' ||
+      staff.role === 'Office Staff' ||
+      staff.designation === 'Accountant' ||
       staff.designation === 'Office Staff' ||
       (staff.department && (staff.department.toLowerCase().includes('account') || staff.department.toLowerCase().includes('office')));
 
@@ -141,10 +141,10 @@ exports.staffLogin = async (req, res) => {
     const resolvedRole = (staff.role && staff.role !== 'Staff')
       ? staff.role
       : (staff.designation === 'Accountant' || (staff.department && staff.department.toLowerCase().includes('account'))
-          ? 'Accountant'
-          : (staff.designation === 'Office Staff' || (staff.department && staff.department.toLowerCase().includes('office'))
-              ? 'Office Staff'
-              : (staff.role || 'Staff')));
+        ? 'Accountant'
+        : (staff.designation === 'Office Staff' || (staff.department && staff.department.toLowerCase().includes('office'))
+          ? 'Office Staff'
+          : (staff.role || 'Staff')));
 
     // Return complete staff profile
     res.status(200).json({
@@ -359,14 +359,18 @@ exports.staffRegister = async (req, res) => {
 exports.updateProfile = async (req, res) => {
   try {
     const { staffId } = req.params;
-    const {
-      phone, address, emergencyContact, bio, qualification, experience, bloodGroup, dob,
-      profileImage, netSetExamStatus, netSetExamCertificate, netSetCertificateName,
-      aadhaar, pan, bankAccountNo, bankName, ifscCode, bankBranch
-    } = req.body;
+
+    let staff = await Staff.findOne({ staffId });
+    if (!staff && staffId.match(/^[0-9a-fA-F]{24}$/)) {
+      staff = await Staff.findById(staffId);
+    }
+
+    if (!staff) {
+      return res.status(404).json({ success: false, message: 'Staff member not found.' });
+    }
 
     const fieldsToUpdate = [
-      'phone', 'address', 'emergencyContact', 'bio', 'qualification', 'experience', 'bloodGroup', 'dob',
+      'phone', 'altPhone', 'address', 'emergencyContact', 'bio', 'qualification', 'experience', 'bloodGroup', 'dob',
       'profileImage', 'netSetExamStatus', 'netSetExamCertificate', 'netSetCertificateName',
       'postAppliedFor', 'age', 'gender', 'maritalStatus', 'fatherOrSpouseName',
       'nationality', 'religion', 'community', 'caste', 'permanentAddress', 'communicationAddress', 'whatsapp',
@@ -528,34 +532,23 @@ exports.adminLogin = async (req, res) => {
   }
 };
 
-// @desc   Student Login (Login ID: Reg No / Roll No / Email, Password: Date of Birth)
+// @desc   Student Login (Login ID: Roll No, Password: Date of Birth)
 // @route  POST /api/auth/student/login
 exports.studentLogin = async (req, res) => {
   try {
-    const { loginId, regNo, rollNo, email, password } = req.body;
-    const identifier = (loginId || regNo || rollNo || email || '').trim();
+    const { loginId, rollNo, password } = req.body;
+    const identifier = (loginId || rollNo || '').trim();
 
     if (!identifier || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Register Number / Login ID and Date of Birth (Password) are required.'
+        message: 'Roll Number and password are required.'
       });
     }
 
     const cleanInput = identifier.toUpperCase();
-    const cleanLower = identifier.toLowerCase();
 
-    // Query student by Roll No (primary credential), Reg No, Student ID, Adm No, EMIS or Email
-    const student = await Student.findOne({
-      $or: [
-        { rollNo: cleanInput },
-        { regNo: cleanInput },
-        { studentId: cleanInput },
-        { admNo: cleanInput },
-        { emisNumber: cleanInput },
-        { email: cleanLower }
-      ]
-    });
+    const student = await Student.findOne({ rollNo: cleanInput });
 
     if (!student) {
       return res.status(401).json({
@@ -579,18 +572,12 @@ exports.studentLogin = async (req, res) => {
     const enteredDigits = digitsOnly(password);
     const dobDigits = digitsOnly(student.dob);
 
-    const regNoVal = student.regNo || student.studentId;
-    const defaultPw = `${regNoVal.toLowerCase()}@2026`;
-
-    // Check if password matches DOB (Date of Birth) or explicit password or fallback
+    // Check the registered DOB (default password) or the student's explicit password.
     const isDobMatch = (
       (studentDobClean && enteredClean === studentDobClean) ||
       (dobDigits && enteredDigits && enteredDigits === dobDigits) ||
       (student.dob && password.trim() === student.dob.trim()) ||
-      (student.password && password.trim() === student.password.trim()) ||
-      password.trim() === defaultPw ||
-      password.trim() === 'student123' ||
-      password.trim() === 'vcas@2026'
+      (student.password && password.trim() === student.password.trim())
     );
 
     if (!isDobMatch) {
@@ -601,6 +588,7 @@ exports.studentLogin = async (req, res) => {
     }
 
     const studentObj = student.toObject ? student.toObject() : { ...student };
+    delete studentObj.password;
     const primaryRegNo = student.regNo || student.studentId;
 
     res.status(200).json({
@@ -613,7 +601,7 @@ exports.studentLogin = async (req, res) => {
         regNo: primaryRegNo,
         rollNo: student.rollNo || '—',
         year: student.year || '1st Year',
-        loginId: primaryRegNo,
+        loginId: student.rollNo || '—',
         name: student.name,
         dob: student.dob,
         department: student.department,
@@ -693,6 +681,7 @@ exports.studentRegister = async (req, res) => {
       const yearStr = new Date().getFullYear().toString();
       finalRegNo = `REG${yearStr}${Math.floor(1000 + Math.random() * 9000)}`;
     }
+    const finalRollNo = (rollNo || `ROL${Math.floor(100 + Math.random() * 900)}`).trim().toUpperCase();
 
     // Check if student with this Reg No already exists
     const existing = await Student.findOne({
@@ -713,9 +702,9 @@ exports.studentRegister = async (req, res) => {
       studentId: finalRegNo,
       regNo: finalRegNo,
       admNo: finalRegNo,
-      rollNo: (rollNo || `ROL${Math.floor(100 + Math.random() * 900)}`).trim().toUpperCase(),
+      rollNo: finalRollNo,
       year: year || '1st Year',
-      loginId: finalRegNo,
+      loginId: finalRollNo,
       name: name.trim().toUpperCase(),
       fullName: name.trim().toUpperCase(),
       gender: gender || 'Male',
@@ -752,13 +741,14 @@ exports.studentRegister = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: `Student account created successfully! You can now sign in with Reg No: ${finalRegNo} and your Date of Birth.`,
+      message: `Student account created successfully! You can now sign in with Roll No: ${finalRollNo} and your Date of Birth.`,
       student: {
         ...newStudent.toObject(),
         role: 'Student',
         id: finalRegNo,
         regNo: finalRegNo,
-        loginId: finalRegNo
+        rollNo: finalRollNo,
+        loginId: finalRollNo
       }
     });
   } catch (error) {

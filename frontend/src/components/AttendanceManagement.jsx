@@ -277,7 +277,7 @@ export default function AttendanceManagement({ user }) {
               parentName: stu.fatherName || stu.motherName || 'Parent',
               parentPhone: stu.fatherMobile || stu.phone || stu.mobile || 'N/A',
               parentEmail: stu.parentEmail || stu.email || 'parent@vcas.edu',
-              status: 'Present',
+              status: 'Not Marked',
               periodsAttended: attended > 0 ? attended : 0,
               totalPeriodsToday: total > 0 ? total : 0,
               subjectWise: subjectWise
@@ -424,7 +424,11 @@ export default function AttendanceManagement({ user }) {
   const normalizeAttendanceStatus = (value) => {
     const status = String(value || '').trim();
     if (!status) return status;
-    if (status.toLowerCase() === 'od' || status.toLowerCase() === 'on duty') return 'On Duty';
+    const normalized = status.toLowerCase();
+    if (normalized === 'present') return 'Present';
+    if (normalized === 'absent') return 'Absent';
+    if (normalized === 'late') return 'Late';
+    if (normalized === 'od' || normalized === 'on duty') return 'On Duty';
     return status;
   };
 
@@ -498,7 +502,7 @@ export default function AttendanceManagement({ user }) {
 
       if (foundRecord) {
         // If student was marked Absent in ANY session on this date, reflect as Absent
-        const status = hasAbsent ? 'Absent' : hasPresent ? 'Present' : hasLate ? 'Late' : hasOD ? 'On Duty' : normalizeAttendanceStatus(foundRecord.status);
+        const status = hasAbsent ? 'Absent' : hasOD ? 'On Duty' : hasLate ? 'Late' : hasPresent ? 'Present' : normalizeAttendanceStatus(foundRecord.status);
         const isAbs = status === 'Absent';
         const isLt = status === 'Late';
         const isOnDuty = status === 'On Duty' || status === 'OD';
@@ -542,7 +546,7 @@ export default function AttendanceManagement({ user }) {
     }
   }, [buildSessionCode, rollSubject]);
 
-  // Restore any saved session statuses for roll call, or reset to Present by default
+  // Restore saved statuses for roll call; new sessions start unmarked.
   React.useEffect(() => {
     const code = (rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase();
     const existing = dbSessions.find(s =>
@@ -552,18 +556,22 @@ export default function AttendanceManagement({ user }) {
     if (existing && Array.isArray(existing.records) && existing.records.length > 0) {
       const statusMap = {};
       existing.records.forEach(r => {
-        if (r.rollNo) statusMap[r.rollNo.trim().toUpperCase()] = r.status;
+        if (r.rollNo) statusMap[r.rollNo.trim().toUpperCase()] = normalizeAttendanceStatus(r.status);
       });
       setStudents(prev => prev.map(s => {
         const saved = statusMap[s.rollNo?.trim().toUpperCase()] || statusMap[s.regNo?.trim().toUpperCase()];
-        return { ...s, status: saved || 'Present' };
+        const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
+        const staffMarkedStatus = dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked';
+        return { ...s, status: saved || staffMarkedStatus };
       }));
     } else {
-      // Default to Present so roll call does not get stuck in Absent state
-      setStudents(prev => prev.map(s => ({
-        ...s,
-        status: 'Present'
-      })));
+      setStudents(prev => prev.map(s => {
+        const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
+        return {
+          ...s,
+          status: dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked'
+        };
+      }));
     }
   }, [selectedDate, rollSubject, dbSessions, buildSessionCode]);
 
@@ -887,11 +895,15 @@ export default function AttendanceManagement({ user }) {
         showToast('No students to mark in this selection.');
         return;
       }
+      if (rollCallStudents.some(student => !student.status || student.status === 'Not Marked')) {
+        showToast('Mark an attendance status for every student before saving.');
+        return;
+      }
       const code = ((rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase()) || buildSessionCode();
       const records = rollCallStudents.map(s => ({
         rollNo: s.rollNo || s.regNo || '',
         name: s.name,
-        status: s.status || 'Present'
+        status: s.status
       }));
 
       const payload = {

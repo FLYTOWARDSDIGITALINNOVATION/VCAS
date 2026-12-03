@@ -187,7 +187,6 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
   // Available departments & semesters (dynamically fetched from database)
   const [availableDepts, setAvailableDepts] = useState(() => getKnownDepartments());
   const [availableSemesters, setAvailableSemesters] = useState(ALL_SEMESTERS);
-  const [availableSections, setAvailableSections] = useState(['All', 'A', 'B', 'C']);
 
   // Examination plan selection & typing mode states
   const [planFilterDept, setPlanFilterDept] = useState(staffUser?.department || '');
@@ -212,7 +211,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
   const [formDept, setFormDept] = useState(staffUser?.department || '');
   const [formSemester, setFormSemester] = useState(3);
   const [formSemesterParity, setFormSemesterParity] = useState('Odd'); // 'Odd' | 'Even'
-  const [formSection, setFormSection] = useState('All');
+  const formSection = 'All';
 
   // Hall Grid State: 6 rows × 3 cols (manual entry)
   const [hallGridRows, setHallGridRows] = useState(6);
@@ -502,17 +501,6 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
           console.warn('Error fetching departments:', e);
         }
 
-        // 2. Fetch metadata from /api/hall-tickets/meta only for non-department metadata/sections
-        try {
-          const metaRes = await fetch(`${API_BASE}/hall-tickets/meta`);
-          const metaData = await metaRes.json();
-          if (metaData.success && metaData.sections?.length > 0) {
-            setAvailableSections(metaData.sections);
-          }
-        } catch (e) {
-          console.warn('Error fetching hall-tickets meta:', e);
-        }
-
         const finalDepts = realDepts.length > 0
           ? Array.from(new Set(realDepts))
           : DEFAULT_DEPTS;
@@ -704,11 +692,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       // Load subjects from /subjects API, cache, and eligible-students data
       let officialSubjects = [];
       try {
-        // Pass department param so the backend only returns subjects for the relevant dept
-        const subParams = new URLSearchParams();
-        const deptForSubFetch = staffUser?.department || activeDept || '';
-        if (deptForSubFetch && deptForSubFetch !== 'All') subParams.append('department', deptForSubFetch);
-        const subRes = await fetch(`${API_BASE}/subjects?${subParams.toString()}`);
+        const subRes = await fetch(`${API_BASE}/subjects`);
         const subData = await subRes.json();
         if (subData.success && Array.isArray(subData.data)) {
           officialSubjects = subData.data;
@@ -743,6 +727,46 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         console.warn('Error fetching staff/HOD class subjects:', staffErr);
       }
 
+      let departmentSubjects = [];
+      try {
+        const deptRes = await fetch(`${API_BASE}/departments`);
+        const deptData = await deptRes.json();
+        const departments = Array.isArray(deptData?.data) ? deptData.data : [];
+        departmentSubjects = departments.flatMap(department =>
+          (department.coursesList || []).map(course => ({
+            ...course,
+            code: course.code,
+            name: course.name || course.title || course.code,
+            department: department.name,
+            semester: course.semester || course.sem || 1
+          }))
+        );
+      } catch (deptErr) {
+        console.warn('Error fetching department subjects:', deptErr);
+      }
+
+      let departmentClassSubjects = [];
+      try {
+        const classRes = await fetch(`${API_BASE}/classes`);
+        const classData = await classRes.json();
+        const classes = Array.isArray(classData?.classes)
+          ? classData.classes
+          : Array.isArray(classData?.data)
+            ? classData.data
+            : Array.isArray(classData)
+              ? classData
+              : [];
+        departmentClassSubjects = classes.map(cls => ({
+          ...cls,
+          code: cls.code || cls.classCode,
+          name: cls.name || cls.className || cls.code || cls.classCode,
+          department: cls.dept || cls.department || '',
+          semester: cls.semester || cls.sem || 1
+        }));
+      } catch (classErr) {
+        console.warn('Error fetching department classes:', classErr);
+      }
+
       let cachedSubjects = [];
       try {
         const cached = JSON.parse(localStorage.getItem('vcas_subjects_cache') || '[]');
@@ -758,7 +782,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
             ? cached
             : cached.filter(s => {
                 const sd = String(s.department || s.dept || '').trim().toLowerCase();
-                if (!sd) return false;
+                if (!sd) return true;
                 const isCsT = staffDeptForCache.includes('cs') || staffDeptForCache.includes('computer');
                 const isCsS = sd.includes('cs') || sd.includes('computer');
                 return sd === staffDeptForCache || sd.includes(staffDeptForCache) || staffDeptForCache.includes(sd) || (isCsT && isCsS);
@@ -767,7 +791,14 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       } catch (_) {}
 
       const rawEligibleSubs = (data.success && Array.isArray(data.subjects)) ? data.subjects : [];
-      const combinedSubjects = [...rawEligibleSubs, ...officialSubjects, ...cachedSubjects, ...staffClassSubjects];
+      const combinedSubjects = [
+        ...rawEligibleSubs,
+        ...officialSubjects,
+        ...departmentSubjects,
+        ...departmentClassSubjects,
+        ...cachedSubjects,
+        ...staffClassSubjects
+      ];
 
       const subMap = new Map();
       combinedSubjects.forEach(s => {
@@ -809,7 +840,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         const isCsTarget = targetDeptLower.includes('cs') || targetDeptLower.includes('computer');
         const deptFiltered = allAvailableSubjects.filter(s => {
           const sDept = String(s.department || s.dept || '').trim().toLowerCase();
-          if (!sDept) return restrictByStaffDept ? false : true; // for staff: exclude untagged; for admin: allow untagged
+          if (!sDept) return true;
           const isCsSubject = sDept.includes('cs') || sDept.includes('computer');
           return sDept === targetDeptLower || sDept.includes(targetDeptLower) || targetDeptLower.includes(sDept) || (isCsTarget && isCsSubject);
         });
@@ -3202,22 +3233,6 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Section</label>
-                  <select
-                    value={formSection}
-                    onChange={(e) => {
-                      const sec = e.target.value;
-                      setFormSection(sec);
-                      setSelectedAllocationSubject('');
-                      setStudentsToAllocate([]);
-                      loadAvailableSubjects(formDept, formSemester, sec);
-                    }}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {availableSections.map(sc => <option key={sc} value={sc}>{sc === 'All' ? 'All Sections' : `Section ${sc}`}</option>)}
-                  </select>
-                </div>
               </div>
             </div>
 

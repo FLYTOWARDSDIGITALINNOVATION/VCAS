@@ -32,13 +32,15 @@ import ModalPortal from './ModalPortal';
 const INITIAL_USERS = [];
 
 const ROLES_LIST = [
-  'Super Admin',
-  'Principal / Dean',
+  'Staff',
   'HOD',
-  'Faculty',
-  'Student',
   'Accountant',
-  'Librarian'
+  'Office Staff',
+  'Librarian',
+  'Tamil',
+  'English',
+  'Physical Education',
+  'Office'
 ];
 
 const MODULE_PERMISSIONS_MATRIX = [
@@ -65,6 +67,7 @@ export default function UsersRolesManagement() {
   const [activeTab, setActiveTab] = useState('users'); // 'users', 'roles', 'audit'
   const [users, setUsers] = useState(INITIAL_USERS);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Fetch staff from backend on mount
   React.useEffect(() => {
@@ -80,11 +83,11 @@ export default function UsersRolesManagement() {
             email: s.email || '',
             empId: s.empId || s.staffId || '',
             phone: s.phone || s.contact || '',
-            role: s.role || 'Faculty',
+            role: s.role || 'Staff',
             department: s.department || '',
             status: s.status || 'Active',
             profileImage: s.profileImage || '',
-            twoFactorEnabled: false,
+            twoFactorEnabled: Boolean(s.twoFactorEnabled),
             lastLogin: '—',
             createdDate: s.createdAt ? s.createdAt.split('T')[0] : '—'
           }));
@@ -132,7 +135,7 @@ export default function UsersRolesManagement() {
     email: '',
     empId: '',
     phone: '',
-    role: 'Faculty',
+    role: 'Staff',
     department: 'Computer Science',
     status: 'Active',
     twoFactorEnabled: true
@@ -168,7 +171,7 @@ export default function UsersRolesManagement() {
       email: '',
       empId: `USR-${Math.floor(1000 + Math.random() * 9000)}`,
       phone: '+91 ',
-      role: 'Faculty',
+      role: 'Staff',
       department: 'Computer Science',
       status: 'Active',
       twoFactorEnabled: true
@@ -200,17 +203,70 @@ export default function UsersRolesManagement() {
     setFormData({ ...user });
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
-    setUsers(prev => prev.map(u => u.id === showEditModal.id ? { ...formData, id: showEditModal.id } : u));
-    setShowEditModal(null);
-    showToast('User account updated successfully!');
+    if (!showEditModal?.id) {
+      showToast('Unable to update user: staff record ID is missing.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const response = await fetch(`${API_BASE}/staff/${encodeURIComponent(showEditModal.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          department: formData.department,
+          role: formData.role,
+          status: formData.status,
+          twoFactorEnabled: formData.twoFactorEnabled
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.data) {
+        throw new Error(result.message || 'Could not update this staff member.');
+      }
+
+      const updatedStaff = result.data;
+      setUsers(prev => prev.map(user => user.id === showEditModal.id ? {
+        ...user,
+        name: updatedStaff.name || '',
+        email: updatedStaff.email || '',
+        phone: updatedStaff.phone || '',
+        department: updatedStaff.department || '',
+        role: updatedStaff.role || 'Staff',
+        status: updatedStaff.status || 'Active',
+        twoFactorEnabled: Boolean(updatedStaff.twoFactorEnabled)
+      } : user));
+      setShowEditModal(null);
+      showToast('User account updated successfully!');
+    } catch (error) {
+      showToast(error.message || 'Could not update this staff member.');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
-  const handleToggleStatus = (user) => {
+  const handleToggleStatus = async (user) => {
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active';
-    setUsers(prev => prev.map(u => u.id === user.id ? { ...u, status: nextStatus } : u));
-    showToast(`Status updated: ${user.name} is now ${nextStatus}`);
+    try {
+      const response = await fetch(`${API_BASE}/staff/${encodeURIComponent(user.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Could not update user status.');
+      }
+      setUsers(prev => prev.map(current => current.id === user.id ? { ...current, status: nextStatus } : current));
+      showToast(`Status updated: ${user.name} is now ${nextStatus}`);
+    } catch (error) {
+      showToast(error.message || 'Could not update user status.');
+    }
   };
 
   const handleDeleteUser = (id) => {
@@ -365,7 +421,7 @@ export default function UsersRolesManagement() {
               >
                 <option value="All">All Roles</option>
                 {ROLES_LIST.map(r => (
-                  <option key={r} value={r}>{r}</option>
+                  <option key={r} value={r}>{r === 'Staff' ? 'Faculty' : r}</option>
                 ))}
               </select>
 
@@ -655,6 +711,7 @@ export default function UsersRolesManagement() {
                     type="text"
                     value={formData.empId}
                     onChange={(e) => setFormData({ ...formData, empId: e.target.value })}
+                    readOnly={!showAddModal}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -724,9 +781,10 @@ export default function UsersRolesManagement() {
                 </button>
                 <button
                   type="submit"
+                  disabled={savingEdit}
                   className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-500/20"
                 >
-                  {showAddModal ? 'Create Account' : 'Save Changes'}
+                  {showAddModal ? 'Create Account' : savingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

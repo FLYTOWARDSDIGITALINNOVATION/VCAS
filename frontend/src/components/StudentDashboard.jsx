@@ -226,7 +226,7 @@ export default function StudentDashboard({ student, onLogout }) {
   const regNo = student?.regNo || student?.studentId || student?.id || 'REG2026001';
   const rollNo = student?.rollNo || '—';
   const year = student?.year || '1st Year';
-  const loginId = student?.loginId || regNo;
+  const loginId = rollNo;
   const name = student?.name || student?.fullName || 'Student Name';
   const dob = student?.dob || '—';
   const department = student?.department || student?.course || 'Computer Science';

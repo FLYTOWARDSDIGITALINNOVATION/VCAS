@@ -135,7 +135,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
           onLoginSuccess(studentData.student);
           return;
         } else {
-          setErrorMsg(studentData.message || 'Invalid Register Number or Date of Birth.');
+          setErrorMsg(studentData.message || 'Invalid Roll Number or password.');
           return;
         }
       }
@@ -607,7 +607,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
       {(isStudentPortal || activeRole !== 'Staff' || staffMode === 'login') && (
         <form onSubmit={handleLogin} className="space-y-4 text-xs animate-fadeIn">
 
-          {/* Identifier Input (Reg No for Student / Email for Others) */}
+          {/* Identifier Input (Roll No for Student / Email for Others) */}
           <div>
             <label className="block text-xs font-black text-slate-800 mb-1.5 flex items-center justify-between">
               <span>

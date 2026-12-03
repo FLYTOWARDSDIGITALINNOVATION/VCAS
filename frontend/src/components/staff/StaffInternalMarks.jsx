@@ -1384,7 +1384,10 @@ export default function StaffInternalMarks({ staffUser }) {
     if (!isNaN(numVal)) {
       const maxAllowed = maxMarksConfig[field] ?? 100;
       if (numVal < 0 || numVal > maxAllowed) {
-        setErrorMsg(`Marks for ${field.toUpperCase()} must be between 0 and ${maxAllowed}.`);
+        const assignmentNumber = field.match(/^assignment([1-4])$/)?.[1];
+        const fieldLabel = assignmentNumber ? `Assignment ${assignmentNumber}` : field.toUpperCase();
+        const limitDescription = assignmentNumber ? " (per-assignment maximum)" : "";
+        setErrorMsg(`Marks for ${fieldLabel} must be between 0 and ${maxAllowed}${limitDescription}.`);
         return;
       }
       updateStudentCell(rollNo, field, numVal);
@@ -2356,7 +2359,16 @@ export default function StaffInternalMarks({ staffUser }) {
                 >
                   <span>{comp.shortLabel}</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-semibold ${isSelected ? "bg-blue-50 text-blue-700" : "bg-slate-200/60 text-slate-500"}`}>
-                    {comp.id === "all" ? "College Register" : `Max: ${maxMarksConfig[comp.id] ?? comp.defaultMax} | Pass: ${passMarksConfig[comp.id] ?? comp.defaultPass}`}
+                    {comp.id === "all"
+                      ? "College Register"
+                      : comp.id === "assignment"
+                        ? <>
+                            Max: {maxMarksConfig.assignment} total | Pass: {passMarksConfig.assignment} total
+                            <span className="block">
+                              Per-assignment max: {[1, 2, 3, 4].map((number) => maxMarksConfig[`assignment${number}`]).join(" / ")}
+                            </span>
+                          </>
+                        : `Max: ${maxMarksConfig[comp.id] ?? comp.defaultMax} | Pass: ${passMarksConfig[comp.id] ?? comp.defaultPass}`}
                   </span>
                 </button>
               );

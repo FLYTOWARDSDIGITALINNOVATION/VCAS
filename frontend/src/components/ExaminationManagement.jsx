@@ -974,26 +974,8 @@ export default function ExaminationManagement({ user }) {
 
   const handleDeleteAdminHtSubject = async (codeToRemove) => {
     const cleanCode = (codeToRemove || '').toUpperCase();
-    setAdminHtSchedule(prev => {
-      const updated = prev.filter(s => !((s.code || '').toUpperCase() === cleanCode && (!s.department || (s.department || '').toLowerCase() === (adminHtDept || '').toLowerCase())));
-      try { localStorage.setItem('vcas_admin_ht_subjects_schedule', JSON.stringify(updated)); } catch (_) { }
-      return updated;
-    });
-    // Also remove from availableSubjects so dropdown clears immediately
-    setAvailableSubjects(prev => {
-      const updated = prev.filter(s => (s.code || '').toUpperCase() !== cleanCode);
-      try { localStorage.setItem('vcas_subjects_cache', JSON.stringify(updated)); } catch (_) { }
-      return updated;
-    });
-    setStudentMarksList(prev => prev.map(st => {
-      if (!Array.isArray(st.subjects)) return st;
-      return {
-        ...st,
-        subjects: st.subjects.filter(s => (s.code || '').toUpperCase() !== cleanCode)
-      };
-    }));
     try {
-      await fetch(`${API_BASE}/hall-tickets/remove-subject-schedule`, {
+      const res = await fetch(`${API_BASE}/hall-tickets/remove-subject-schedule`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1002,8 +984,34 @@ export default function ExaminationManagement({ user }) {
           semester: Number(adminHtSem) || 1
         })
       });
-    } catch (_) { }
-    showToast(`Subject ${codeToRemove} removed from ${adminHtDept} schedule.`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to remove subject schedule.');
+      }
+
+      setAdminHtSchedule(prev => {
+        const updated = prev.filter(s => !((s.code || '').toUpperCase() === cleanCode && (!s.department || (s.department || '').toLowerCase() === (adminHtDept || '').toLowerCase())));
+        try { localStorage.setItem('vcas_admin_ht_subjects_schedule', JSON.stringify(updated)); } catch (_) { }
+        return updated;
+      });
+      // Also remove from availableSubjects so dropdown clears immediately
+      setAvailableSubjects(prev => {
+        const updated = prev.filter(s => (s.code || '').toUpperCase() !== cleanCode);
+        try { localStorage.setItem('vcas_subjects_cache', JSON.stringify(updated)); } catch (_) { }
+        return updated;
+      });
+      setStudentMarksList(prev => prev.map(st => {
+        if (!Array.isArray(st.subjects)) return st;
+        return {
+          ...st,
+          subjects: st.subjects.filter(s => (s.code || '').toUpperCase() !== cleanCode)
+        };
+      }));
+      showToast(`Subject ${codeToRemove} removed from ${adminHtDept} schedule.`);
+    } catch (err) {
+      console.error('Failed to remove hall-ticket subject schedule:', err);
+      showToast(err.message || `Could not remove subject ${codeToRemove} from the schedule.`);
+    }
   };
 
   // Available catalog subjects strictly filtered for the chosen department.

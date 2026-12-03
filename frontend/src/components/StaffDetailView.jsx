@@ -39,21 +39,58 @@ import {
   CreditCard,
   Users,
   Plus,
-  Trash2
+  Trash2,
+  Save,
+  Upload
 } from 'lucide-react';
 import ModalPortal from './ModalPortal';
 import StaffApplicationView from './staff/StaffApplicationView';
 
+const DESIGNATIONS = [
+  'Professor',
+  'Associate Professor',
+  'Assistant Professor',
+  'HOD',
+  'Lecturer',
+  'Lab Assistant',
+  'Visiting Professor',
+  'Accountant',
+  'Office Staff'
+];
+
+const EMPLOYMENT_TYPES = [
+  'Permanent / Full-Time',
+  'Contract / Full-Time',
+  'Part-Time',
+  'Visiting Faculty',
+  'Adjunct Professor'
+];
+
+const BLOOD_GROUPS = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
+const GENDERS = ['Male', 'Female', 'Other'];
+const MARITAL_STATUSES = ['Single', 'Married'];
+const COMMUNITIES = ['OC', 'BC', 'BCM', 'MBC / DNC', 'SC', 'SCA', 'ST'];
+const STUDY_MODES = ['Full time', 'Part time', 'Distance mode', 'Regular'];
+const NET_SET_STATUS_OPTIONS = [
+  'Qualified UGC-NET',
+  'Qualified CSIR-NET',
+  'Qualified SET / SLET',
+  'Qualified NET & SET',
+  'Qualified NET with JRF',
+  'Appeared / Awaiting Results',
+  'Not Applicable'
+];
+
 const CATEGORY_CONFIG = {
-  Award:         { label: 'Award',         color: 'bg-amber-50 text-amber-700 border-amber-200',     badge: 'bg-amber-100 text-amber-800',  icon: Trophy },
-  Certification: { label: 'Certification', color: 'bg-blue-50 text-blue-700 border-blue-200',        badge: 'bg-blue-100 text-blue-800',    icon: ShieldCheck },
-  Publication:   { label: 'Publication',   color: 'bg-violet-50 text-violet-700 border-violet-200',  badge: 'bg-violet-100 text-violet-800',icon: FileText },
-  Conference:    { label: 'Conference',    color: 'bg-teal-50 text-teal-700 border-teal-200',        badge: 'bg-teal-100 text-teal-800',    icon: Mic },
-  Research:      { label: 'Research',      color: 'bg-rose-50 text-rose-700 border-rose-200',        badge: 'bg-rose-100 text-rose-800',    icon: FlaskConical },
-  Other:         { label: 'Other',         color: 'bg-slate-50 text-slate-600 border-slate-200',     badge: 'bg-slate-100 text-slate-700',  icon: Sparkles },
+  Award: { label: 'Award', color: 'bg-amber-50 text-amber-700 border-amber-200', badge: 'bg-amber-100 text-amber-800', icon: Trophy },
+  Certification: { label: 'Certification', color: 'bg-blue-50 text-blue-700 border-blue-200', badge: 'bg-blue-100 text-blue-800', icon: ShieldCheck },
+  Publication: { label: 'Publication', color: 'bg-violet-50 text-violet-700 border-violet-200', badge: 'bg-violet-100 text-violet-800', icon: FileText },
+  Conference: { label: 'Conference', color: 'bg-teal-50 text-teal-700 border-teal-200', badge: 'bg-teal-100 text-teal-800', icon: Mic },
+  Research: { label: 'Research', color: 'bg-rose-50 text-rose-700 border-rose-200', badge: 'bg-rose-100 text-rose-800', icon: FlaskConical },
+  Other: { label: 'Other', color: 'bg-slate-50 text-slate-600 border-slate-200', badge: 'bg-slate-100 text-slate-700', icon: Sparkles },
 };
 
-export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloadCredentials, onPrintCredentials }) {
+export default function StaffDetailView({ staff, onBack, onEdit, onStaffUpdated, user, onDownloadCredentials, onPrintCredentials }) {
   const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin;
   // Detect if the viewed staff member is an HoD
   const isHod = Boolean(
@@ -108,7 +145,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
           setStaffAssignments(d.data);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingAssignments(false));
   };
 
@@ -122,7 +159,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
           if (d.summary) setStaffLeaveSummary(d.summary);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const [staffData, setStaffData] = useState(staff);
@@ -165,7 +202,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
       .then(d => {
         if (d.success && d.schedule) setStaffSchedule(d.schedule);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingSchedule(false));
   };
 
@@ -271,7 +308,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
           try {
             const cached = JSON.parse(localStorage.getItem('vcas_subjects_cache') || '[]');
             if (Array.isArray(cached) && cached.length > 0) rawSubs = cached;
-          } catch (_) {}
+          } catch (_) { }
         }
 
         // Include all created subjects in admin view so admin can assign any subject to this staff member
@@ -305,7 +342,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                 });
               }
             });
-          } catch (_) {}
+          } catch (_) { }
         }
 
         setAvailableSubjects(Array.from(map.values()));
@@ -328,7 +365,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
         const customVenues = JSON.parse(localStorage.getItem('vcas_custom_venues') || '[]');
         const names = [...customHalls, ...customVenues].map(h => typeof h === 'string' ? h : (h?.name || h?.room || h?.hallName)).filter(Boolean);
         rooms = [...rooms, ...names];
-      } catch (_) {}
+      } catch (_) { }
       const uniqueRooms = Array.from(new Set(rooms));
       setAvailableVenues(uniqueRooms.length > 0 ? uniqueRooms : ['LH-101', 'LH-102', 'Computer Lab 1', 'Seminar Hall 1']);
     } catch (e) {
@@ -469,6 +506,149 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
 
   // Real staff profile fields filled by staff or admin
   const currentStaff = staffData || staff;
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState(null);
+  const [editForm, setEditForm] = useState({});
+
+  const buildEditForm = (src = {}) => ({
+    name: src.name || '',
+    designation: src.designation || 'Assistant Professor',
+    department: src.department || '',
+    status: src.status || 'Active',
+    employmentType: src.employmentType || 'Permanent / Full-Time',
+    joiningDate: src.joiningDate || '',
+    qualification: src.qualification || '',
+    experience: src.experience || '',
+    email: src.email || '',
+    phone: src.phone || '',
+    whatsapp: src.whatsapp || src.phone || '',
+    bloodGroup: src.bloodGroup || 'O+',
+    dob: src.dob || '',
+    gender: src.gender || 'Male',
+    maritalStatus: src.maritalStatus || 'Single',
+    community: src.community || 'BC',
+    caste: src.caste || '',
+    fatherOrSpouseName: src.fatherOrSpouseName || '',
+    address: src.address || src.permanentAddress || '',
+    permanentAddress: src.permanentAddress || src.address || '',
+    emergencyContact: src.emergencyContact || '',
+    aadhaar: src.aadhaar || '',
+    pan: src.pan || '',
+    bankAccountNo: src.bankAccountNo || '',
+    bankName: src.bankName || '',
+    ifscCode: src.ifscCode || '',
+    bankBranch: src.bankBranch || '',
+    netSetExamStatus: src.netSetExamStatus || 'Not Applicable',
+    netSetExamCertificate: src.netSetExamCertificate || '',
+    netSetCertificateName: src.netSetCertificateName || '',
+    postAppliedFor: src.postAppliedFor || src.designation || '',
+    age: src.age || '',
+    nationality: src.nationality || 'Indian',
+    religion: src.religion || '',
+    payExpected: src.payExpected || '',
+    payLastObtained: src.payLastObtained || '',
+    applicationDate: src.applicationDate || '',
+    place: src.place || '',
+    academicQualifications: Array.isArray(src.academicQualifications)
+      ? src.academicQualifications.map(q => ({ ...q }))
+      : [],
+    experienceDetails: Array.isArray(src.experienceDetails)
+      ? src.experienceDetails.map(e => ({ ...e }))
+      : []
+  });
+
+  const handleEnterEditMode = () => {
+    setEditForm(buildEditForm(currentStaff));
+    setProfileFeedback(null);
+    setActiveTab('overview');
+    setIsEditMode(true);
+  };
+
+  const handleCancelEditMode = () => {
+    setIsEditMode(false);
+    setProfileFeedback(null);
+  };
+
+  const updateEditField = (field, value) => {
+    setEditForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleEditCertificateUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const validTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!validTypes.includes(file.type) && !file.name.match(/\.(pdf|jpe?g|png|webp)$/i)) {
+      alert('Please upload a valid certificate file (PDF, PNG, JPG, or WEBP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Certificate size exceeds 10MB limit.');
+      return;
+    }
+    const fileName = file.name;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const base64 = event.target?.result;
+      if (base64) {
+        setEditForm(prev => ({
+          ...prev,
+          netSetExamCertificate: base64,
+          netSetCertificateName: fileName,
+          netSetExamStatus: prev.netSetExamStatus === 'Not Applicable' ? 'Qualified UGC-NET' : prev.netSetExamStatus
+        }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveProfileEdit = async (e) => {
+    if (e) e.preventDefault();
+    if (!String(editForm.name || '').trim()) {
+      setProfileFeedback({ type: 'error', text: 'Staff name cannot be empty.' });
+      return;
+    }
+    const targetId = currentStaff._id || currentStaff.staffId || staffId;
+    if (!targetId) {
+      setProfileFeedback({ type: 'error', text: 'Unable to identify staff record ID.' });
+      return;
+    }
+
+    setSavingProfile(true);
+    setProfileFeedback(null);
+    try {
+      const payload = {
+        ...editForm,
+        name: editForm.name.trim(),
+        permanentAddress: editForm.permanentAddress || editForm.address || '',
+        address: editForm.permanentAddress || editForm.address || '',
+        academicQualifications: (editForm.academicQualifications || []).filter(q => q.degree || q.specialization || q.institution),
+        experienceDetails: (editForm.experienceDetails || []).filter(exp => exp.institution || exp.designation)
+      };
+
+      const res = await fetch(`${API_BASE}/staff/${targetId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const updated = data.data || { ...currentStaff, ...payload };
+        setStaffData(prev => ({ ...prev, ...updated }));
+        setIsEditMode(false);
+        setProfileFeedback({ type: 'success', text: 'Staff profile updated successfully!' });
+        setTimeout(() => setProfileFeedback(null), 4000);
+        if (onStaffUpdated) onStaffUpdated(updated);
+      } else {
+        setProfileFeedback({ type: 'error', text: data.message || 'Failed to save staff profile.' });
+      }
+    } catch (err) {
+      setProfileFeedback({ type: 'error', text: 'Unable to connect to server.' });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const qualification = currentStaff.qualification || 'Pending staff first-time setup';
   const experience = currentStaff.experience || 'Pending staff first-time setup';
   const employmentType = currentStaff.employmentType || 'Permanent / Full-Time';
@@ -549,7 +729,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full font-sans animate-fadeIn">
-      
+
       {/* 1. TOP BREADCRUMB & ACTION BAR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -560,14 +740,45 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
           <span>Back to Staff List</span>
         </button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!isEditMode ? (
+            <button
+              type="button"
+              onClick={handleEnterEditMode}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/20 transition-all cursor-pointer"
+            >
+              <Pencil className="w-4 h-4" />
+              <span>Edit Profile</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={savingProfile}
+                onClick={handleCancelEditMode}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+                <span>Cancel</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingProfile}
+                onClick={handleSaveProfileEdit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-500/20 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingProfile ? 'Saving...' : 'Save Changes'}</span>
+              </button>
+            </>
+          )}
+
           <button
             onClick={() => setActiveTab('application')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-xs cursor-pointer ${
-              activeTab === 'application'
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-xs cursor-pointer ${activeTab === 'application'
                 ? 'bg-purple-600 text-white border-purple-600 shadow-purple-500/20'
                 : 'bg-white hover:bg-purple-50 text-purple-700 border-purple-200'
-            }`}
+              }`}
           >
             <Printer className="w-4 h-4" />
             <span>Print College Application</span>
@@ -577,7 +788,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
             <>
               <button
                 onClick={() => {
-                  if (onDownloadCredentials) onDownloadCredentials(staff);
+                  if (onDownloadCredentials) onDownloadCredentials(currentStaff);
                 }}
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 shadow-sm shadow-purple-500/20 transition-all cursor-pointer"
               >
@@ -586,7 +797,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
               </button>
               <button
                 onClick={() => {
-                  if (onPrintCredentials) onPrintCredentials(staff);
+                  if (onPrintCredentials) onPrintCredentials(currentStaff);
                 }}
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-purple-700 bg-white hover:bg-purple-50 border border-purple-200 shadow-xs transition-all cursor-pointer"
               >
@@ -598,14 +809,13 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
           <button
             onClick={() => {
               setMarkedToday(true);
-              alert(`Today's Attendance for ${staff.name} recorded as PRESENT (09:00 AM)`);
+              alert(`Today's Attendance for ${currentStaff.name} recorded as PRESENT (09:00 AM)`);
             }}
             disabled={markedToday}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-xs ${
-              markedToday
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-xs ${markedToday
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default'
                 : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-300'
-            }`}
+              }`}
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span>{markedToday ? 'Attendance Marked (Present)' : 'Mark Present Today'}</span>
@@ -613,55 +823,154 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
         </div>
       </div>
 
+      {/* Feedback & Edit Mode Indicator */}
+      {profileFeedback && (
+        <div className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl text-xs font-bold border shadow-xs ${profileFeedback.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}>
+          {profileFeedback.type === 'success'
+            ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            : <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          }
+          <span className="flex-1">{profileFeedback.text}</span>
+          <button type="button" onClick={() => setProfileFeedback(null)} className="p-1 rounded-lg hover:bg-black/5">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {isEditMode && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900">
+          <div className="flex items-center gap-2 font-bold">
+            <Pencil className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>Edit Mode Active — Update any profile fields below and click Save Changes.</span>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <button
+              type="button"
+              disabled={savingProfile}
+              onClick={handleCancelEditMode}
+              className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingProfile}
+              onClick={handleSaveProfileEdit}
+              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold cursor-pointer disabled:opacity-60"
+            >
+              {savingProfile ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. HERO PROFILE HEADER CARD */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-7 shadow-xs relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          
+
           {/* Avatar and Basic Details */}
-          <div className="flex items-center gap-4 sm:gap-6">
-            <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-3xl ${!staff.profileImage ? (staff.avatarBg || 'bg-purple-600') : 'bg-slate-100'} overflow-hidden text-white font-black text-2xl sm:text-3xl flex items-center justify-center shrink-0 shadow-md ring-4 ring-slate-50`}>
-              {staff.profileImage ? (
-                <img src={staff.profileImage} alt={staff.name} className="w-full h-full object-cover" />
+          <div className="flex items-center gap-4 sm:gap-6 flex-1 min-w-0">
+            <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-3xl ${!currentStaff.profileImage ? (currentStaff.avatarBg || 'bg-purple-600') : 'bg-slate-100'} overflow-hidden text-white font-black text-2xl sm:text-3xl flex items-center justify-center shrink-0 shadow-md ring-4 ring-slate-50`}>
+              {currentStaff.profileImage ? (
+                <img src={currentStaff.profileImage} alt={currentStaff.name} className="w-full h-full object-cover" />
               ) : (
-                staff.avatarText || staff.name?.substring(0, 2)?.toUpperCase() || 'ST'
+                currentStaff.avatarText || currentStaff.name?.substring(0, 2)?.toUpperCase() || 'ST'
               )}
             </div>
 
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
-                  {staff.name}
-                </h1>
-                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold border ${
-                  staff.status === 'Active' 
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
-                    : staff.status === 'On Leave'
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}>
-                  {staff.status}
-                </span>
+            {isEditMode ? (
+              <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Full Name *</label>
+                  <input
+                    type="text"
+                    value={editForm.name || ''}
+                    onChange={(e) => updateEditField('name', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Status</label>
+                  <select
+                    value={editForm.status || 'Active'}
+                    onChange={(e) => updateEditField('status', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="On Leave">On Leave</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Designation</label>
+                  <select
+                    value={editForm.designation || 'Assistant Professor'}
+                    onChange={(e) => updateEditField('designation', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {DESIGNATIONS.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                    {editForm.designation && !DESIGNATIONS.includes(editForm.designation) && (
+                      <option value={editForm.designation}>{editForm.designation}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Department</label>
+                  <select
+                    value={editForm.department || ''}
+                    onChange={(e) => updateEditField('department', e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {availableDepartments.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                    {editForm.department && !availableDepartments.includes(editForm.department) && (
+                      <option value={editForm.department}>{editForm.department}</option>
+                    )}
+                  </select>
+                </div>
               </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
+                    {currentStaff.name}
+                  </h1>
+                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold border ${currentStaff.status === 'Active'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : currentStaff.status === 'On Leave'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}>
+                    {currentStaff.status}
+                  </span>
+                </div>
 
-              <p className="text-xs sm:text-sm font-semibold text-slate-600 flex flex-wrap items-center gap-2">
-                <span>{staff.designation}</span>
-                <span className="text-slate-300">•</span>
-                <span className="text-blue-600 font-bold">{staff.department}</span>
-                <span className="text-slate-300">•</span>
-                <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded-md text-[11px]">
-                  {staff.empId}
-                </span>
-              </p>
+                <p className="text-xs sm:text-sm font-semibold text-slate-600 flex flex-wrap items-center gap-2">
+                  <span>{currentStaff.designation}</span>
+                  <span className="text-slate-300">•</span>
+                  <span className="text-blue-600 font-bold">{currentStaff.department}</span>
+                  <span className="text-slate-300">•</span>
+                  <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded-md text-[11px]">
+                    {currentStaff.empId || currentStaff.staffId}
+                  </span>
+                </p>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 pt-1">
-                <span className="flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" /> {staff.email}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" /> {staff.phone}
-                </span>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 pt-1">
+                  <span className="flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-slate-400" /> {currentStaff.email}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" /> {currentStaff.phone}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Quick Metrics Badges */}
@@ -678,7 +987,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
             </div>
             <div className="text-center px-2">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Joined</span>
-              <span className="text-sm sm:text-base font-bold text-slate-800 leading-tight block mt-1">{staff.joiningDate?.split('-')[0] || '2020'}</span>
+              <span className="text-sm sm:text-base font-bold text-slate-800 leading-tight block mt-1">{currentStaff.joiningDate?.split('-')[0] || '2020'}</span>
               <span className="text-[10px] text-slate-500 font-medium block">5 yrs tenure</span>
             </div>
           </div>
@@ -695,18 +1004,16 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold transition-all whitespace-nowrap ${
-                isActive
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold transition-all whitespace-nowrap ${isActive
                   ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/20'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
+                }`}
             >
               <Icon className="w-4 h-4" />
               <span>{tab.label}</span>
               {tab.badge && (
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                }`}>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}>
                   {tab.badge}
                 </span>
               )}
@@ -716,38 +1023,79 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
       </div>
 
       {/* 4. TAB CONTENTS */}
-      
+
       {/* ========================================================================= */}
       {/* TAB 1: OVERVIEW & PERSONAL DETAILS */}
       {/* ========================================================================= */}
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
+
           {/* Column 1 & 2: Employment & Educational Information */}
           <div className="lg:col-span-2 space-y-6">
-            
+
             {/* Academic / Employment Profile */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-blue-600" /> Academic & Employment Info
+                <GraduationCap className="w-4 h-4 text-blue-600" /> Academic &amp; Employment Info
               </h3>
-              
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Qualification</span>
-                  <span className="font-semibold text-slate-800">{qualification}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.qualification || ''}
+                      onChange={(e) => updateEditField('qualification', e.target.value)}
+                      placeholder="e.g. Ph.D., M.Phil, NET"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{qualification}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Experience</span>
-                  <span className="font-semibold text-slate-800">{experience}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.experience || ''}
+                      onChange={(e) => updateEditField('experience', e.target.value)}
+                      placeholder="e.g. 5 Years Teaching"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{experience}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Employment Type</span>
-                  <span className="font-semibold text-slate-800">{employmentType}</span>
+                  {isEditMode ? (
+                    <select
+                      value={editForm.employmentType || 'Permanent / Full-Time'}
+                      onChange={(e) => updateEditField('employmentType', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                    >
+                      {EMPLOYMENT_TYPES.map(t => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-semibold text-slate-800">{employmentType}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Joining Date</span>
-                  <span className="font-semibold text-slate-800">{staff.joiningDate}</span>
+                  {isEditMode ? (
+                    <input
+                      type="date"
+                      value={editForm.joiningDate || ''}
+                      onChange={(e) => updateEditField('joiningDate', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.joiningDate || '—'}</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -758,39 +1106,72 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <Award className="w-4 h-4 text-indigo-600" /> NET / SET Exam Qualification &amp; Certificate
                 </h3>
-                <span className={`text-[11px] font-extrabold px-3 py-1 rounded-full border self-start sm:self-auto ${
-                  netSetExamStatus && netSetExamStatus !== 'Not Applicable' && !netSetExamStatus.includes('Awaiting')
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : netSetExamStatus.includes('Awaiting')
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-slate-50 text-slate-500 border-slate-200'
-                }`}>
-                  {netSetExamStatus}
-                </span>
+                {isEditMode ? (
+                  <select
+                    value={editForm.netSetExamStatus || 'Not Applicable'}
+                    onChange={(e) => updateEditField('netSetExamStatus', e.target.value)}
+                    className="px-3 py-1.5 bg-slate-50 border border-indigo-200 rounded-xl text-xs font-bold text-indigo-900 focus:border-indigo-500 focus:outline-none cursor-pointer"
+                  >
+                    {NET_SET_STATUS_OPTIONS.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className={`text-[11px] font-extrabold px-3 py-1 rounded-full border self-start sm:self-auto ${netSetExamStatus && netSetExamStatus !== 'Not Applicable' && !netSetExamStatus.includes('Awaiting')
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : netSetExamStatus.includes('Awaiting')
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-slate-50 text-slate-500 border-slate-200'
+                    }`}>
+                    {netSetExamStatus}
+                  </span>
+                )}
               </div>
 
               <div className="p-4 bg-gradient-to-r from-slate-50 to-indigo-50/30 rounded-xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
-                    netSetExamCertificate ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-400'
-                  }`}>
-                    {netSetExamCertificate ? <FileCheck className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+                  <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${(isEditMode ? editForm.netSetExamCertificate : netSetExamCertificate) ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-400'
+                    }`}>
+                    {(isEditMode ? editForm.netSetExamCertificate : netSetExamCertificate) ? <FileCheck className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-800 truncate">
-                      {netSetExamCertificate
-                        ? (netSetCertificateName || 'NET / SET Exam Certificate')
+                      {(isEditMode ? editForm.netSetExamCertificate : netSetExamCertificate)
+                        ? ((isEditMode ? editForm.netSetCertificateName : netSetCertificateName) || 'NET / SET Exam Certificate')
                         : 'No Certificate Uploaded Yet'}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      {netSetExamCertificate
+                      {(isEditMode ? editForm.netSetExamCertificate : netSetExamCertificate)
                         ? 'Official qualification document is uploaded and verified'
                         : 'Faculty member has not uploaded an exam certificate'}
                     </p>
                   </div>
                 </div>
 
-                {netSetExamCertificate && (
+                {isEditMode ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{editForm.netSetExamCertificate ? 'Replace' : 'Upload Certificate'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,image/png,image/jpeg,image/webp"
+                        onChange={handleEditCertificateUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {editForm.netSetExamCertificate && (
+                      <button
+                        type="button"
+                        onClick={() => setEditForm(prev => ({ ...prev, netSetExamCertificate: '', netSetCertificateName: '' }))}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                ) : netSetExamCertificate && (
                   <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
                     <button
                       onClick={handleViewCertificate}
@@ -814,49 +1195,166 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
             {/* Contact & Personal Information */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <User className="w-4 h-4 text-purple-600" /> Personal & Contact Details
+                <User className="w-4 h-4 text-purple-600" /> Personal &amp; Contact Details
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Official Email</span>
-                  <span className="font-semibold text-slate-800">{staff.email}</span>
+                  {isEditMode ? (
+                    <input
+                      type="email"
+                      disabled
+                      value={editForm.email || ''}
+                      title="Login email cannot be changed here"
+                      className="w-full px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg font-semibold text-slate-500 cursor-not-allowed"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.email}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Contact Phone</span>
-                  <span className="font-semibold text-slate-800">{staff.phone}</span>
+                  {isEditMode ? (
+                    <input
+                      type="tel"
+                      value={editForm.phone || ''}
+                      onChange={(e) => updateEditField('phone', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.phone}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Blood Group</span>
-                  <span className="font-semibold text-slate-800">{bloodGroup}</span>
+                  {isEditMode ? (
+                    <select
+                      value={editForm.bloodGroup || 'O+'}
+                      onChange={(e) => updateEditField('bloodGroup', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                    >
+                      {BLOOD_GROUPS.map(bg => (
+                        <option key={bg} value={bg}>{bg}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-semibold text-slate-800">{bloodGroup}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Date of Birth</span>
-                  <span className="font-semibold text-slate-800">{dob}</span>
+                  {isEditMode ? (
+                    <input
+                      type="date"
+                      value={editForm.dob || ''}
+                      onChange={(e) => updateEditField('dob', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{dob}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Gender / Marital Status</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.gender || '—'} / {currentStaff.maritalStatus || '—'}</span>
+                  {isEditMode ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={editForm.gender || 'Male'}
+                        onChange={(e) => updateEditField('gender', e.target.value)}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                      <select
+                        value={editForm.maritalStatus || 'Single'}
+                        onChange={(e) => updateEditField('maritalStatus', e.target.value)}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        {MARITAL_STATUSES.map(m => <option key={m} value={m}>{m}</option>)}
+                      </select>
+                    </div>
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.gender || '—'} / {currentStaff.maritalStatus || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Community &amp; Caste</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.community || '—'} {currentStaff.caste ? `(${currentStaff.caste})` : ''}</span>
+                  {isEditMode ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={editForm.community || 'BC'}
+                        onChange={(e) => updateEditField('community', e.target.value)}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        {COMMUNITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Caste"
+                        value={editForm.caste || ''}
+                        onChange={(e) => updateEditField('caste', e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.community || '—'} {currentStaff.caste ? `(${currentStaff.caste})` : ''}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Father's / Husband's Name</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.fatherOrSpouseName || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.fatherOrSpouseName || ''}
+                      onChange={(e) => updateEditField('fatherOrSpouseName', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.fatherOrSpouseName || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">WhatsApp Number</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.whatsapp || currentStaff.phone || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="tel"
+                      value={editForm.whatsapp || ''}
+                      onChange={(e) => updateEditField('whatsapp', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.whatsapp || currentStaff.phone || '—'}</span>
+                  )}
                 </div>
                 <div className="sm:col-span-2 p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Residential Address</span>
-                  <span className="font-semibold text-slate-800">{address}</span>
+                  {isEditMode ? (
+                    <textarea
+                      rows={2}
+                      value={editForm.permanentAddress || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditForm(prev => ({ ...prev, permanentAddress: val, address: val }));
+                      }}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{address}</span>
+                  )}
                 </div>
                 <div className="sm:col-span-2 p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Emergency Contact</span>
-                  <span className="font-semibold text-slate-800">{emergencyContact}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.emergencyContact || ''}
+                      onChange={(e) => updateEditField('emergencyContact', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{emergencyContact}</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -869,27 +1367,84 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Aadhaar Card Number</span>
-                  <span className="font-mono font-bold text-slate-800">{currentStaff.aadhaar || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      maxLength={14}
+                      value={editForm.aadhaar || ''}
+                      onChange={(e) => updateEditField('aadhaar', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-mono font-bold text-slate-800">{currentStaff.aadhaar || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">PAN Card Number</span>
-                  <span className="font-mono font-bold text-slate-800">{currentStaff.pan || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={editForm.pan || ''}
+                      onChange={(e) => updateEditField('pan', e.target.value.toUpperCase())}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-800 uppercase focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-mono font-bold text-slate-800">{currentStaff.pan || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Bank Account Number</span>
-                  <span className="font-mono font-bold text-blue-700">{currentStaff.bankAccountNo || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.bankAccountNo || ''}
+                      onChange={(e) => updateEditField('bankAccountNo', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold text-blue-700 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-mono font-bold text-blue-700">{currentStaff.bankAccountNo || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Bank Name</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.bankName || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.bankName || ''}
+                      onChange={(e) => updateEditField('bankName', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.bankName || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">IFSC Code</span>
-                  <span className="font-mono font-bold text-slate-800">{currentStaff.ifscCode || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      maxLength={11}
+                      value={editForm.ifscCode || ''}
+                      onChange={(e) => updateEditField('ifscCode', e.target.value.toUpperCase())}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-800 uppercase focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-mono font-bold text-slate-800">{currentStaff.ifscCode || '—'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Branch Name</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.bankBranch || '—'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.bankBranch || ''}
+                      onChange={(e) => updateEditField('bankBranch', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.bankBranch || '—'}</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -900,10 +1455,115 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <GraduationCap className="w-4 h-4 text-indigo-600" /> Academic Qualifications &amp; Degrees
                 </h3>
-                <span className="text-[11px] font-bold text-indigo-600">Educational History</span>
+                {isEditMode ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditForm(prev => ({
+                      ...prev,
+                      academicQualifications: [
+                        ...(prev.academicQualifications || []),
+                        { degree: '', specialization: '', institution: '', mode: 'Full time', marksOrCgpa: '', yearOfPassing: '' }
+                      ]
+                    }))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Qualification
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold text-indigo-600">Educational History</span>
+                )}
               </div>
 
-              {Array.isArray(currentStaff.academicQualifications) && currentStaff.academicQualifications.filter(q => q.degree).length > 0 ? (
+              {isEditMode ? (
+                <div className="space-y-2.5">
+                  {(editForm.academicQualifications || []).length === 0 ? (
+                    <p className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-xl border border-slate-100">
+                      No qualifications added yet. Click "+ Add Qualification" to add a degree.
+                    </p>
+                  ) : (
+                    (editForm.academicQualifications || []).map((q, qIdx) => (
+                      <div key={qIdx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs items-center">
+                        <input
+                          type="text"
+                          placeholder="Degree (e.g. Ph.D)"
+                          value={q.degree || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.academicQualifications];
+                            updated[qIdx] = { ...updated[qIdx], degree: e.target.value };
+                            updateEditField('academicQualifications', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Specialization"
+                          value={q.specialization || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.academicQualifications];
+                            updated[qIdx] = { ...updated[qIdx], specialization: e.target.value };
+                            updateEditField('academicQualifications', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Institution / Univ"
+                          value={q.institution || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.academicQualifications];
+                            updated[qIdx] = { ...updated[qIdx], institution: e.target.value };
+                            updateEditField('academicQualifications', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <select
+                          value={q.mode || 'Full time'}
+                          onChange={(e) => {
+                            const updated = [...editForm.academicQualifications];
+                            updated[qIdx] = { ...updated[qIdx], mode: e.target.value };
+                            updateEditField('academicQualifications', updated);
+                          }}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        >
+                          {STUDY_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Marks / CGPA"
+                          value={q.marksOrCgpa || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.academicQualifications];
+                            updated[qIdx] = { ...updated[qIdx], marksOrCgpa: e.target.value };
+                            updateEditField('academicQualifications', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            placeholder="Year"
+                            value={q.yearOfPassing || ''}
+                            onChange={(e) => {
+                              const updated = [...editForm.academicQualifications];
+                              updated[qIdx] = { ...updated[qIdx], yearOfPassing: e.target.value };
+                              updateEditField('academicQualifications', updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-mono text-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateEditField('academicQualifications', editForm.academicQualifications.filter((_, i) => i !== qIdx))}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                            title="Remove row"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : Array.isArray(currentStaff.academicQualifications) && currentStaff.academicQualifications.filter(q => q.degree).length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
@@ -944,10 +1604,104 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <Briefcase className="w-4 h-4 text-amber-600" /> Teaching &amp; Industry Experience
                 </h3>
-                <span className="text-[11px] font-bold text-amber-600">Service Record</span>
+                {isEditMode ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditForm(prev => ({
+                      ...prev,
+                      experienceDetails: [
+                        ...(prev.experienceDetails || []),
+                        { institution: '', designation: '', fromDate: '', toDate: '', duration: '' }
+                      ]
+                    }))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Experience
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold text-amber-600">Service Record</span>
+                )}
               </div>
 
-              {Array.isArray(currentStaff.experienceDetails) && currentStaff.experienceDetails.filter(e => e.institution).length > 0 ? (
+              {isEditMode ? (
+                <div className="space-y-2.5">
+                  {(editForm.experienceDetails || []).length === 0 ? (
+                    <p className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-xl border border-slate-100">
+                      No experience rows added yet. Click "+ Add Experience" to add an institution record.
+                    </p>
+                  ) : (
+                    (editForm.experienceDetails || []).map((exp, eIdx) => (
+                      <div key={eIdx} className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs items-center">
+                        <input
+                          type="text"
+                          placeholder="Institution / Org"
+                          value={exp.institution || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.experienceDetails];
+                            updated[eIdx] = { ...updated[eIdx], institution: e.target.value };
+                            updateEditField('experienceDetails', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Designation"
+                          value={exp.designation || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.experienceDetails];
+                            updated[eIdx] = { ...updated[eIdx], designation: e.target.value };
+                            updateEditField('experienceDetails', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          placeholder="From Date"
+                          value={exp.fromDate || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.experienceDetails];
+                            updated[eIdx] = { ...updated[eIdx], fromDate: e.target.value };
+                            updateEditField('experienceDetails', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          placeholder="To Date"
+                          value={exp.toDate || ''}
+                          onChange={(e) => {
+                            const updated = [...editForm.experienceDetails];
+                            updated[eIdx] = { ...updated[eIdx], toDate: e.target.value };
+                            updateEditField('experienceDetails', updated);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                        />
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            placeholder="Duration"
+                            value={exp.duration || ''}
+                            onChange={(e) => {
+                              const updated = [...editForm.experienceDetails];
+                              updated[eIdx] = { ...updated[eIdx], duration: e.target.value };
+                              updateEditField('experienceDetails', updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateEditField('experienceDetails', editForm.experienceDetails.filter((_, i) => i !== eIdx))}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                            title="Remove row"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : Array.isArray(currentStaff.experienceDetails) && currentStaff.experienceDetails.filter(e => e.institution).length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
@@ -1044,25 +1798,97 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Post Applied For</span>
-                  <span className="font-semibold text-slate-800">{currentStaff.postAppliedFor || currentStaff.designation || 'Assistant Professor'}</span>
+                  {isEditMode ? (
+                    <input
+                      type="text"
+                      value={editForm.postAppliedFor || ''}
+                      onChange={(e) => updateEditField('postAppliedFor', e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-800">{currentStaff.postAppliedFor || currentStaff.designation || 'Assistant Professor'}</span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Age / Nationality / Religion</span>
-                  <span className="font-semibold text-slate-800">
-                    {currentStaff.age ? `${currentStaff.age} yrs` : '—'} • {currentStaff.nationality || 'Indian'} • {currentStaff.religion || '—'}
-                  </span>
+                  {isEditMode ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Age"
+                        value={editForm.age || ''}
+                        onChange={(e) => updateEditField('age', e.target.value)}
+                        className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Nationality"
+                        value={editForm.nationality || ''}
+                        onChange={(e) => updateEditField('nationality', e.target.value)}
+                        className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Religion"
+                        value={editForm.religion || ''}
+                        onChange={(e) => updateEditField('religion', e.target.value)}
+                        className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-semibold text-slate-800">
+                      {currentStaff.age ? `${currentStaff.age} yrs` : '—'} • {currentStaff.nationality || 'Indian'} • {currentStaff.religion || '—'}
+                    </span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Expected Pay / Last Pay</span>
-                  <span className="font-semibold text-slate-800">
-                    {currentStaff.payExpected || '—'} / {currentStaff.payLastObtained || '—'}
-                  </span>
+                  {isEditMode ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Expected Pay"
+                        value={editForm.payExpected || ''}
+                        onChange={(e) => updateEditField('payExpected', e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Last Pay"
+                        value={editForm.payLastObtained || ''}
+                        onChange={(e) => updateEditField('payLastObtained', e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-semibold text-slate-800">
+                      {currentStaff.payExpected || '—'} / {currentStaff.payLastObtained || '—'}
+                    </span>
+                  )}
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Application Date &amp; Place</span>
-                  <span className="font-semibold text-slate-800">
-                    {currentStaff.applicationDate || '—'} • {currentStaff.place || 'Campus'}
-                  </span>
+                  {isEditMode ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={editForm.applicationDate || ''}
+                        onChange={(e) => updateEditField('applicationDate', e.target.value)}
+                        className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Place"
+                        value={editForm.place || ''}
+                        onChange={(e) => updateEditField('place', e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-semibold text-slate-800">
+                      {currentStaff.applicationDate || '—'} • {currentStaff.place || 'Campus'}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1082,11 +1908,33 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
               )}
             </div>
 
+            {isEditMode && (
+              <div className="flex items-center justify-end gap-3 p-4 bg-white rounded-2xl border border-slate-200 shadow-xs">
+                <button
+                  type="button"
+                  disabled={savingProfile}
+                  onClick={handleCancelEditMode}
+                  className="px-5 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingProfile}
+                  onClick={handleSaveProfileEdit}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                </button>
+              </div>
+            )}
+
           </div>
 
           {/* Column 3: Quick Summary & Status Sidebar */}
           <div className="space-y-6">
-            
+
             {/* Quick Attendance Widget */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-extrabold text-slate-900">Attendance Highlights</h3>
@@ -1182,7 +2030,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
       {/* ========================================================================= */}
       {activeTab === 'attendance' && (
         <div className="space-y-6">
-          
+
           {/* Attendance Stats Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
@@ -1235,7 +2083,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
             {/* 31-Day Interactive Grid */}
             <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5">
               {attendanceDays.map((item) => (
-                <div 
+                <div
                   key={item.day}
                   title={`Day ${item.day}: ${item.status}`}
                   className={`p-3 rounded-2xl border flex flex-col items-center justify-between text-center transition-all hover:scale-105 cursor-pointer min-h-[70px] ${item.bg}`}
@@ -1279,11 +2127,10 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                         <td className="py-3.5 px-4 font-semibold text-slate-800">{l.days} Day{l.days > 1 ? 's' : ''}</td>
                         <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate" title={l.reason}>{l.reason}</td>
                         <td className="py-3.5 px-4">
-                          <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                            l.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                            l.status === 'Pending' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                            'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}>
+                          <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${l.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                              l.status === 'Pending' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                                'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}>
                             {l.status}
                           </span>
                         </td>
@@ -1503,9 +2350,8 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                               Period {slotNum} ({SLOT_TIMES[slotNum] || `Slot ${slotNum}`})
                             </span>
                             <div className="flex items-center gap-1.5">
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full capitalize ${
-                                slot.type === 'lab' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
-                              }`}>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full capitalize ${slot.type === 'lab' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                }`}>
                                 {slot.type || 'Theory'}
                               </span>
                               <button
@@ -1553,12 +2399,12 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
 
         return (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            
+
             {/* Left 2 Columns: Real Staff Achievements List */}
             <div className="lg:col-span-2 space-y-6">
-              
+
               <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-5">
-                
+
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                   <div>
@@ -1571,7 +2417,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                     </p>
                   </div>
 
-                  
+
                 </div>
 
                 {/* Category Filter Chips */}
@@ -1583,16 +2429,14 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                       <button
                         key={cat}
                         onClick={() => setAchievementFilter(cat)}
-                        className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                          isSelected
+                        className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${isSelected
                             ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/20'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         <span>{cat === 'All' ? 'All Categories' : cat}</span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
-                          isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                        }`}>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                          }`}>
                           {count}
                         </span>
                       </button>
@@ -1679,7 +2523,7 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
 
             {/* Right Column: Achievements Portfolio Breakdown & Faculty Quick Info */}
             <div className="space-y-6">
-              
+
               {/* Category Breakdown Card */}
               <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
@@ -1698,11 +2542,10 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                       <div
                         key={key}
                         onClick={() => setAchievementFilter(achievementFilter === key ? 'All' : key)}
-                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                          isFiltered
+                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${isFiltered
                             ? 'border-blue-500 bg-blue-50/60 shadow-xs'
                             : 'border-slate-100 bg-slate-50 hover:bg-slate-100'
-                        }`}
+                          }`}
                         title={`Filter by ${cfg.label}`}
                       >
                         <div className="flex items-center justify-between mb-1.5">
@@ -1790,11 +2633,10 @@ export default function StaffDetailView({ staff, onBack, onEdit, user, onDownloa
                         <span className="text-xs font-semibold text-slate-600">{a.subjectName}</span>
                       )}
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold ${
-                      a.status === 'Active'
+                    <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold ${a.status === 'Active'
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         : 'bg-slate-100 text-slate-700 border border-slate-200'
-                    }`}>
+                      }`}>
                       {a.status}
                     </span>
                   </div>

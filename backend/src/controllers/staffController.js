@@ -240,10 +240,24 @@ exports.updateStaff = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Staff member not found.' });
     }
 
+    if (req.body.email !== undefined) {
+      if (typeof req.body.email !== 'string' || !req.body.email.trim()) {
+        return res.status(400).json({ success: false, message: 'A valid email address is required.' });
+      }
+
+      const email = req.body.email.trim().toLowerCase();
+      const existingEmail = await Staff.findOne({ email, _id: { $ne: staff._id } });
+      if (existingEmail) {
+        return res.status(409).json({ success: false, message: `A staff member with email "${email}" already exists.` });
+      }
+      staff.email = email;
+    }
+
     const allowedUpdates = [
       'name', 'phone', 'department', 'designation', 'role', 'employmentType',
       'status', 'joiningDate', 'qualification', 'experience', 'bloodGroup',
       'dob', 'address', 'emergencyContact', 'avatarBg', 'classTeacherOf', 'password', 'profileImage',
+      'twoFactorEnabled',
       'netSetExamStatus', 'netSetExamCertificate', 'netSetCertificateName',
       'aadhaar', 'pan', 'bankAccountNo', 'bankName', 'ifscCode', 'bankBranch',
       'postAppliedFor', 'age', 'gender', 'maritalStatus', 'fatherOrSpouseName',
@@ -322,6 +336,8 @@ exports.getStaffCredentials = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Staff member not found.' });
     }
 
+    const isDefaultPassword = await staff.matchPassword('vcas@2026');
+
     res.status(200).json({
       success: true,
       credentials: {
@@ -333,7 +349,8 @@ exports.getStaffCredentials = async (req, res) => {
         phone: staff.phone || '',
         employmentType: staff.employmentType || 'Permanent / Full-Time',
         status: staff.status || 'Active',
-        defaultPassword: 'vcas@2026',
+        isDefaultPassword,
+        defaultPassword: isDefaultPassword ? 'vcas@2026' : null,
         isProfileCompleted: Boolean(staff.isProfileCompleted),
         joiningDate: staff.joiningDate || ''
       }

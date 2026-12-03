@@ -673,7 +673,9 @@ export default function StaffCoursePlan({ staffUser }) {
             margin-bottom: 0 !important;
           }
           .action-plan-signature-column {
-            display: none !important;
+            display: table-cell !important;
+            width: 11% !important;
+            overflow-wrap: anywhere !important;
           }
           .action-plan-table {
             width: 100% !important;
@@ -686,6 +688,19 @@ export default function StaffCoursePlan({ staffUser }) {
             padding: 0.15rem 0.25rem !important;
             font-size: 8pt !important;
             line-height: 1.15 !important;
+            overflow-wrap: anywhere !important;
+          }
+          .action-plan-table th:nth-child(4),
+          .action-plan-table td:nth-child(4) {
+            width: 24% !important;
+          }
+          .action-plan-table th:nth-child(7),
+          .action-plan-table td:nth-child(7) {
+            width: 13% !important;
+          }
+          .action-plan-table th:nth-child(8),
+          .action-plan-table td:nth-child(8) {
+            width: 11% !important;
           }
           .action-plan-table .action-plan-actions-column {
             width: 0 !important;
@@ -980,7 +995,7 @@ export default function StaffCoursePlan({ staffUser }) {
                     <span className="block text-[10px] font-bold normal-case text-slate-500">(Hrs / Min)</span>
                   </th>
                   <th className="py-2.5 px-3 border-r border-slate-400 w-36">DEVIATION</th>
-                  <th className="action-plan-signature-column py-2.5 px-3 border-r border-slate-400 w-32 print:hidden">SIGNATURE / STATUS</th>
+                  <th className="action-plan-signature-column py-2.5 px-3 border-r border-slate-400 w-32">STATUS</th>
                   <th className="action-plan-actions-column py-2.5 px-2 w-12"><span className="print:hidden">Action</span></th>
                 </tr>
               </thead>
@@ -1040,12 +1055,15 @@ export default function StaffCoursePlan({ staffUser }) {
 
                     {/* TOPIC */}
                     <td className="py-1 px-3 border-r border-slate-300">
+                      <span className="hidden print:block w-full font-semibold text-[10pt] leading-relaxed">
+                        {t.topic || '--'}
+                      </span>
                       <textarea
                         rows={2}
                         value={t.topic}
                         onChange={(e) => handleTopicChange(idx, 'topic', e.target.value)}
                         placeholder=""
-                        className="w-full p-1.5 bg-transparent border-0 font-semibold text-lg leading-relaxed focus:ring-1 focus:ring-blue-500 rounded resize-y"
+                        className="w-full p-1.5 bg-transparent border-0 font-semibold text-lg leading-relaxed focus:ring-1 focus:ring-blue-500 rounded resize-y print:hidden"
                       />
                     </td>
 
@@ -1107,7 +1125,10 @@ export default function StaffCoursePlan({ staffUser }) {
                     </td>
 
                     {/* SIGNATURE / STATUS */}
-                    <td className="action-plan-signature-column py-1 px-2 border-r border-slate-300 text-center print:hidden">
+                    <td className="action-plan-signature-column py-1 px-2 border-r border-slate-300 text-center">
+                      <span className="hidden print:block font-bold text-sm">
+                        {t.sign || t.status || 'Pending'}
+                      </span>
                       <select
                         value={t.sign || t.status || 'Pending'}
                         onChange={(e) => handleTopicChange(idx, 'sign', e.target.value)}
