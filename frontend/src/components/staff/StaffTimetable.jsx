@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { API_BASE, BACKEND_URL } from '../../apiConfig';
 import {
   Calendar as CalendarIcon, Clock, Building2, BookOpen,
@@ -115,17 +115,14 @@ export default function StaffTimetable({ staffUser }) {
                 staffUser?.role?.toUpperCase()?.includes('ADMIN') || 
                 staffUser?.isHod === true ||
                 staffUser?.canAllocateTasks === true;
-  const canViewOtherTimetables = staffUser?.designation?.toUpperCase()?.includes('HOD') ||
-                staffUser?.role?.toUpperCase()?.includes('HOD') ||
-                staffUser?.isHod === true;
 
   const [selectedStaffId, setSelectedStaffId] = useState(currentStaffId);
-  const [departmentStaffList, setDepartmentStaffList] = useState([]);
   const [allStaffList, setAllStaffList] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState(staffUser?.department || '');
   const [selectedStudyYear, setSelectedStudyYear] = useState('All');
+  const fetchRequestId = useRef(0);
   const departmentOptions = Array.from(new Set(allStaffList.map(staff => staff?.department?.trim()).filter(Boolean))).sort();
-  const staffForSelectedDepartment = allStaffList.filter(staff =>
+  const departmentStaffList = allStaffList.filter(staff =>
     (staff?.department || '').trim().toLowerCase() === selectedDepartment.trim().toLowerCase()
   );
   const assignedStaffId = slotForm.staffId || selectedStaffId || currentStaffId;
@@ -197,49 +194,46 @@ export default function StaffTimetable({ staffUser }) {
 
   // Fetch timetable and classes from backend API for selected staff, plus all classes & venues
   const fetchData = async (targetId = selectedStaffId) => {
-    const idToFetch = canViewOtherTimetables ? (targetId || currentStaffId) : currentStaffId;
+    const requestId = ++fetchRequestId.current;
+    const idToFetch = targetId || currentStaffId;
     try {
       setLoading(true);
       const timetableParams = new URLSearchParams();
-      if (selectedDepartment) timetableParams.set('department', selectedDepartment);
       if (selectedStudyYear !== 'All') timetableParams.set('year', selectedStudyYear);
       const timetableQuery = timetableParams.toString();
       const [tRes, cRes, allCRes, allTRes] = await Promise.all([
         idToFetch ? fetch(`${API_BASE}/timetable/staff/${encodeURIComponent(idToFetch)}${timetableQuery ? `?${timetableQuery}` : ''}`).catch(() => null) : Promise.resolve(null),
         idToFetch ? fetch(`${API_BASE}/classes/staff/${idToFetch}`).catch(() => null) : Promise.resolve(null),
         fetch(`${API_BASE}/classes`).catch(() => null),
-        canViewOtherTimetables ? fetch(`${API_BASE}/timetable`).catch(() => null) : Promise.resolve(null)
+        fetch(`${API_BASE}/timetable`).catch(() => null)
       ]);
+      const [tData, cData, allCData, allTData] = await Promise.all([
+        tRes && tRes.ok ? tRes.json() : Promise.resolve(null),
+        cRes && cRes.ok ? cRes.json() : Promise.resolve(null),
+        allCRes && allCRes.ok ? allCRes.json() : Promise.resolve(null),
+        allTRes && allTRes.ok ? allTRes.json() : Promise.resolve(null)
+      ]);
+      if (requestId !== fetchRequestId.current) return;
 
-      if (tRes && tRes.ok) {
-        const tData = await tRes.json();
-        if (tData.success && tData.schedule) {
-          setSchedule(tData.schedule);
-        } else {
-          setSchedule({});
-        }
+      if (tData?.success && tData.schedule) {
+        setSchedule(tData.schedule);
       } else {
         setSchedule({});
       }
 
-      if (cRes && cRes.ok) {
-        const cData = await cRes.json();
-        if (cData.success && Array.isArray(cData.classes)) {
-          setClasses(cData.classes);
-        }
+      if (cData?.success && Array.isArray(cData.classes)) {
+        setClasses(cData.classes);
       }
 
       let roomList = [];
-      if (allCRes && allCRes.ok) {
-        const allCData = await allCRes.json();
+      if (allCData) {
         const rawClasses = allCData?.classes || allCData?.data || (Array.isArray(allCData) ? allCData : []);
         setAllClasses(rawClasses);
         const classRooms = rawClasses.map(c => c.room).filter(Boolean);
         roomList = [...roomList, ...classRooms];
       }
 
-      if (allTRes && allTRes.ok) {
-        const allTData = await allTRes.json();
+      if (allTData) {
         const rawTimetables = allTData?.timetables || allTData?.data || (Array.isArray(allTData) ? allTData : []);
         setAllTimetables(rawTimetables);
       }
@@ -256,20 +250,18 @@ export default function StaffTimetable({ staffUser }) {
       const uniqueRooms = Array.from(new Set(roomList.map(r => typeof r === 'string' ? r.trim() : '').filter(Boolean)));
       setAvailableRooms(uniqueRooms);
     } catch (err) {
-      console.error('Error fetching timetable:', err);
+      if (requestId === fetchRequestId.current) {
+        console.error('Error fetching timetable:', err);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestId.current) {
+        setLoading(false);
+      }
     }
   };
 
-  // Fetch staff members so HODs can view department timetables.
+  // Staff can browse timetables across departments; editing remains HOD-only.
   useEffect(() => {
-    if (!canViewOtherTimetables) {
-      setAllStaffList([]);
-      setDepartmentStaffList([]);
-      return;
-    }
-
     fetch(`${API_BASE}/staff`)
       .then(r => r.json())
       .then(data => {
@@ -280,27 +272,15 @@ export default function StaffTimetable({ staffUser }) {
             : [];
 
         setAllStaffList(rows);
-
-        if (rows.length > 0) {
-          const myDept = (staffUser?.department || '').trim().toLowerCase();
-          const deptStaff = rows.filter(s => {
-            const sDept = (s?.department || '').trim().toLowerCase();
-            return !myDept || sDept === myDept || sDept.includes(myDept) || myDept.includes(sDept);
-          });
-          setDepartmentStaffList(deptStaff.length > 0 ? deptStaff : rows);
-        } else {
-          setDepartmentStaffList([]);
-        }
       })
       .catch(() => {
         setAllStaffList([]);
-        setDepartmentStaffList([]);
       });
-  }, [staffUser?.department, canViewOtherTimetables]);
+  }, []);
 
   useEffect(() => {
     fetchData(selectedStaffId);
-  }, [selectedStaffId, selectedDepartment, selectedStudyYear]);
+  }, [selectedStaffId, selectedStudyYear]);
 
   useEffect(() => {
     const currentStaff = allStaffList.find(staff =>
@@ -515,10 +495,18 @@ export default function StaffTimetable({ staffUser }) {
       parsedPeriods = Array.from(new Set(parsedPeriods)).sort((a, b) => a - b);
 
       const targetYear = Number(slotForm.year || (selectedStudyYear !== 'All' ? selectedStudyYear : 1));
+      const targetStaffId = slotForm.staffId || selectedStaffId || staffUser.staffId;
+      if (!targetStaffId) {
+        setSlotModalError('Choose a staff member before assigning a timetable slot.');
+        return;
+      }
+      const targetStaff = allStaffList.find(staff =>
+        String(staff.staffId || staff.employeeId || staff._id) === String(targetStaffId)
+      );
 
       const payload = {
         day: slotForm.day,
-        department: selectedDepartment || staffUser?.department || '',
+        department: targetStaff?.department || selectedDepartment || staffUser?.department || '',
         year: targetYear,
         slot: parsedPeriods[0] || Number(slotForm.slot) || 1,
         slotData: {
@@ -539,9 +527,8 @@ export default function StaffTimetable({ staffUser }) {
         }
       };
 
-      const targetStaffId = slotForm.staffId || selectedStaffId || staffUser.staffId;
       if (targetStaffId) setSelectedStaffId(targetStaffId);
-      const res = await fetch(`${API_BASE}/timetable/staff/${targetStaffId}/slot`, {
+      const res = await fetch(`${API_BASE}/timetable/staff/${encodeURIComponent(targetStaffId)}/slot`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -657,56 +644,78 @@ export default function StaffTimetable({ staffUser }) {
       )}
 
       {/* Department Faculty Timetable Selector Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col gap-3 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Building2 className="w-5 h-5 text-indigo-600 shrink-0" />
           <div>
             <h3 className="font-extrabold text-slate-900 text-xs sm:text-sm">
-              {canViewOtherTimetables ? 'Department Faculty Timetable Viewer' : 'My Timetable'}
+              Department Faculty Timetable Viewer
             </h3>
             <p className="text-[11px] text-slate-500">
-              Department: <span className="font-bold text-slate-700">{staffUser?.department || 'College'}</span> • Viewing:{' '}
+              Department: <span className="font-bold text-slate-700">{selectedDepartment || 'College'}</span> • Viewing:{' '}
               <span className="font-bold text-indigo-600">
                 {selectedStaffId === currentStaffId
                   ? `${staffUser?.name || 'My Timetable'} (You)`
-                  : (departmentStaffList.find(s => (s.staffId || s.employeeId) === selectedStaffId)?.name || selectedStaffId)
+                  : (allStaffList.find(s => (s.staffId || s.employeeId || s._id) === selectedStaffId)?.name || selectedStaffId)
                 }
               </span>
             </p>
           </div>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <label className="text-xs font-bold text-slate-600 whitespace-nowrap">Study Year:</label>
-          <select
-            value={selectedStudyYear}
-            onChange={e => setSelectedStudyYear(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-          >
-            <option value="All">All Years</option>
-            <option value="1">1st Year</option>
-            <option value="2">2nd Year</option>
-            <option value="3">3rd Year</option>
-          </select>
-          {canViewOtherTimetables && (
-            <>
-              <label className="text-xs font-bold text-slate-600 whitespace-nowrap">View Faculty:</label>
-              <select
-                value={selectedStaffId}
-                onChange={(e) => setSelectedStaffId(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-              >
-                <option value={currentStaffId}>👤 My Timetable ({staffUser?.name || 'Me'})</option>
-                {departmentStaffList
-                  .filter(s => (s.staffId || s.employeeId) && (s.staffId || s.employeeId) !== currentStaffId)
-                  .map(s => (
-                    <option key={s.staffId || s._id} value={s.staffId || s.employeeId}>
-                      👤 {s.name} ({s.designation || 'Faculty'} - {s.staffId || s.employeeId})
-                    </option>
-                  ))
-                }
-              </select>
-            </>
-          )}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <label className="text-xs font-bold text-slate-600 whitespace-nowrap">Department:</label>
+            <select
+              value={selectedDepartment}
+              onChange={e => {
+                const nextDepartment = e.target.value;
+                const nextDepartmentStaff = allStaffList.filter(staff =>
+                  (staff?.department || '').trim().toLowerCase() === nextDepartment.trim().toLowerCase()
+                );
+                const nextStaff = nextDepartmentStaff.find(staff =>
+                  String(staff.staffId || staff.employeeId || staff._id) === String(selectedStaffId)
+                ) || nextDepartmentStaff[0];
+                const nextStaffId = nextStaff ? (nextStaff.staffId || nextStaff.employeeId || nextStaff._id) : '';
+                setSelectedDepartment(nextDepartment);
+                setSelectedStaffId(nextStaffId);
+              }}
+              className="min-w-0 flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+            >
+              {departmentOptions.map(department => (
+                <option key={department} value={department}>{department}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <label className="text-xs font-bold text-slate-600 whitespace-nowrap">Staff:</label>
+            <select
+              value={selectedStaffId}
+              onChange={e => setSelectedStaffId(e.target.value)}
+              className="min-w-0 flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+            >
+              {departmentStaffList.map(staff => {
+                const staffId = staff.staffId || staff.employeeId || staff._id;
+                return (
+                  <option key={staffId} value={staffId}>
+                    {staff.name} ({staff.designation || 'Faculty'} - {staffId})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <label className="text-xs font-bold text-slate-600 whitespace-nowrap">Study Year:</label>
+            <select
+              value={selectedStudyYear}
+              onChange={e => setSelectedStudyYear(e.target.value)}
+              className="min-w-0 flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+            >
+              <option value="All">All Years</option>
+              <option value="1">1st Year</option>
+              <option value="2">2nd Year</option>
+              <option value="3">3rd Year</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -715,7 +724,7 @@ export default function StaffTimetable({ staffUser }) {
         <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-medium">
           <Info className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            🔒 <strong>View-Only Mode:</strong> Timetables are scheduled &amp; managed by the Head of Department (HOD). You can view your timetable here.
+            🔒 <strong>View-Only Mode:</strong> You can view staff timetables across departments, but only HODs can assign or edit timetable slots.
           </span>
         </div>
       ) : (
@@ -723,7 +732,7 @@ export default function StaffTimetable({ staffUser }) {
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
             <span>
-              ⭐ <strong>HOD Timetable Management:</strong> You have full rights to allocate, edit continuous lab periods, and manage timetable slots for all faculty in your department.
+              ⭐ <strong>HOD Timetable Management:</strong> You can allocate and manage timetable slots for faculty across all departments.
             </span>
           </div>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-200/60 text-purple-800">
@@ -736,7 +745,7 @@ export default function StaffTimetable({ staffUser }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">
-            {selectedStaffId === currentStaffId ? 'Personal Faculty Timetable' : `Faculty Timetable: ${departmentStaffList.find(s => (s.staffId || s.employeeId) === selectedStaffId)?.name || selectedStaffId}`}
+            {selectedStaffId === currentStaffId ? 'Personal Faculty Timetable' : `Faculty Timetable: ${departmentStaffList.find(s => (s.staffId || s.employeeId || s._id) === selectedStaffId)?.name || selectedStaffId}`}
           </h2>
           <p className="text-sm text-slate-500 mt-0.5">
             Weekly academic schedule and classroom assignments
@@ -1228,7 +1237,7 @@ export default function StaffTimetable({ staffUser }) {
                         value={assignedStaffId}
                         onChange={(e) => {
                           const nextStaffId = e.target.value;
-                          const nextStaff = staffForSelectedDepartment.find(staff =>
+                          const nextStaff = departmentStaffList.find(staff =>
                             String(staff.staffId || staff.employeeId || staff._id) === String(nextStaffId)
                           );
                           setSlotForm(prev => ({ ...prev, staffId: nextStaffId }));
@@ -1238,7 +1247,7 @@ export default function StaffTimetable({ staffUser }) {
                         className="w-full bg-indigo-50/60 border border-indigo-200 rounded-xl px-3 py-2 text-xs font-bold text-indigo-900 focus:outline-none focus:border-indigo-600"
                       >
                         <option value="">-- Choose Staff --</option>
-                        {staffForSelectedDepartment.map(staff => {
+                        {departmentStaffList.map(staff => {
                           const staffId = staff.staffId || staff.employeeId || staff._id;
                           return <option key={staffId} value={staffId}>{staff.name}</option>;
                         })}

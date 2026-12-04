@@ -5,9 +5,84 @@ import {
   Hash, Layers, Plus, X, Trash2, CheckCircle2, UserPlus,
   AlertCircle, Building2, MapPin, Pencil, Check, SlidersHorizontal,
   Send, ShieldCheck, Lock, Unlock, Clock, Save, Loader2, UserCheck,
-  Award, RefreshCw, Search
+  Award, RefreshCw, Search, Calendar, User
 } from 'lucide-react';
 import ModalPortal from '../ModalPortal';
+
+const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const normalizeDeptName = (value) => {
+  let d = String(value || '')
+    .toLowerCase()
+    .replace(/\b(b\.?\s*sc\.?|b\.?\s*com\.?|b\.?\s*a\.?|b\.?\s*b\.?\s*a\.?|m\.?\s*sc\.?|m\.?\s*com\.?|department\s+of|dept\.?\s+of)\b/gi, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (d === 'ai' || d === 'artificial intelligence') return 'artificial intelligence';
+  if (d === 'cs' || d === 'computer science') return 'computer science';
+  if (d === 'cfs' || d === 'criminology and forensic science' || d === 'criminology forensic science') return 'criminology and forensic science';
+  return d;
+};
+
+const departmentsMatch = (first, second) => {
+  const a = normalizeDeptName(first);
+  const b = normalizeDeptName(second);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return true;
+  return false;
+};
+
+const extractStaffPeriods = (staffObj, allTimetables) => {
+  if (!staffObj || !Array.isArray(allTimetables) || allTimetables.length === 0) return [];
+  const sId = String(staffObj.staffId || staffObj.employeeId || '').trim().toLowerCase();
+  const sName = String(staffObj.name || '').trim().toLowerCase();
+
+  const matchingEntries = allTimetables
+    .filter(tt => {
+      const ttId = String(tt?.staffId || '').trim().toLowerCase();
+      const ttName = String(tt?.staffName || '').trim().toLowerCase();
+      if (sId && ttId && ttId === sId) return true;
+      if (sName && ttName && ttName === sName) return true;
+      return false;
+    })
+    .slice()
+    .sort((a, b) => Number(Boolean(a?.isLegacy)) - Number(Boolean(b?.isLegacy)));
+
+  const slotMap = new Map();
+  matchingEntries.forEach(entry => {
+    const sched = entry?.schedule instanceof Map
+      ? Object.fromEntries(entry.schedule)
+      : (entry?.schedule || {});
+    DAYS_ORDER.forEach(day => {
+      const daySlots = sched[day] || {};
+      Object.entries(daySlots).forEach(([slotKey, slotVal]) => {
+        if (!slotVal || (!slotVal.code && !slotVal.name)) return;
+        const periodNum = Number(slotKey);
+        if (!Number.isFinite(periodNum) || periodNum <= 0) return;
+        const mapKey = `${day}|${periodNum}`;
+        if (slotMap.has(mapKey) && entry.isLegacy) return;
+        slotMap.set(mapKey, {
+          day,
+          period: periodNum,
+          code: String(slotVal.code || '').trim().toUpperCase(),
+          name: String(slotVal.name || slotVal.code || '').trim(),
+          room: String(slotVal.room || '').trim(),
+          type: String(slotVal.type || 'theory').toLowerCase(),
+          year: slotVal.year || entry.year || null,
+          department: slotVal.department || entry.department || '',
+          isContinuousLab: Boolean(slotVal.isContinuousLab || String(slotVal.type || '').toLowerCase() === 'lab')
+        });
+      });
+    });
+  });
+
+  return Array.from(slotMap.values()).sort((a, b) => {
+    const dayDiff = DAYS_ORDER.indexOf(a.day) - DAYS_ORDER.indexOf(b.day);
+    if (dayDiff !== 0) return dayDiff;
+    return a.period - b.period;
+  });
+};
 
 // API_BASE imported from apiConfig
 
@@ -28,9 +103,57 @@ const readStudentsCache = () => {
 };
 
 export default function StaffMyClasses({ staffUser }) {
+  // Roles determination
+  const normalizeRole = (value) => String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const looksLikeHod = (value) => {
+    const normalized = normalizeRole(value);
+    return normalized.includes('HOD') ||
+      normalized.includes('HEADOFDEPARTMENT') ||
+      (normalized.includes('HEAD') && normalized.includes('DEPARTMENT')) ||
+      normalized.includes('HEADOFDEPT') ||
+      normalized.includes('DEPARTMENTHEAD');
+  };
+
+  const roleKey = normalizeRole(staffUser?.role);
+  const designationKey = normalizeRole(staffUser?.designation);
+
+  const isSuperAdminUser = roleKey.includes('SUPERADMIN') ||
+    roleKey.includes('SUPERADMINISTRATOR') ||
+    roleKey.includes('MANAGINGDIRECTOR') ||
+    roleKey.includes('MD') ||
+    designationKey.includes('MANAGINGDIRECTOR') ||
+    designationKey.includes('MD');
+
+  const isAdminUser = !isSuperAdminUser && (
+    roleKey.includes('ADMIN') ||
+    roleKey.includes('ADMINISTRATOR') ||
+    roleKey.includes('PRINCIPAL') ||
+    designationKey.includes('PRINCIPAL')
+  );
+
+  const isHod = !isSuperAdminUser && !isAdminUser && (
+    looksLikeHod(staffUser?.role) ||
+    looksLikeHod(staffUser?.designation) ||
+    staffUser?.isHod === true
+  );
+
+  const isPrincipal = roleKey.includes('PRINCIPAL') || designationKey.includes('PRINCIPAL');
+  const isMD = isSuperAdminUser;
+  const isStaffOnly = !isSuperAdminUser && !isAdminUser && !isHod;
+  const isPrivilegedView = isHod || isAdminUser || isSuperAdminUser;
+
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedSubject, setExpandedSubject] = useState(null);
+
+  // HOD 2-Section View & Department-Wise State
+  const [hodSectionView, setHodSectionView] = useState('department'); // 'my' | 'department'
+  const [selectedDeptSection, setSelectedDeptSection] = useState(staffUser?.department || '');
+  const [selectedDeptStaffFilter, setSelectedDeptStaffFilter] = useState('');
+  const [deptSectionSearch, setDeptSectionSearch] = useState('');
+  const [showMyPeriods, setShowMyPeriods] = useState(true);
+  const [allStaffList, setAllStaffList] = useState([]);
+  const [allTimetables, setAllTimetables] = useState([]);
 
   // Department, Year, Sem Subject-side filters
   const [filterDept, setFilterDept] = useState('All');
@@ -46,7 +169,7 @@ export default function StaffMyClasses({ staffUser }) {
   const [selectedStudentsToAssign, setSelectedStudentsToAssign] = useState(new Set());
   const [targetSubjectToAssign, setTargetSubjectToAssign] = useState('');
   const [isAssigningStudents, setIsAssigningStudents] = useState(false);
-  const [showAssignRoster, setShowAssignRoster] = useState(true);
+  const [showAssignRoster, setShowAssignRoster] = useState(!isPrivilegedView);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
 
   // Class marksheet & approval state per subject: { [code]: marksheetDoc }
@@ -63,6 +186,7 @@ export default function StaffMyClasses({ staffUser }) {
   const [newClass, setNewClass] = useState({
     name: '',
     code: '',
+    dept: staffUser?.department || '',
     semester: 4,
     year: 2,
     section: 'A',
@@ -104,58 +228,68 @@ export default function StaffMyClasses({ staffUser }) {
     setTimeout(() => setFeedbackMsg(''), 4500);
   };
 
-  // Roles determination
-  const normalizeRole = (value) => String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
-  const looksLikeHod = (value) => {
-    const normalized = normalizeRole(value);
-    return normalized.includes('HOD') ||
-      normalized.includes('HEADOFDEPARTMENT') ||
-      (normalized.includes('HEAD') && normalized.includes('DEPARTMENT')) ||
-      normalized.includes('HEADOFDEPT') ||
-      normalized.includes('DEPARTMENTHEAD');
-  };
-
-  const roleKey = normalizeRole(staffUser?.role);
-  const designationKey = normalizeRole(staffUser?.designation);
-
-  const isSuperAdminUser = roleKey.includes('SUPERADMIN') ||
-    roleKey.includes('SUPERADMINISTRATOR') ||
-    roleKey.includes('MANAGINGDIRECTOR') ||
-    roleKey.includes('MD') ||
-    designationKey.includes('MANAGINGDIRECTOR') ||
-    designationKey.includes('MD');
-
-  const isAdminUser = !isSuperAdminUser && (
-    roleKey.includes('ADMIN') ||
-    roleKey.includes('ADMINISTRATOR') ||
-    roleKey.includes('PRINCIPAL') ||
-    designationKey.includes('PRINCIPAL')
-  );
-
-  const isHod = !isSuperAdminUser && !isAdminUser && (
-    looksLikeHod(staffUser?.role) ||
-    looksLikeHod(staffUser?.designation) ||
-    staffUser?.isHod === true
-  );
-
-  const isPrincipal = roleKey.includes('PRINCIPAL') || designationKey.includes('PRINCIPAL');
-  const isMD = isSuperAdminUser;
-  const isStaffOnly = !isSuperAdminUser && !isAdminUser && !isHod;
-
-  // Fetch classes from backend API
+  // Fetch classes from backend API (for HOD/Admin, also fetch all classes across departments)
   const fetchClasses = async () => {
     if (!staffUser?.staffId) return;
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/classes/staff/${staffUser.staffId}`);
-      const data = await res.json();
-      if (data.success) {
-        setClasses(data.classes || []);
+      const [staffRes, allRes] = await Promise.all([
+        fetch(`${API_BASE}/classes/staff/${staffUser.staffId}`).catch(() => null),
+        isPrivilegedView ? fetch(`${API_BASE}/classes`).catch(() => null) : Promise.resolve(null)
+      ]);
+
+      let staffClasses = [];
+      if (staffRes && staffRes.ok) {
+        const data = await staffRes.json();
+        if (data.success && Array.isArray(data.classes)) {
+          staffClasses = data.classes;
+        }
+      }
+
+      if (isPrivilegedView && allRes && allRes.ok) {
+        const allData = await allRes.json();
+        const allList = Array.isArray(allData?.classes) ? allData.classes : [];
+        const mergedMap = new Map();
+        allList.forEach(c => {
+          const key = String(c.code || c._id || '').toUpperCase().trim();
+          if (key) mergedMap.set(key, c);
+        });
+        staffClasses.forEach(c => {
+          const key = String(c.code || c._id || '').toUpperCase().trim();
+          if (key && !mergedMap.has(key)) mergedMap.set(key, c);
+        });
+        setClasses(Array.from(mergedMap.values()));
+      } else {
+        setClasses(staffClasses);
       }
     } catch (err) {
       console.error('Error fetching classes:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchAllTimetables = async () => {
+    if (!staffUser?.staffId) return;
+    try {
+      if (isPrivilegedView) {
+        const res = await fetch(`${API_BASE}/timetable`);
+        const data = await res.json();
+        setAllTimetables(data.success && Array.isArray(data.timetables) ? data.timetables : []);
+      } else {
+        const res = await fetch(`${API_BASE}/timetable/staff/${encodeURIComponent(staffUser.staffId)}`);
+        const data = await res.json();
+        setAllTimetables(data.success && data.schedule ? [{
+          staffId: staffUser.staffId,
+          staffName: staffUser.name,
+          department: staffUser.department,
+          schedule: data.schedule,
+          isLegacy: false
+        }] : []);
+      }
+    } catch (err) {
+      console.error('Error fetching timetables:', err);
+      setAllTimetables([]);
     }
   };
 
@@ -208,7 +342,7 @@ export default function StaffMyClasses({ staffUser }) {
     }
   };
 
-  // Fetch department staffs list for HOD assignment & display
+  // Fetch all staff & department staffs list for HOD assignment & department-wise display
   const fetchDepartmentStaff = async () => {
     try {
       const res = await fetch(`${API_BASE}/staff`);
@@ -217,20 +351,20 @@ export default function StaffMyClasses({ staffUser }) {
         ? data.data
         : (Array.isArray(data?.staff) ? data.staff : []);
 
-      const myDept = (staffUser?.department || '').trim().toLowerCase();
-      const filtered = (isAdminUser || isSuperAdminUser || !myDept)
-        ? rows
-        : rows.filter(s => {
-            const sDept = (s?.department || '').trim().toLowerCase();
-            return sDept === myDept || sDept.includes(myDept) || myDept.includes(sDept);
-          });
-
-      const listToUse = (filtered.length > 0 ? filtered : rows)
+      const sortedAll = rows
         .slice()
         .sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
-      setDepartmentStaffList(listToUse);
+      setAllStaffList(sortedAll);
+
+      const myDept = (staffUser?.department || '').trim();
+      const filtered = (isAdminUser || isSuperAdminUser || !myDept)
+        ? sortedAll
+        : sortedAll.filter(s => departmentsMatch(s?.department, myDept));
+
+      setDepartmentStaffList(filtered.length > 0 ? filtered : sortedAll);
     } catch (err) {
       console.error('Error fetching department staff:', err);
+      setAllStaffList([]);
       setDepartmentStaffList([]);
     }
   };
@@ -238,7 +372,7 @@ export default function StaffMyClasses({ staffUser }) {
   // Fetch available curriculum subjects from Subject catalog
   const fetchAvailableSubjects = async () => {
     try {
-      const deptParam = (!isAdminUser && !isSuperAdminUser && staffUser?.department)
+      const deptParam = (!isPrivilegedView && staffUser?.department)
         ? `?department=${encodeURIComponent(staffUser.department)}`
         : '';
       const res = await fetch(`${API_BASE}/subjects${deptParam}`);
@@ -283,6 +417,7 @@ export default function StaffMyClasses({ staffUser }) {
 
   useEffect(() => {
     fetchClasses();
+    fetchAllTimetables();
     fetchRegisteredStudents();
     fetchDepartments();
     fetchDepartmentStaff();
@@ -291,26 +426,63 @@ export default function StaffMyClasses({ staffUser }) {
 
   // Load marksheet when a class is expanded
   useEffect(() => {
-    if (expandedSubject && !marksheetData[expandedSubject]) {
-      fetchMarksheetForClass(expandedSubject);
+    if (!expandedSubject) return;
+    const rawCode = String(expandedSubject).includes('::')
+      ? String(expandedSubject).split('::').slice(1).join('::')
+      : String(expandedSubject);
+    if (rawCode && !marksheetData[rawCode]) {
+      fetchMarksheetForClass(rawCode);
     }
   }, [expandedSubject]);
 
-  // Department dropdown options
+  // Department dropdown options (includes all admin departments, staff departments, and class departments)
   const departmentsList = useMemo(() => {
-    const set = new Set();
-    adminDepartments.forEach(d => {
-      const name = typeof d === 'string' ? d : d?.name;
-      if (name && String(name).trim()) set.add(String(name).trim());
-    });
-    classes.forEach(c => {
-      if (c.dept && String(c.dept).trim()) set.add(String(c.dept).trim());
-    });
-    if (staffUser?.department && String(staffUser.department).trim()) {
-      set.add(String(staffUser.department).trim());
+    const map = new Map();
+    const addDept = (val) => {
+      const raw = String(val || '').trim();
+      if (!raw) return;
+      const key = normalizeDeptName(raw) || raw.toLowerCase();
+      if (!map.has(key)) map.set(key, raw);
+    };
+    adminDepartments.forEach(d => addDept(typeof d === 'string' ? d : d?.name));
+    allStaffList.forEach(s => addDept(s?.department));
+    classes.forEach(c => addDept(c?.dept));
+    if (staffUser?.department) addDept(staffUser.department);
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [adminDepartments, allStaffList, classes, staffUser?.department]);
+
+  // Ensure selectedDeptSection defaults to a valid department when options load
+  useEffect(() => {
+    if (!selectedDeptSection && departmentsList.length > 0) {
+      const matchedOwn = staffUser?.department
+        ? departmentsList.find(d => departmentsMatch(d, staffUser.department))
+        : null;
+      setSelectedDeptSection(matchedOwn || departmentsList[0]);
+    } else if (selectedDeptSection && departmentsList.length > 0) {
+      const matched = departmentsList.find(d => departmentsMatch(d, selectedDeptSection));
+      if (matched && matched !== selectedDeptSection) {
+        setSelectedDeptSection(matched);
+      }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [adminDepartments, classes, staffUser?.department]);
+  }, [departmentsList, staffUser?.department]);
+
+  // Logged-in staff's own handling subjects (separated from other department staff)
+  const myOwnClasses = useMemo(() => {
+    const myId = String(staffUser?.staffId || '').trim().toLowerCase();
+    const myName = String(staffUser?.name || '').trim().toLowerCase();
+    return classes.filter(cls => {
+      const cId = String(cls?.staffId || '').trim().toLowerCase();
+      const cName = String(cls?.staffName || '').trim().toLowerCase();
+      if (myId && cId && cId === myId) return true;
+      if (myName && cName && cName === myName) return true;
+      return false;
+    });
+  }, [classes, staffUser?.staffId, staffUser?.name]);
+
+  const myOwnPeriods = useMemo(
+    () => extractStaffPeriods(staffUser, allTimetables),
+    [staffUser, allTimetables]
+  );
 
   const yearsList = ['1st Year', '2nd Year', '3rd Year'];
 
@@ -322,14 +494,13 @@ export default function StaffMyClasses({ staffUser }) {
     return ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6'];
   }, [filterYear]);
 
-  // Filtered classes matching Department, Year, Semester
+  // Filtered classes matching Department, Year, Semester (scoped to own classes in HOD Section 1, or all classes for regular staff)
   const filteredClasses = useMemo(() => {
-    return classes.filter(cls => {
+    const sourceList = isPrivilegedView ? myOwnClasses : classes;
+    return sourceList.filter(cls => {
       // Dept filter
       if (filterDept && filterDept !== 'All') {
-        const d = String(cls.dept || '').toLowerCase().trim();
-        const target = filterDept.toLowerCase().trim();
-        if (d !== target && !d.includes(target) && !target.includes(d)) return false;
+        if (!departmentsMatch(cls.dept, filterDept)) return false;
       }
       // Year filter
       if (filterYear && filterYear !== 'All') {
@@ -351,8 +522,8 @@ export default function StaffMyClasses({ staffUser }) {
         const numT = parseInt(String(filterSem).replace(/\D/g, ''), 10) || 0;
         if (numT && numS !== numT) return false;
       }
-      // Staff filter (for HOD view)
-      if (filterStaffId && filterStaffId !== 'All') {
+      // Staff filter
+      if (!isPrivilegedView && filterStaffId && filterStaffId !== 'All') {
         const selectedStaff = departmentStaffList.find(s => String(s.staffId || s._id) === String(filterStaffId));
         const matchesId = String(cls.staffId || '').trim().toLowerCase() === String(filterStaffId).trim().toLowerCase();
         const matchesName = selectedStaff?.name && String(cls.staffName || '').trim().toLowerCase() === String(selectedStaff.name).trim().toLowerCase();
@@ -360,15 +531,115 @@ export default function StaffMyClasses({ staffUser }) {
       }
       return true;
     });
-  }, [classes, filterDept, filterYear, filterSem, filterStaffId, departmentStaffList]);
+  }, [isPrivilegedView, myOwnClasses, classes, filterDept, filterYear, filterSem, filterStaffId, departmentStaffList]);
+
+  // Department-Wise Section: Staff list and their handling subjects for selectedDeptSection
+  const selectedDeptStaffProfiles = useMemo(() => {
+    if (!selectedDeptSection) return [];
+    const staffInDept = allStaffList.filter(s => departmentsMatch(s?.department, selectedDeptSection));
+    const classesInDept = classes.filter(c => departmentsMatch(c?.dept, selectedDeptSection));
+
+    const matchClassToStaff = (cls, staff) => {
+      const sId = String(staff.staffId || '').trim().toLowerCase();
+      const sMongoId = String(staff._id || '').trim().toLowerCase();
+      const sName = String(staff.name || '').trim().toLowerCase();
+      const cId = String(cls.staffId || '').trim().toLowerCase();
+      const cName = String(cls.staffName || '').trim().toLowerCase();
+      if (sId && cId && cId === sId) return true;
+      if (sMongoId && cId && cId === sMongoId) return true;
+      if (sName && cName && cName === sName) return true;
+      return false;
+    };
+
+    const usedClassKeys = new Set();
+
+    const profiles = staffInDept.map(staff => {
+      // Primary: classes matching staff across classesInDept or any class assigned to this staff
+      const matchedClasses = classes.filter(cls => matchClassToStaff(cls, staff));
+      matchedClasses.forEach(c => usedClassKeys.add(String(c.code || c._id || '').toUpperCase().trim()));
+
+      // Match the staff view's legacy fallback: use embedded classes only when no class records exist.
+      const existingCodes = new Set(matchedClasses.map(c => String(c.code || '').toUpperCase().trim()));
+      const extraSubjects = [];
+
+      if (matchedClasses.length === 0 && Array.isArray(staff.classes)) {
+        staff.classes.forEach(ec => {
+          const code = String(ec.code || ec.classCode || '').toUpperCase().trim();
+          if (code && !existingCodes.has(code)) {
+            existingCodes.add(code);
+            extraSubjects.push({ ...ec, code, name: ec.name || ec.className || code, dept: ec.dept || staff.department, staffId: staff.staffId, staffName: staff.name });
+          }
+        });
+      }
+
+      const handlingSubjects = [...matchedClasses, ...extraSubjects];
+      const periodList = extractStaffPeriods(staff, allTimetables);
+      const isLoggedInStaff = String(staff.staffId || '').trim().toLowerCase() === String(staffUser?.staffId || '').trim().toLowerCase();
+
+      return {
+        staff,
+        staffKey: String(staff.staffId || staff._id),
+        isLoggedInStaff,
+        isStaffHod: looksLikeHod(staff.role) || looksLikeHod(staff.designation) || staff.isHod === true,
+        handlingSubjects,
+        periodList
+      };
+    });
+
+    // Any remaining classes in this department whose staff isn't in staffInDept (edge case)
+    const orphanClasses = classesInDept.filter(c => !usedClassKeys.has(String(c.code || c._id || '').toUpperCase().trim()));
+    if (orphanClasses.length > 0) {
+      const grouped = new Map();
+      orphanClasses.forEach(c => {
+        const key = String(c.staffId || c.staffName || 'UNASSIGNED').trim();
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(c);
+      });
+      grouped.forEach((clsList, key) => {
+        const sample = clsList[0];
+        const pseudoStaff = {
+          staffId: sample.staffId || key,
+          name: sample.staffName || sample.staffId || 'Assigned Faculty',
+          department: selectedDeptSection,
+          designation: 'Faculty'
+        };
+        profiles.push({
+          staff: pseudoStaff,
+          staffKey: `extra-${key}`,
+          isLoggedInStaff: String(pseudoStaff.staffId || '').trim().toLowerCase() === String(staffUser?.staffId || '').trim().toLowerCase(),
+          isStaffHod: false,
+          handlingSubjects: clsList,
+          periodList: extractStaffPeriods(pseudoStaff, allTimetables)
+        });
+      });
+    }
+
+    return profiles;
+  }, [selectedDeptSection, allStaffList, classes, allTimetables, staffUser?.staffId]);
+
+  const filteredDeptStaffProfiles = useMemo(() => {
+    return selectedDeptStaffProfiles.filter(profile =>
+      selectedDeptStaffFilter && profile.staffKey === selectedDeptStaffFilter
+    );
+  }, [selectedDeptStaffProfiles, selectedDeptStaffFilter]);
+
+  const visibleDeptStaffProfiles = useMemo(() => {
+    const q = deptSectionSearch.trim().toLowerCase();
+    return selectedDeptStaffProfiles.filter(profile =>
+      !q ||
+      String(profile.staff.name || '').toLowerCase().includes(q) ||
+      String(profile.staff.staffId || '').toLowerCase().includes(q)
+    );
+  }, [selectedDeptStaffProfiles, deptSectionSearch]);
 
   // Active target subject to assign students to
   const activeAssignClass = useMemo(() => {
+    const pool = isPrivilegedView ? myOwnClasses : classes;
     if (targetSubjectToAssign) {
       return classes.find(c => c.code === targetSubjectToAssign) || null;
     }
-    return filteredClasses.length > 0 ? filteredClasses[0] : (classes.length > 0 ? classes[0] : null);
-  }, [classes, filteredClasses, targetSubjectToAssign]);
+    return filteredClasses.length > 0 ? filteredClasses[0] : (pool.length > 0 ? pool[0] : null);
+  }, [isPrivilegedView, myOwnClasses, classes, filteredClasses, targetSubjectToAssign]);
 
   // Enrolled student roll numbers in the currently active assign class
   const enrolledInActiveClassRolls = useMemo(() => {
@@ -756,20 +1027,21 @@ export default function StaffMyClasses({ staffUser }) {
 
     try {
       setIsSubmittingClass(true);
-      const selectedStaff = departmentStaffList.find(
+      const staffPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
+      const selectedStaff = staffPool.find(
         s => String(s.staffId || s._id) === String(newClass.staffId || '')
       );
-      const assignedStaffId = (isHod || isAdminUser || isSuperAdminUser)
+      const assignedStaffId = isPrivilegedView
         ? (selectedStaff?.staffId || newClass.staffId || staffUser.staffId)
         : staffUser.staffId;
-      const assignedStaffName = (isHod || isAdminUser || isSuperAdminUser)
+      const assignedStaffName = isPrivilegedView
         ? (selectedStaff?.name || newClass.staffName || staffUser.name)
         : staffUser.name;
 
       const payload = {
         code: newClass.code.trim().toUpperCase(),
         name: newClass.name.trim(),
-        dept: staffUser.department || selectedStaff?.department || 'General',
+        dept: newClass.dept || selectedStaff?.department || staffUser.department || 'General',
         semester: Number(newClass.semester),
         year: Number(newClass.year),
         section: (newClass.section || 'A').trim().toUpperCase(),
@@ -798,6 +1070,7 @@ export default function StaffMyClasses({ staffUser }) {
       setNewClass({
         name: '',
         code: '',
+        dept: staffUser?.department || '',
         semester: 4,
         year: 2,
         section: 'A',
@@ -807,6 +1080,7 @@ export default function StaffMyClasses({ staffUser }) {
         staffName: staffUser?.name || ''
       });
       fetchClasses();
+      fetchAllTimetables();
       fetchAvailableSubjects();
     } catch (err) {
       setClassError('Network error connecting to backend: ' + err.message);
@@ -971,8 +1245,530 @@ export default function StaffMyClasses({ staffUser }) {
 
   const totalCreditsCount = classes.reduce((sum, c) => sum + (c.credits || 3), 0);
 
+  const ownStudentsCount = myOwnClasses.reduce((sum, c) => {
+    const list = c.students || c.enrolledStudents || [];
+    return sum + list.length;
+  }, 0);
+
+  const renderPeriodListBox = (periods, { title = 'Weekly Timetable', subtitle = '', emptyText = 'No timetable entries yet.' } = {}) => {
+    if (!periods || periods.length === 0) {
+      return (
+        <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-xs text-slate-500">
+          {emptyText}
+        </div>
+      );
+    }
+
+    return (
+      <div className="rounded-xl border border-indigo-100 bg-indigo-50/25 overflow-hidden">
+        <div className="px-4 py-2.5 bg-indigo-50/80 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-indigo-950">{title}</span>
+            {subtitle && <span className="text-[11px] font-medium text-indigo-700/80">• {subtitle}</span>}
+          </div>
+          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+            {periods.length} Period{periods.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+        <div className="overflow-x-auto bg-white">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                <th className="text-left px-3.5 py-2">Day</th>
+                <th className="text-left px-3 py-2">Period</th>
+                <th className="text-left px-3 py-2">Subject</th>
+                <th className="text-left px-3 py-2">Class / Dept</th>
+                <th className="text-left px-3 py-2">Room</th>
+                <th className="text-left px-3 py-2">Type</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {periods.map((p, idx) => (
+                <tr key={`${p.day}-${p.period}-${p.code}-${idx}`} className="hover:bg-indigo-50/30 transition-colors">
+                  <td className="px-3.5 py-2 font-bold text-slate-800 whitespace-nowrap">{p.day}</td>
+                  <td className="px-3.5 py-2 whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[10px]">
+                      Period {p.period}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-2">
+                    <span className="font-mono font-extrabold text-blue-700 mr-1.5">{p.code}</span>
+                    <span className="font-semibold text-slate-800">{p.name}</span>
+                  </td>
+                  <td className="px-3.5 py-2 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                    {p.year ? `Year ${p.year}` : '—'}{p.department ? ` • ${p.department}` : ''}
+                  </td>
+                  <td className="px-3.5 py-2 text-[11px] text-slate-500 whitespace-nowrap">{p.room || '—'}</td>
+                  <td className="px-3.5 py-2 whitespace-nowrap">
+                    <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md border ${
+                      p.type === 'lab' || p.isContinuousLab
+                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}>
+                      {p.type === 'lab' || p.isContinuousLab ? 'Lab' : 'Theory'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
+  const renderClassCard = (cls, { staffPeriods = [], hideStaffBadge = false, cardKeyPrefix = 'cls' } = {}) => {
+    const enrolledStudents = cls.students || cls.enrolledStudents || [];
+    const expandKey = `${cardKeyPrefix}::${cls.code}`;
+    const isExpanded = expandedSubject === expandKey;
+    const ms = marksheetData[cls.code] || null;
+    const msStatus = ms?.approvalStatus || 'Draft';
+    const isCanViewMarks = canViewClassMarks(msStatus);
+    const activeTab = classActiveTab[cls.code] || 'students';
+    const matchingSubjectPeriods = staffPeriods.filter(p =>
+      String(p.code || '').toUpperCase().trim() === String(cls.code || '').toUpperCase().trim()
+    );
+    return (
+      <div key={`${cardKeyPrefix}-${cls.code || cls._id}`} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div
+          className="flex items-center gap-4 px-5 py-4 cursor-pointer hover:bg-slate-50/80 transition-colors select-none"
+          onClick={() => setExpandedSubject(isExpanded ? null : expandKey)}
+        >
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
+                {cls.code}
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
+                {cls.dept || staffUser.department}
+              </span>
+              {!hideStaffBadge && (cls.staffName || cls.staffId) && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center gap-1">
+                  <UserCheck className="w-3 h-3" />
+                  {cls.staffName || cls.staffId}
+                </span>
+              )}
+              {ms && (
+                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${msStatus === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                    msStatus.includes('Pending') ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                      'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}>
+                  {msStatus}
+                </span>
+              )}
+            </div>
+            <h3 className="font-extrabold text-slate-900 text-sm leading-tight">{cls.name}</h3>
+            <div className="flex flex-wrap gap-3 mt-1.5 text-[11px] text-slate-500 font-medium">
+              <span className="flex items-center gap-1">
+                <GraduationCap className="w-3.5 h-3.5" /> Year {cls.year} · Sem {cls.semester} · Sec {cls.section || 'A'}
+              </span>
+              <span className="flex items-center gap-1">
+                <Users className="w-3.5 h-3.5" /> {enrolledStudents.length} students
+              </span>
+              <span className="flex items-center gap-1">
+                <Hash className="w-3.5 h-3.5" /> {cls.credits || 3} credits
+              </span>
+              {cls.room && (
+                <span className="flex items-center gap-1 text-slate-400">
+                  <MapPin className="w-3.5 h-3.5" /> {cls.room}
+                </span>
+              )}
+            </div>
+
+            {matchingSubjectPeriods.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 mr-0.5">Timetable:</span>
+                {matchingSubjectPeriods.map((p, pIdx) => (
+                  <span
+                    key={`${p.day}-${p.period}-${pIdx}`}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/80"
+                  >
+                    {p.day.slice(0, 3)} P{p.period}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              title="Enroll a student"
+              onClick={(e) => {
+                e.stopPropagation();
+                setStudentError('');
+                setEnrollingClassCode(cls.code);
+              }}
+              className="p-2 text-blue-600 hover:bg-blue-50 rounded-xl transition-all cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              title="Edit class details"
+              onClick={(e) => openEditModal(cls, e)}
+              className="p-2 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-all cursor-pointer"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              title="Delete class"
+              onClick={(e) => handleDeleteClass(cls.code, e)}
+              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+
+            <div className="p-1 text-slate-400">
+              {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            </div>
+          </div>
+        </div>
+
+        {/* Expanded Details: Tab between Enrolled Students & Marks Entry */}
+        {isExpanded && (
+          <div className="border-t border-slate-100">
+            {/* Inner Tabs */}
+            <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setClassActiveTab(prev => ({ ...prev, [cls.code]: 'students' }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${activeTab === 'students'
+                      ? 'bg-white text-blue-700 shadow-2xs border border-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  👥 Enrolled Students ({enrolledStudents.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassActiveTab(prev => ({ ...prev, [cls.code]: 'marks' }));
+                    if (!marksheetData[cls.code]) fetchMarksheetForClass(cls.code);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'marks'
+                      ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>Marks & Stage Approval</span>
+                  {msStatus !== 'Draft' && (
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-800">
+                      {msStatus}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {activeTab === 'students' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentError('');
+                    setEnrollingClassCode(cls.code);
+                  }}
+                  className="flex items-center gap-1 px-3 py-1 bg-white border border-slate-200 hover:border-blue-500 text-blue-600 text-[11px] font-bold rounded-lg shadow-xs transition-all cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Enroll Student
+                </button>
+              )}
+            </div>
+
+            {/* Content 1: Enrolled Students List */}
+            {activeTab === 'students' && (
+              enrolledStudents.length === 0 ? (
+                <div className="p-8 text-center bg-white space-y-2">
+                  <p className="text-xs text-slate-400 font-semibold">
+                    No students enrolled in this class yet.
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Use the Subject Side Filter above to select and assign students directly, or click below.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentError('');
+                      setEnrollingClassCode(cls.code);
+                    }}
+                    className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    + Enroll student now
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-100">
+                        <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
+                        <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider">Roll No.</th>
+                        <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider">Student Name</th>
+                        <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider hidden sm:table-cell">Phone</th>
+                        <th className="text-right px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider w-16">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {enrolledStudents.map((stu, idx) => (
+                        <tr key={stu.rollNo || idx} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-5 py-2.5 text-slate-400 font-medium">{idx + 1}</td>
+                          <td className="px-5 py-2.5 font-bold text-slate-700">{stu.rollNo}</td>
+                          <td className="px-5 py-2.5 font-semibold text-slate-900">{stu.name}</td>
+                          <td className="px-5 py-2.5 text-slate-500 hidden sm:table-cell">{stu.phone || '—'}</td>
+                          <td className="px-5 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStudent(cls.code, stu.rollNo)}
+                              title="Remove student"
+                              className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+
+            {/* Content 2: Marks Entry & Multi-Tier Approval Workflow */}
+            {activeTab === 'marks' && (
+              <div className="p-4 sm:p-5 bg-white space-y-4">
+                {loadingMarks[cls.code] ? (
+                  <div className="py-10 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    <span>Loading marks register for {cls.code}...</span>
+                  </div>
+                ) : !isCanViewMarks ? (
+                  (() => {
+                    const notice = getClassRestrictedNotice(msStatus);
+                    return (
+                      <div className={`p-6 sm:p-8 rounded-2xl border text-center space-y-3 ${notice.theme}`}>
+                        <div className="w-12 h-12 rounded-xl bg-white shadow-xs border border-slate-200 flex items-center justify-center mx-auto">
+                          <Lock className="w-6 h-6 text-slate-700" />
+                        </div>
+                        <span className={`inline-block text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full ${notice.badgeTheme}`}>
+                          {notice.badge}
+                        </span>
+                        <h4 className="text-base font-extrabold text-slate-900">{notice.title}</h4>
+                        <p className="text-xs text-slate-600 max-w-md mx-auto">{notice.desc}</p>
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-white/90 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
+                          <Clock className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Stage: <b>{notice.stage}</b></span>
+                          <span>•</span>
+                          <span>Status: <b>{msStatus}</b></span>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div>
+                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                          Internal Assessment Register — {cls.code}
+                        </h4>
+                        <p className="text-[11px] text-slate-500 font-medium">
+                          Enter IT-1 (25), IT-2 (25), Model Exam (75), and Assignments (20)
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(isStaffOnly || isHod) && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={savingMarks[cls.code]}
+                              onClick={() => handleSaveMarks(cls.code)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold shadow-2xs cursor-pointer"
+                            >
+                              {savingMarks[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                              <span>Save Marks</span>
+                            </button>
+                            {isStaffOnly && !isHod ? (
+                              <button
+                                type="button"
+                                disabled={processingApproval[cls.code] || (ms?.students || []).length === 0}
+                                onClick={() => handleSubmitMarksToHod(cls.code)}
+                                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                                title="Submit marksheet to the HOD for verification"
+                              >
+                                {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                <span>{msStatus && msStatus !== 'Draft' ? 'Update & Re-Submit' : 'Submit to HOD'}</span>
+                              </button>
+                            ) : null}
+                          </>
+                        )}
+
+                        {isHod && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'HOD', 'Rejected')}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" /> Return to Staff
+                            </button>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'HOD', 'Approved')}
+                              className={`flex items-center gap-1.5 px-3.5 py-1.5 ${['Pending Principal', 'Pending MD', 'Approved'].includes(msStatus) ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'} text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer`}
+                            >
+                              {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                              <span>{['Pending Principal', 'Pending MD', 'Approved'].includes(msStatus) ? 'Submitted to Admin' : 'Submit to Admin'}</span>
+                            </button>
+                          </>
+                        )}
+
+                        {(isAdminUser || isPrincipal) && msStatus === 'Pending Principal' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'Principal', 'Rejected')}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" /> Return to HOD
+                            </button>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'Principal', 'Approved')}
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+                            >
+                              {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                              <span>Approve & Submit to Super Admin</span>
+                            </button>
+                          </>
+                        )}
+
+                        {isSuperAdminUser && msStatus === 'Pending MD' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'MD', 'Rejected')}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" /> Return to Admin
+                            </button>
+                            <button
+                              type="button"
+                              disabled={processingApproval[cls.code]}
+                              onClick={() => handleStageApproval(cls.code, 'MD', 'Approved')}
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+                            >
+                              {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                              <span>Final Approve & Publish</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {(!ms?.students || ms.students.length === 0) ? (
+                      <div className="p-8 text-center bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-400">
+                        No students found in this marksheet register. Assign students to this subject above first.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-extrabold uppercase text-[10px]">
+                              <th className="px-3 py-2 text-center w-8">#</th>
+                              <th className="px-4 py-2 text-left min-w-[150px]">Student</th>
+                              <th className="px-2 py-2 text-center">Internal 1 (25)</th>
+                              <th className="px-2 py-2 text-center">Internal 2 (25)</th>
+                              <th className="px-2 py-2 text-center">Model (75)</th>
+                              <th className="px-2 py-2 text-center">Assignment (20)</th>
+                              <th className="px-3 py-2 text-center bg-blue-50 text-blue-900 font-black">Final CIA (25)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(ms.students || []).map((st, idx) => {
+                              const it1Val = st.it1 !== null && st.it1 !== undefined ? st.it1 : st.cia1;
+                              const it2Val = st.it2 !== null && st.it2 !== undefined ? st.it2 : st.cia2;
+                              const isEditable = (isStaffOnly || isHod);
+
+                              return (
+                                <tr key={st.rollNo || idx} className="hover:bg-blue-50/30">
+                                  <td className="px-3 py-2 text-center text-slate-400 font-medium">{idx + 1}</td>
+                                  <td className="px-4 py-2 text-left">
+                                    <div className="font-extrabold text-slate-900">{st.name}</div>
+                                    <div className="text-[10px] font-mono font-bold text-slate-400">{st.rollNo}</div>
+                                  </td>
+                                  <td className="px-2 py-2 text-center">
+                                    <input
+                                      type="text"
+                                      disabled={!isEditable}
+                                      value={it1Val !== null && it1Val !== undefined ? it1Val : ''}
+                                      onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'it1', e.target.value)}
+                                      className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
+                                      placeholder="-"
+                                    />
+                                  </td>
+                                  <td className="px-2 py-2 text-center">
+                                    <input
+                                      type="text"
+                                      disabled={!isEditable}
+                                      value={it2Val !== null && it2Val !== undefined ? it2Val : ''}
+                                      onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'it2', e.target.value)}
+                                      className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
+                                      placeholder="-"
+                                    />
+                                  </td>
+                                  <td className="px-2 py-2 text-center">
+                                    <input
+                                      type="text"
+                                      disabled={!isEditable}
+                                      value={st.model !== null && st.model !== undefined ? st.model : ''}
+                                      onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'model', e.target.value)}
+                                      className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
+                                      placeholder="-"
+                                    />
+                                  </td>
+                                  <td className="px-2 py-2 text-center">
+                                    <input
+                                      type="text"
+                                      disabled={!isEditable}
+                                      value={st.assignment !== null && st.assignment !== undefined ? st.assignment : ''}
+                                      onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'assignment', e.target.value)}
+                                      className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
+                                      placeholder="-"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 text-center bg-blue-50/50 font-black text-xs text-blue-900">
+                                    <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 font-extrabold">
+                                      {st.consolidated ?? '-'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="p-5 sm:p-7 space-y-6 max-w-5xl mx-auto">
+    <div className="p-5 sm:p-7 space-y-6 max-w-6xl mx-auto">
       {/* Centered Feedback Popup */}
       {feedbackMsg && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center pointer-events-none p-4 animate-in fade-in zoom-in-95">
@@ -987,23 +1783,27 @@ export default function StaffMyClasses({ staffUser }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">
-            {isHod ? `${staffUser?.department || ''} Department � All Classes & Subjects` : 'My Classes & Subjects'}
+            {isPrivilegedView ? 'My Classes & Department Subjects' : 'My Classes & Subjects'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            {isHod ? 'Showing all subjects added by all staff in your department' : 'Manage your teaching subjects, assign students, and enter marks for examination approval'}
+            {isPrivilegedView
+              ? 'Separate views for your own handling subjects and department staff subjects with timetables'
+              : 'Manage your teaching subjects, assign students, and enter marks for examination approval'}
           </p>
         </div>
         <button
           type="button"
           onClick={() => {
             setClassError('');
-            const preStaff = filterStaffId !== 'All'
-              ? departmentStaffList.find(s => String(s.staffId || s._id) === String(filterStaffId))
-              : null;
+            setSelectedCatalogSubject('');
+            const targetDept = hodSectionView === 'department' && selectedDeptSection
+              ? selectedDeptSection
+              : (staffUser?.department || '');
             setNewClass(prev => ({
               ...prev,
-              staffId: preStaff?.staffId || staffUser?.staffId || '',
-              staffName: preStaff?.name || staffUser?.name || ''
+              dept: targetDept,
+              staffId: staffUser?.staffId || '',
+              staffName: staffUser?.name || ''
             }));
             setIsAddClassOpen(true);
           }}
@@ -1015,136 +1815,144 @@ export default function StaffMyClasses({ staffUser }) {
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: 'Subjects Added', value: classes.length, icon: BookOpen, color: 'text-blue-600 bg-blue-50' },
-          { label: 'Total Students', value: totalStudentsCount, icon: Users, color: 'text-emerald-600 bg-emerald-50' },
-          { label: 'Total Credits', value: totalCreditsCount, icon: Layers, color: 'text-purple-600 bg-purple-50' },
-        ].map(stat => (
-          <div key={stat.label} className="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${stat.color}`}>
-              <stat.icon className="w-5 h-5" />
+      {isPrivilegedView ? (
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          {[
+            { label: 'My Handling Subjects', value: myOwnClasses.length, icon: BookOpen, color: 'text-blue-600 bg-blue-50' },
+            { label: 'My Weekly Periods', value: myOwnPeriods.length, icon: Calendar, color: 'text-emerald-600 bg-emerald-50' },
+            { label: `${selectedDeptSection || 'Dept'} Staffs`, value: selectedDeptStaffProfiles.length, icon: Users, color: 'text-indigo-600 bg-indigo-50' },
+            { label: 'Selected Staff Subjects', value: filteredDeptStaffProfiles[0]?.handlingSubjects.length || 0, icon: Layers, color: 'text-purple-600 bg-purple-50' },
+            { label: 'Selected Staff Periods', value: filteredDeptStaffProfiles[0]?.periodList.length || 0, icon: Calendar, color: 'text-cyan-600 bg-cyan-50' },
+          ].map(stat => (
+            <div key={stat.label} className="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${stat.color}`}>
+                <stat.icon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xl font-extrabold text-slate-900">{stat.value}</p>
+                <p className="text-xs text-slate-500 font-medium truncate">{stat.label}</p>
+              </div>
             </div>
-            <div>
-              <p className="text-xl font-extrabold text-slate-900">{stat.value}</p>
-              <p className="text-xs text-slate-500 font-medium">{stat.label}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* HOD Department Staffs List */}
-      {(isHod || isAdminUser || isSuperAdminUser) && departmentStaffList.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-                <UserCheck className="w-3.5 h-3.5" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-4">
+          {[
+            { label: 'Subjects Added', value: classes.length, icon: BookOpen, color: 'text-blue-600 bg-blue-50' },
+            { label: 'Total Students', value: totalStudentsCount, icon: Users, color: 'text-emerald-600 bg-emerald-50' },
+            { label: 'Total Credits', value: totalCreditsCount, icon: Layers, color: 'text-purple-600 bg-purple-50' },
+          ].map(stat => (
+            <div key={stat.label} className="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${stat.color}`}>
+                <stat.icon className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  {staffUser?.department ? `${staffUser.department} Department Staffs` : 'Department Staffs'} ({departmentStaffList.length})
-                </h3>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  Click a staff member to filter their assigned subjects, or click + to add and assign a subject directly to them
-                </p>
+                <p className="text-xl font-extrabold text-slate-900">{stat.value}</p>
+                <p className="text-xs text-slate-500 font-medium">{stat.label}</p>
               </div>
             </div>
-            {filterStaffId !== 'All' && (
+          ))}
+        </div>
+      )}
+
+      {/* HOD View Switcher */}
+      {isPrivilegedView && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-2 flex flex-wrap items-center gap-2">
+          {[
+            { id: 'my', label: `My Classes (${staffUser?.name || 'Self'})`, badge: `${myOwnClasses.length}`, icon: User },
+            { id: 'department', label: 'Department Staff', badge: `${selectedDeptSection || 'Select Dept'}`, icon: Building2 },
+          ].map(tab => {
+            const active = hodSectionView === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setFilterStaffId('All')}
-                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                onClick={() => setHodSectionView(tab.id)}
+                className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
               >
-                <X className="w-3 h-3" /> Show All Staff
+                <tab.icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                }`}>
+                  {tab.badge}
+                </span>
               </button>
-            )}
-          </div>
+            );
+          })}
+        </div>
+      )}
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setFilterStaffId('All')}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                filterStaffId === 'All'
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span>All Staff</span>
-              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                filterStaffId === 'All' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-              }`}>
-                {classes.length}
-              </span>
-            </button>
+      {/* ======================================================================== */}
+      {/* SECTION 1: LOGGED-IN STAFF'S OWN HANDLING SUBJECTS & TIMETABLE */}
+      {/* ======================================================================== */}
+      {(!isPrivilegedView || hodSectionView === 'my') && (
+        <div className={isPrivilegedView ? 'bg-white rounded-3xl border border-blue-200/80 shadow-sm p-5 sm:p-6 space-y-5' : 'space-y-6'}>
+          {isPrivilegedView && (
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                    <User className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                        My Staff View
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {staffUser?.staffId}{staffUser?.department ? ` • ${staffUser.department}` : ''}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                      {staffUser?.name || 'Logged-in Staff'} — My Handling Subjects & Timetable
+                    </h3>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      {myOwnClasses.length} handling subject{myOwnClasses.length !== 1 ? 's' : ''} • {ownStudentsCount} enrolled students • {myOwnPeriods.length} scheduled periods
+                    </p>
+                  </div>
+                </div>
 
-            {departmentStaffList.map(staff => {
-              const sId = staff.staffId || staff._id;
-              const isSelected = String(filterStaffId) === String(sId);
-              const assignedCount = classes.filter(c =>
-                String(c.staffId || '').trim().toLowerCase() === String(sId).trim().toLowerCase() ||
-                (staff.name && String(c.staffName || '').trim().toLowerCase() === String(staff.name).trim().toLowerCase())
-              ).length;
-              const isStaffHod = looksLikeHod(staff.role) || looksLikeHod(staff.designation) || staff.isHod === true;
-
-              return (
-                <div
-                  key={sId}
-                  className={`flex items-center gap-1.5 rounded-xl border p-1 pl-3 transition-all ${
-                    isSelected
-                      ? 'bg-indigo-50 border-indigo-400 shadow-xs'
-                      : 'bg-slate-50/70 border-slate-200 hover:border-indigo-300'
-                  }`}
-                >
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setFilterStaffId(isSelected ? 'All' : sId)}
-                    className="flex items-center gap-2 text-left cursor-pointer py-1"
+                    onClick={() => setShowMyPeriods(prev => !prev)}
+                    className="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer transition-colors"
                   >
-                    <div className="leading-tight">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-xs font-bold ${isSelected ? 'text-indigo-900' : 'text-slate-800'}`}>
-                          {staff.name}
-                        </span>
-                        {isStaffHod && (
-                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200">
-                            HOD
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-slate-500 font-medium">
-                        {sId}{staff.designation ? ` � ${staff.designation}` : ''}
-                      </p>
-                    </div>
-                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                      isSelected ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200'
-                    }`}>
-                      {assignedCount}
-                    </span>
+                    {showMyPeriods ? 'Hide' : 'Show'} My Timetable ({myOwnPeriods.length} periods)
                   </button>
                   <button
                     type="button"
-                    title={`Add & assign subject to ${staff.name}`}
                     onClick={() => {
                       setClassError('');
+                      setSelectedCatalogSubject('');
                       setNewClass(prev => ({
                         ...prev,
-                        staffId: sId,
-                        staffName: staff.name || ''
+                        dept: staffUser?.department || '',
+                        staffId: staffUser?.staffId || '',
+                        staffName: staffUser?.name || ''
                       }));
                       setIsAddClassOpen(true);
                     }}
-                    className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
+                    <span>Add Own Subject</span>
                   </button>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+              </div>
+
+              {showMyPeriods && renderPeriodListBox(myOwnPeriods, {
+                title: `${staffUser?.name || 'My'} Weekly Timetable`,
+                subtitle: `${staffUser?.department || ''} (${staffUser?.staffId || ''})`,
+                emptyText: 'No timetable entries are assigned to your staff profile yet.'
+              })}
+            </>
+          )}
 
       {/* ── Section 1: Department, Year & Semester Subject-Side Filter & Student Assignment ── */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
@@ -1275,13 +2083,13 @@ export default function StaffMyClasses({ staffUser }) {
                     onChange={(e) => setTargetSubjectToAssign(e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-2xs cursor-pointer"
                   >
-                    {filteredClasses.length === 0 && classes.length === 0 && (
-                      <option value="">No subjects created yet — click Add Subject</option>
+                    {(isPrivilegedView ? myOwnClasses.length === 0 : classes.length === 0) && (
+                      <option value="">No own subjects created yet — click Add Own Subject</option>
                     )}
-                    {filteredClasses.length === 0 && classes.length > 0 && (
+                    {filteredClasses.length === 0 && (isPrivilegedView ? myOwnClasses.length > 0 : classes.length > 0) && (
                       <option value="">-- No subjects match Dept/Yr/Sem filters --</option>
                     )}
-                    {(filteredClasses.length > 0 ? filteredClasses : classes).map(c => (
+                    {(filteredClasses.length > 0 ? filteredClasses : (isPrivilegedView ? myOwnClasses : classes)).map(c => (
                       <option key={c.code} value={c.code}>
                         {c.code} — {c.name} ({c.dept || staffUser.department})
                       </option>
@@ -1457,482 +2265,389 @@ export default function StaffMyClasses({ staffUser }) {
         </div>
       </div>
 
-      {/* ── Section 3: Staff Classes List with Enrolled Students & Marks Entry ── */}
+      {/* ── Own Handling Subjects List with Enrolled Students & Marks Entry ── */}
       {loading ? (
         <div className="p-12 text-center bg-white rounded-2xl border border-slate-100 shadow-sm">
           <p className="text-xs text-slate-400 font-bold">Loading classes...</p>
         </div>
       ) : filteredClasses.length === 0 ? (
         /* Empty State */
-        <div className="p-10 sm:p-14 text-center bg-white rounded-3xl border border-slate-100 shadow-sm space-y-4">
-          <div className="w-16 h-16 rounded-3xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <BookOpen className="w-8 h-8" />
+        <div className="p-10 sm:p-14 text-center bg-slate-50/70 rounded-3xl border border-slate-200/80 space-y-4">
+          <div className="w-14 h-14 rounded-3xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+            <BookOpen className="w-7 h-7" />
           </div>
           <div>
             <h3 className="text-base font-extrabold text-slate-900">
-              {classes.length === 0 ? 'No Subjects Added Yet' : 'No Subjects Match Filters'}
+              {(isPrivilegedView ? myOwnClasses.length : classes.length) === 0
+                ? 'No Handling Subjects Added Yet'
+                : 'No Handling Subjects Match Filters'}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-              {classes.length === 0
-                ? 'You have not added any subjects or classes to your profile. Click below to add your first subject and enroll your students.'
-                : 'No classes match your selected Department, Year, and Semester filter. Try resetting filters or add a new subject.'}
+              {(isPrivilegedView ? myOwnClasses.length : classes.length) === 0
+                ? 'You have not added any of your own handling subjects yet. Click below to add your handling subject and enroll your students.'
+                : 'No handling subjects match your selected Department, Year, and Semester filter. Try resetting filters or add a new subject.'}
             </p>
           </div>
           <button
             type="button"
             onClick={() => {
               setClassError('');
+              setSelectedCatalogSubject('');
+              setNewClass(prev => ({
+                ...prev,
+                dept: staffUser?.department || '',
+                staffId: staffUser?.staffId || '',
+                staffName: staffUser?.name || ''
+              }));
               setIsAddClassOpen(true);
             }}
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Add Subject / Class
+            Add Own Subject / Class
           </button>
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredClasses.map((cls) => {
-            const enrolledStudents = cls.students || cls.enrolledStudents || [];
-            const isExpanded = expandedSubject === cls.code;
-            const ms = marksheetData[cls.code] || null;
-            const msStatus = ms?.approvalStatus || 'Draft';
-            const isCanViewMarks = canViewClassMarks(msStatus);
-            const activeTab = classActiveTab[cls.code] || 'students';
-            const isLockedMarks = ms?.isLocked || false;
+          {filteredClasses.map(cls =>
+            renderClassCard(cls, {
+              staffPeriods: myOwnPeriods,
+              hideStaffBadge: isPrivilegedView,
+              cardKeyPrefix: 'own'
+            })
+          )}
+        </div>
+      )}
+        </div>
+      )}
 
-            return (
-              <div key={cls.code || cls._id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-                <div
-                  className="flex items-center gap-4 px-5 py-4 cursor-pointer hover:bg-slate-50/80 transition-colors select-none"
-                  onClick={() => setExpandedSubject(isExpanded ? null : cls.code)}
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
-                        {cls.code}
-                      </span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
-                        {cls.dept || staffUser.department}
-                      </span>
-                      {(cls.staffName || cls.staffId) && (
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center gap-1">
-                          <UserCheck className="w-3 h-3" />
-                          {cls.staffName || cls.staffId}
-                        </span>
-                      )}
-                      {ms && (
-                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${msStatus === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                            msStatus.includes('Pending') ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                              'bg-slate-50 text-slate-600 border-slate-200'
-                          }`}>
-                          {msStatus}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-extrabold text-slate-900 text-sm leading-tight">{cls.name}</h3>
-                    <div className="flex flex-wrap gap-3 mt-1.5 text-[11px] text-slate-500 font-medium">
-                      <span className="flex items-center gap-1">
-                        <GraduationCap className="w-3.5 h-3.5" /> Year {cls.year} · Sem {cls.semester} · Sec {cls.section || 'A'}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5" /> {enrolledStudents.length} students
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Hash className="w-3.5 h-3.5" /> {cls.credits || 3} credits
-                      </span>
-                      {cls.room && (
-                        <span className="flex items-center gap-1 text-slate-400">
-                          <MapPin className="w-3.5 h-3.5" /> {cls.room}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      title="Enroll a student"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setStudentError('');
-                        setEnrollingClassCode(cls.code);
-                      }}
-                      className="p-2 text-blue-600 hover:bg-blue-50 rounded-xl transition-all cursor-pointer"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Edit class details"
-                      onClick={(e) => openEditModal(cls, e)}
-                      className="p-2 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-all cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Delete class"
-                      onClick={(e) => handleDeleteClass(cls.code, e)}
-                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-
-                    <div className="p-1 text-slate-400">
-                      {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-                    </div>
-                  </div>
+      {/* ======================================================================== */}
+      {/* SECTION 2: DEPARTMENT-WISE STAFF, SUBJECTS AND TIMETABLES */}
+      {/* ======================================================================== */}
+      {isPrivilegedView && hodSectionView === 'department' && (
+        <div className="bg-white rounded-3xl border border-indigo-200/80 shadow-sm p-5 sm:p-6 space-y-5">
+          {/* Section 2 Header + Department Selector */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    Department Staff View
+                  </span>
+                  {selectedDeptSection && departmentsMatch(selectedDeptSection, staffUser?.department) && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Your Department
+                    </span>
+                  )}
                 </div>
+                <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                  {selectedDeptSection ? `${selectedDeptSection} Department — Staffs, Subjects & Timetables` : 'Select a Department'}
+                </h3>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  Select any department to view faculty members, their assigned subjects, and timetable entries
+                </p>
+              </div>
+            </div>
 
-                {/* Expanded Details: Tab between Enrolled Students & Marks Entry */}
-                {isExpanded && (
-                  <div className="border-t border-slate-100">
-                    {/* Inner Tabs */}
-                    <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setClassActiveTab(prev => ({ ...prev, [cls.code]: 'students' }))}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${activeTab === 'students'
-                              ? 'bg-white text-blue-700 shadow-2xs border border-slate-200'
-                              : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                          👥 Enrolled Students ({enrolledStudents.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setClassActiveTab(prev => ({ ...prev, [cls.code]: 'marks' }));
-                            if (!marksheetData[cls.code]) fetchMarksheetForClass(cls.code);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'marks'
-                              ? 'bg-white text-indigo-700 shadow-2xs border border-slate-200'
-                              : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                          <Award className="w-3.5 h-3.5" />
-                          <span>Marks & Stage Approval</span>
-                          {msStatus !== 'Draft' && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-800">
-                              {msStatus}
+            <div className="w-full lg:w-72 shrink-0">
+              <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">
+                Select Department
+              </label>
+              <select
+                value={selectedDeptSection}
+                onChange={(e) => {
+                  setSelectedDeptSection(e.target.value);
+                  setSelectedDeptStaffFilter('');
+                  setDeptSectionSearch('');
+                }}
+                className="w-full bg-slate-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+              >
+                {departmentsList.length === 0 ? (
+                  <option value="">Loading departments...</option>
+                ) : (
+                  departmentsList.map(dept => (
+                    <option key={dept} value={dept}>{dept}</option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          {/* Quick Department Pills */}
+          {departmentsList.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-1">
+                Departments:
+              </span>
+              {departmentsList.map(dept => {
+                const isActive = departmentsMatch(dept, selectedDeptSection);
+                const staffCountForDept = allStaffList.filter(s => departmentsMatch(s?.department, dept)).length;
+                return (
+                  <button
+                    key={dept}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDeptSection(dept);
+                      setSelectedDeptStaffFilter('');
+                      setDeptSectionSearch('');
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                      isActive
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40'
+                    }`}
+                  >
+                    <span>{dept}</span>
+                    <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-extrabold ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                    }`}>
+                      {staffCountForDept}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Department Summary Bar + Staff Search */}
+          <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200">
+                <Users className="w-3.5 h-3.5 text-indigo-600" />
+                {selectedDeptStaffProfiles.length} Staffs Listed
+              </span>
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search department staff..."
+                value={deptSectionSearch}
+                onChange={(e) => setDeptSectionSearch(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+          </div>
+
+          {/* Clickable Staff List for Selected Department */}
+          {selectedDeptStaffProfiles.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                  {selectedDeptSection} Department Staff List ({selectedDeptStaffProfiles.length})
+                </span>
+                <span className="text-[10px] text-slate-500">Select a staff member to view subjects and timetable</span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {visibleDeptStaffProfiles.map(profile => {
+                  const { staff, staffKey, isLoggedInStaff, isStaffHod } = profile;
+                  const isSelected = selectedDeptStaffFilter === staffKey;
+
+                  return (
+                    <div
+                      key={staffKey}
+                      className={`flex items-center gap-1.5 rounded-xl border p-1 pl-3 transition-all ${
+                        isSelected
+                          ? 'bg-indigo-50 border-indigo-400 shadow-xs'
+                          : 'bg-slate-50/70 border-slate-200 hover:border-indigo-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDeptStaffFilter(isSelected ? '' : staffKey)}
+                        className="flex items-center gap-2 text-left cursor-pointer py-1"
+                      >
+                        <div className="leading-tight">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-xs font-bold ${isSelected ? 'text-indigo-900' : 'text-slate-800'}`}>
+                              {staff.name}
                             </span>
-                          )}
-                        </button>
+                            {isLoggedInStaff && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 border border-blue-200">
+                                You
+                              </span>
+                            )}
+                            {isStaffHod && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                HOD
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 font-medium">
+                            {staff.staffId || staffKey}{staff.designation ? ` • ${staff.designation}` : ''}
+                          </p>
+                        </div>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-600" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        title={`Add & assign subject to ${staff.name}`}
+                        onClick={() => {
+                          setClassError('');
+                          setSelectedCatalogSubject('');
+                          setNewClass(prev => ({
+                            ...prev,
+                            dept: staff.department || selectedDeptSection || '',
+                            staffId: staff.staffId || staff._id || '',
+                            staffName: staff.name || ''
+                          }));
+                          setIsAddClassOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Listed Staff Profiles with Handling Subjects and Timetables */}
+          {loading ? (
+            <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+              <span className="text-xs font-bold text-slate-500">Loading department staff, subjects, and timetables...</span>
+            </div>
+          ) : !selectedDeptStaffFilter ? (
+            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2">
+              <Users className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-extrabold text-slate-800">Choose a staff member</p>
+              <p className="text-xs text-slate-500">
+                Their handling subjects and timetable will appear here after you select them.
+              </p>
+            </div>
+          ) : filteredDeptStaffProfiles.length === 0 ? (
+            <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <Users className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-extrabold text-slate-800">
+                No staff found in {selectedDeptSection || 'selected department'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {deptSectionSearch
+                  ? 'No staff, subjects, or timetable entries matched your search query.'
+                  : 'There are currently no faculty members registered under this department.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {filteredDeptStaffProfiles.map(profile => {
+                const { staff, staffKey, isLoggedInStaff, isStaffHod, handlingSubjects, periodList } = profile;
+                return (
+                  <div
+                    key={staffKey}
+                    className={`rounded-2xl border overflow-hidden transition-all ${
+                      isLoggedInStaff
+                        ? 'border-blue-200 bg-blue-50/15'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {/* Staff Profile Header */}
+                    <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                          isLoggedInStaff
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-indigo-100 text-indigo-700'
+                        }`}>
+                          {String(staff.name || 'S').trim().charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-sm font-extrabold text-slate-900">{staff.name}</h4>
+                            {isLoggedInStaff && (
+                              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-200">
+                                Logged-in User
+                              </span>
+                            )}
+                            {isStaffHod && (
+                              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200">
+                                HOD
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            ID: <span className="font-mono font-bold text-slate-700">{staff.staffId || staffKey}</span>
+                            {staff.designation ? ` • ${staff.designation}` : ''}
+                            {staff.department ? ` • ${staff.department}` : ''}
+                          </p>
+                        </div>
                       </div>
 
-                      {activeTab === 'students' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-extrabold">
+                          {handlingSubjects.length} Handling Subject{handlingSubjects.length !== 1 ? 's' : ''}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-extrabold">
+                          {periodList.length} Period{periodList.length !== 1 ? 's' : ''}
+                        </span>
                         <button
                           type="button"
                           onClick={() => {
-                            setStudentError('');
-                            setEnrollingClassCode(cls.code);
+                            setClassError('');
+                            setSelectedCatalogSubject('');
+                            setNewClass(prev => ({
+                              ...prev,
+                              dept: staff.department || selectedDeptSection || '',
+                              staffId: staff.staffId || staff._id || '',
+                              staffName: staff.name || ''
+                            }));
+                            setIsAddClassOpen(true);
                           }}
-                          className="flex items-center gap-1 px-3 py-1 bg-white border border-slate-200 hover:border-blue-500 text-blue-600 text-[11px] font-bold rounded-lg shadow-xs transition-all cursor-pointer"
+                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-2xs"
                         >
-                          <Plus className="w-3 h-3" /> Enroll Student
+                          <Plus className="w-3 h-3" /> Assign Subject
                         </button>
-                      )}
+                      </div>
                     </div>
 
-                    {/* Content 1: Enrolled Students List */}
-                    {activeTab === 'students' && (
-                      enrolledStudents.length === 0 ? (
-                        <div className="p-8 text-center bg-white space-y-2">
-                          <p className="text-xs text-slate-400 font-semibold">
-                            No students enrolled in this class yet.
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Use the Subject Side Filter above to select and assign students directly, or click below.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setStudentError('');
-                              setEnrollingClassCode(cls.code);
-                            }}
-                            className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                          >
-                            + Enroll student now
-                          </button>
+                    <div className="p-4 sm:p-5 space-y-4">
+                      {/* 1. Handling Subjects Details */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <h5 className="text-[11px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Handling Subjects Details ({handlingSubjects.length})</span>
+                          </h5>
                         </div>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs">
-                            <thead>
-                              <tr className="bg-slate-50 border-b border-slate-100">
-                                <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
-                                <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider">Roll No.</th>
-                                <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider">Student Name</th>
-                                <th className="text-left px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider hidden sm:table-cell">Phone</th>
-                                <th className="text-right px-5 py-2.5 font-bold text-slate-500 uppercase tracking-wider w-16">Action</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-50">
-                              {enrolledStudents.map((stu, idx) => (
-                                <tr key={stu.rollNo || idx} className="hover:bg-slate-50 transition-colors">
-                                  <td className="px-5 py-2.5 text-slate-400 font-medium">{idx + 1}</td>
-                                  <td className="px-5 py-2.5 font-bold text-slate-700">{stu.rollNo}</td>
-                                  <td className="px-5 py-2.5 font-semibold text-slate-900">{stu.name}</td>
-                                  <td className="px-5 py-2.5 text-slate-500 hidden sm:table-cell">{stu.phone || '—'}</td>
-                                  <td className="px-5 py-2.5 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveStudent(cls.code, stu.rollNo)}
-                                      title="Remove student"
-                                      className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )
-                    )}
 
-                    {/* Content 2: Marks Entry & Multi-Tier Approval Workflow */}
-                    {activeTab === 'marks' && (
-                      <div className="p-4 sm:p-5 bg-white space-y-4">
-                        {loadingMarks[cls.code] ? (
-                          <div className="py-10 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
-                            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                            <span>Loading marks register for {cls.code}...</span>
+                        {handlingSubjects.length === 0 ? (
+                          <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-xs text-slate-500">
+                            No handling subjects assigned to {staff.name} yet.
                           </div>
-                        ) : !isCanViewMarks ? (
-                          /* Role-based Visibility Guard: Marks hidden until preceding stage submits */
-                          (() => {
-                            const notice = getClassRestrictedNotice(msStatus);
-                            return (
-                              <div className={`p-6 sm:p-8 rounded-2xl border text-center space-y-3 ${notice.theme}`}>
-                                <div className="w-12 h-12 rounded-xl bg-white shadow-xs border border-slate-200 flex items-center justify-center mx-auto">
-                                  <Lock className="w-6 h-6 text-slate-700" />
-                                </div>
-                                <span className={`inline-block text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full ${notice.badgeTheme}`}>
-                                  {notice.badge}
-                                </span>
-                                <h4 className="text-base font-extrabold text-slate-900">{notice.title}</h4>
-                                <p className="text-xs text-slate-600 max-w-md mx-auto">{notice.desc}</p>
-                                <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-white/90 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
-                                  <Clock className="w-3.5 h-3.5 text-blue-600" />
-                                  <span>Stage: <b>{notice.stage}</b></span>
-                                  <span>•</span>
-                                  <span>Status: <b>{msStatus}</b></span>
-                                </div>
-                              </div>
-                            );
-                          })()
                         ) : (
-                          /* Marks View & Actions */
-                          <div className="space-y-4">
-                            {/* Actions Header */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                              <div>
-                                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                                  Internal Assessment Register — {cls.code}
-                                </h4>
-                                <p className="text-[11px] text-slate-500 font-medium">
-                                  Enter IT-1 (25), IT-2 (25), Model Exam (75), and Assignments (20)
-                                </p>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2">
-                                {/* Staff & HOD Actions: Always allow saving marks even after submitting */}
-                                {(isStaffOnly || isHod) && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={savingMarks[cls.code]}
-                                      onClick={() => handleSaveMarks(cls.code)}
-                                      className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold shadow-2xs cursor-pointer"
-                                    >
-                                      {savingMarks[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                                      <span>Save Marks</span>
-                                    </button>
-                                    {isStaffOnly && !isHod ? (
-                                     <button
-                                       type="button"
-                                       disabled={processingApproval[cls.code] || (ms?.students || []).length === 0}
-                                       onClick={() => handleSubmitMarksToHod(cls.code)}
-                                       className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
-                                       title="Submit marksheet to the HOD for verification"
-                                     >
-                                       {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                                       <span>{msStatus && msStatus !== 'Draft' ? 'Update & Re-Submit' : 'Submit to HOD'}</span>
-                                     </button>
-                                   ) : null}
-                                  </>
-                                )}
-
-                                {/* HOD Actions (stays visible after clicking & popup) */}
-                                 {isHod && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'HOD', 'Rejected')}
-                                      className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
-                                    >
-                                      <X className="w-3.5 h-3.5" /> Return to Staff
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'HOD', 'Approved')}
-                                       className={`flex items-center gap-1.5 px-3.5 py-1.5 ${['Pending Principal', 'Pending MD', 'Approved'].includes(msStatus) ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'} text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer`}
-                                     >
-                                       {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                                       <span>{['Pending Principal', 'Pending MD', 'Approved'].includes(msStatus) ? 'Submitted to Admin' : 'Submit to Admin'}</span>
-                                    </button>
-                                  </>
-                                )}
-
-                                {/* Admin Actions */}
-                                {(isAdminUser || isPrincipal) && msStatus === 'Pending Principal' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'Principal', 'Rejected')}
-                                      className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
-                                    >
-                                      <X className="w-3.5 h-3.5" /> Return to HOD
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'Principal', 'Approved')}
-                                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
-                                    >
-                                      {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                                      <span>Approve & Submit to Super Admin</span>
-                                    </button>
-                                  </>
-                                )}
-
-                                {/* Super Admin Actions */}
-                                {isSuperAdminUser && msStatus === 'Pending MD' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'MD', 'Rejected')}
-                                      className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold cursor-pointer"
-                                    >
-                                      <X className="w-3.5 h-3.5" /> Return to Admin
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={processingApproval[cls.code]}
-                                      onClick={() => handleStageApproval(cls.code, 'MD', 'Approved')}
-                                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
-                                    >
-                                      {processingApproval[cls.code] ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                                      <span>Final Approve & Publish</span>
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Marks Entry Table */}
-                            {(!ms?.students || ms.students.length === 0) ? (
-                              <div className="p-8 text-center bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-400">
-                                No students found in this marksheet register. Assign students to this subject above first.
-                              </div>
-                            ) : (
-                              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                                <table className="w-full text-xs">
-                                  <thead>
-                                    <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-extrabold uppercase text-[10px]">
-                                      <th className="px-3 py-2 text-center w-8">#</th>
-                                      <th className="px-4 py-2 text-left min-w-[150px]">Student</th>
-                                      <th className="px-2 py-2 text-center">Internal 1 (25)</th>
-                                      <th className="px-2 py-2 text-center">Internal 2 (25)</th>
-                                      <th className="px-2 py-2 text-center">Model (75)</th>
-                                      <th className="px-2 py-2 text-center">Assignment (20)</th>
-                                      <th className="px-3 py-2 text-center bg-blue-50 text-blue-900 font-black">Final CIA (25)</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100">
-                                    {(ms.students || []).map((st, idx) => {
-                                      const it1Val = st.it1 !== null && st.it1 !== undefined ? st.it1 : st.cia1;
-                                      const it2Val = st.it2 !== null && st.it2 !== undefined ? st.it2 : st.cia2;
-                                      const isEditable = (isStaffOnly || isHod);
-
-                                      return (
-                                        <tr key={st.rollNo || idx} className="hover:bg-blue-50/30">
-                                          <td className="px-3 py-2 text-center text-slate-400 font-medium">{idx + 1}</td>
-                                          <td className="px-4 py-2 text-left">
-                                            <div className="font-extrabold text-slate-900">{st.name}</div>
-                                            <div className="text-[10px] font-mono font-bold text-slate-400">{st.rollNo}</div>
-                                          </td>
-                                          <td className="px-2 py-2 text-center">
-                                            <input
-                                              type="text"
-                                              disabled={!isEditable}
-                                              value={it1Val !== null && it1Val !== undefined ? it1Val : ''}
-                                              onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'it1', e.target.value)}
-                                              className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
-                                              placeholder="-"
-                                            />
-                                          </td>
-                                          <td className="px-2 py-2 text-center">
-                                            <input
-                                              type="text"
-                                              disabled={!isEditable}
-                                              value={it2Val !== null && it2Val !== undefined ? it2Val : ''}
-                                              onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'it2', e.target.value)}
-                                              className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
-                                              placeholder="-"
-                                            />
-                                          </td>
-                                          <td className="px-2 py-2 text-center">
-                                            <input
-                                              type="text"
-                                              disabled={!isEditable}
-                                              value={st.model !== null && st.model !== undefined ? st.model : ''}
-                                              onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'model', e.target.value)}
-                                              className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
-                                              placeholder="-"
-                                            />
-                                          </td>
-                                          <td className="px-2 py-2 text-center">
-                                            <input
-                                              type="text"
-                                              disabled={!isEditable}
-                                              value={st.assignment !== null && st.assignment !== undefined ? st.assignment : ''}
-                                              onChange={(e) => handleMarkChange(cls.code, st.rollNo, 'assignment', e.target.value)}
-                                              className="w-12 text-center py-1 bg-white border border-slate-200 rounded-md font-bold text-xs disabled:bg-slate-50 disabled:cursor-not-allowed"
-                                              placeholder="-"
-                                            />
-                                          </td>
-                                          <td className="px-3 py-2 text-center bg-blue-50/50 font-black text-xs text-blue-900">
-                                            <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 font-extrabold">
-                                              {st.consolidated ?? '-'}
-                                            </span>
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
+                          <div className="space-y-3">
+                            {handlingSubjects.map(cls =>
+                              renderClassCard(cls, {
+                                staffPeriods: periodList,
+                                hideStaffBadge: true,
+                                cardKeyPrefix: `dept-${staffKey}`
+                              })
                             )}
                           </div>
                         )}
                       </div>
-                    )}
+
+                      <div className="space-y-2">
+                        {renderPeriodListBox(periodList, {
+                          title: `${staff.name} — Weekly Timetable`,
+                          subtitle: staff.department || selectedDeptSection,
+                          emptyText: `No timetable entries are assigned to ${staff.name} yet.`
+                        })}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1969,78 +2684,126 @@ export default function StaffMyClasses({ staffUser }) {
             )}
 
             <form onSubmit={handleCreateClass} className="space-y-4">
-              {(isHod || isAdminUser || isSuperAdminUser) && availableSubjects.length > 0 && (
+              {isPrivilegedView && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Available Subjects
-                    <span className="ml-1 text-[11px] font-normal text-slate-400">(Select or type new below)</span>
+                    Department *
                   </label>
                   <select
-                    value={selectedCatalogSubject}
+                    value={newClass.dept}
                     onChange={(e) => {
-                      const code = e.target.value;
-                      setSelectedCatalogSubject(code);
-                      if (!code) return;
-                      const matched = availableSubjects.find(s => String(s.code || '').toUpperCase() === code.toUpperCase());
-                      if (matched) {
-                        const semNum = parseInt(String(matched.sem || '').replace(/\D/g, ''), 10) || 4;
-                        setNewClass(prev => ({
-                          ...prev,
-                          name: matched.name || prev.name,
-                          code: (matched.code || '').toUpperCase(),
-                          year: Number(matched.year) || prev.year,
-                          semester: semNum,
-                          credits: Number(matched.credits) || prev.credits,
-                        }));
-                      }
+                      const nextDept = e.target.value;
+                      const staffPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
+                      const deptStaff = staffPool.filter(s => departmentsMatch(s?.department, nextDept));
+                      const currentMatched = deptStaff.find(s => String(s.staffId || s._id) === String(newClass.staffId));
+                      const fallbackStaff = currentMatched || deptStaff[0] || null;
+                      setNewClass(prev => ({
+                        ...prev,
+                        dept: nextDept,
+                        staffId: fallbackStaff ? (fallbackStaff.staffId || fallbackStaff._id) : prev.staffId,
+                        staffName: fallbackStaff?.name || prev.staffName
+                      }));
                     }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
                   >
-                    <option value="">-- Select Available Subject (or enter custom below) --</option>
-                    {availableSubjects.map(subj => (
-                      <option key={subj._id || subj.code} value={subj.code}>
-                        {subj.code} - {subj.name}{subj.year ? ` (Yr ${subj.year}` : ''}{subj.sem ? `, ${subj.sem})` : (subj.year ? ')' : '')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {(isHod || isAdminUser || isSuperAdminUser) && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Assign to Department Staff *
-                  </label>
-                  <select
-                    value={newClass.staffId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const matched = departmentStaffList.find(s => String(s.staffId || s._id) === String(val));
-                      setNewClass({
-                        ...newClass,
-                        staffId: val,
-                        staffName: matched?.name || ''
-                      });
-                    }}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
-                  >
-                    {departmentStaffList.length === 0 ? (
-                      <option value={staffUser?.staffId || ''}>
-                        {staffUser?.name || 'Current HOD'} ({staffUser?.staffId || ''})
-                      </option>
+                    {departmentsList.length === 0 ? (
+                      <option value={staffUser?.department || 'General'}>{staffUser?.department || 'General'}</option>
                     ) : (
-                      departmentStaffList.map(staff => {
-                        const sId = staff.staffId || staff._id;
-                        return (
-                          <option key={sId} value={sId}>
-                            {staff.name} ({sId}){staff.designation ? ` � ${staff.designation}` : ''}
-                          </option>
-                        );
-                      })
+                      departmentsList.map(dept => (
+                        <option key={dept} value={dept}>{dept}</option>
+                      ))
                     )}
                   </select>
                 </div>
               )}
+
+              {isPrivilegedView && availableSubjects.length > 0 && (() => {
+                const modalDeptSubjects = newClass.dept
+                  ? availableSubjects.filter(s => departmentsMatch(s?.department, newClass.dept))
+                  : availableSubjects;
+                const catalogList = modalDeptSubjects.length > 0 ? modalDeptSubjects : availableSubjects;
+                return (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Available Subjects
+                      <span className="ml-1 text-[11px] font-normal text-slate-400">(Select or type new below)</span>
+                    </label>
+                    <select
+                      value={selectedCatalogSubject}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setSelectedCatalogSubject(code);
+                        if (!code) return;
+                        const matched = availableSubjects.find(s => String(s.code || '').toUpperCase() === code.toUpperCase());
+                        if (matched) {
+                          const semNum = parseInt(String(matched.sem || '').replace(/\D/g, ''), 10) || 4;
+                          setNewClass(prev => ({
+                            ...prev,
+                            name: matched.name || prev.name,
+                            code: (matched.code || '').toUpperCase(),
+                            dept: matched.department || prev.dept,
+                            year: Number(matched.year) || prev.year,
+                            semester: semNum,
+                            credits: Number(matched.credits) || prev.credits,
+                          }));
+                        }
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                    >
+                      <option value="">-- Select Available Subject (or enter custom below) --</option>
+                      {catalogList.map(subj => (
+                        <option key={subj._id || subj.code} value={subj.code}>
+                          {subj.code} - {subj.name}{subj.department ? ` [${subj.department}]` : ''}{subj.year ? ` (Yr ${subj.year}` : ''}{subj.sem ? `, ${subj.sem})` : (subj.year ? ')' : '')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
+
+              {isPrivilegedView && (() => {
+                const baseStaffPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
+                const deptStaff = newClass.dept
+                  ? baseStaffPool.filter(s => departmentsMatch(s?.department, newClass.dept))
+                  : baseStaffPool;
+                const staffOptions = deptStaff.length > 0 ? deptStaff : baseStaffPool;
+                return (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Assign to Department Staff *
+                    </label>
+                    <select
+                      value={newClass.staffId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matched = baseStaffPool.find(s => String(s.staffId || s._id) === String(val));
+                        setNewClass({
+                          ...newClass,
+                          staffId: val,
+                          staffName: matched?.name || '',
+                          dept: newClass.dept || matched?.department || ''
+                        });
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                    >
+                      {staffOptions.length === 0 ? (
+                        <option value={staffUser?.staffId || ''}>
+                          {staffUser?.name || 'Current HOD'} ({staffUser?.staffId || ''})
+                        </option>
+                      ) : (
+                        staffOptions.map(staff => {
+                          const sId = staff.staffId || staff._id;
+                          return (
+                            <option key={sId} value={sId}>
+                              {staff.name} ({sId}){staff.designation ? ` - ${staff.designation}` : ''}
+                            </option>
+                          );
+                        })
+                      )}
+                    </select>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Subject Name *</label>
@@ -2268,36 +3031,43 @@ export default function StaffMyClasses({ staffUser }) {
                 />
               </div>
 
-              {(isHod || isAdminUser || isSuperAdminUser) && departmentStaffList.length > 0 && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Assigned Department Staff
-                  </label>
-                  <select
-                    value={editForm.staffId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const matched = departmentStaffList.find(s => String(s.staffId || s._id) === String(val));
-                      setEditForm({
-                        ...editForm,
-                        staffId: val,
-                        staffName: matched?.name || ''
-                      });
-                    }}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500 cursor-pointer"
-                  >
-                    <option value="">-- Select Staff --</option>
-                    {departmentStaffList.map(staff => {
-                      const sId = staff.staffId || staff._id;
-                      return (
-                        <option key={sId} value={sId}>
-                          {staff.name} ({sId}){staff.designation ? ` - ${staff.designation}` : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
+              {isPrivilegedView && (allStaffList.length > 0 || departmentStaffList.length > 0) && (() => {
+                const editPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
+                const deptEditPool = editingClass?.dept
+                  ? editPool.filter(s => departmentsMatch(s?.department, editingClass.dept))
+                  : editPool;
+                const staffOptions = deptEditPool.length > 0 ? deptEditPool : editPool;
+                return (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Assigned Department Staff
+                    </label>
+                    <select
+                      value={editForm.staffId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matched = editPool.find(s => String(s.staffId || s._id) === String(val));
+                        setEditForm({
+                          ...editForm,
+                          staffId: val,
+                          staffName: matched?.name || ''
+                        });
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                    >
+                      <option value="">-- Select Staff --</option>
+                      {staffOptions.map(staff => {
+                        const sId = staff.staffId || staff._id;
+                        return (
+                          <option key={sId} value={sId}>
+                            {staff.name} ({sId}){staff.designation ? ` - ${staff.designation}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center gap-3 pt-2">
                 <button
