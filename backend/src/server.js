@@ -36,6 +36,7 @@ const coursePlanRoutes       = require('./routes/coursePlanRoutes');
 const bonafideRoutes         = require('./routes/bonafideRoutes');
 const expenseRoutes          = require('./routes/expenseRoutes');
 const driverRoutes           = require('./routes/driverRoutes');
+const subjectMaterialRoutes  = require('./routes/subjectMaterialRoutes');
 
 const app  = express();
 const PORT = process.env.PORT || 5000;
@@ -119,6 +120,7 @@ app.use(['/api/course-plans', '/course-plans'],        coursePlanRoutes);
 app.use(['/api/bonafide', '/bonafide'],                bonafideRoutes);
 app.use(['/api/expenses', '/expenses'],                expenseRoutes);
 app.use(['/api/drivers', '/drivers'],                  driverRoutes);
+app.use(['/api/subject-materials', '/subject-materials'], subjectMaterialRoutes);
 
 // 404
 app.use((req, res) => {

@@ -1,4 +1,40 @@
 const CoursePlan = require('../models/CoursePlan');
+const { getStudentAttendingSubjects, normalizeCode, normalizeText } = require('../utils/studentSubjects');
+
+// GET /api/course-plans/student/:identifier
+exports.getPlansForStudent = async (req, res) => {
+  try {
+    const { identifier } = req.params;
+    const { student, subjects, subjectCodes, subjectNames } = await getStudentAttendingSubjects(identifier);
+
+    if (subjectCodes.size === 0 && subjectNames.size === 0) {
+      return res.json({ success: true, count: 0, attendingSubjects: subjects, data: [] });
+    }
+
+    const studentDept = normalizeText(student?.department || student?.course || '');
+    const allPlans = await CoursePlan.find({}).sort({ subjectName: 1, updatedAt: -1 }).lean();
+
+    const matchedPlans = allPlans.filter((plan) => {
+      const planCode = normalizeCode(plan.subjectCode);
+      const planName = normalizeText(plan.subjectName);
+      if (planCode && subjectCodes.has(planCode)) return true;
+      if (planName && subjectNames.has(planName)) {
+        const planDept = normalizeText(plan.department);
+        return !studentDept || !planDept || planDept === studentDept || planDept.includes(studentDept) || studentDept.includes(planDept);
+      }
+      return false;
+    });
+
+    res.json({
+      success: true,
+      count: matchedPlans.length,
+      attendingSubjects: subjects,
+      data: matchedPlans
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
 
 // GET /api/course-plans/:staffId
 exports.getPlansByStaff = async (req, res) => {
@@ -17,6 +53,7 @@ exports.getAllPlans = async (req, res) => {
     const filter = {};
     if (req.query.department) filter.department = req.query.department;
     if (req.query.academicYear) filter.academicYear = req.query.academicYear;
+    if (req.query.staffId) filter.staffId = req.query.staffId;
     const plans = await CoursePlan.find(filter).sort({ department: 1, subjectName: 1 });
     res.json({ success: true, count: plans.length, data: plans });
   } catch (err) {

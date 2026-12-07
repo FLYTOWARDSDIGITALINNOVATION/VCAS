@@ -1,6 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { BACKEND_URL } from '../../apiConfig';
 import {
+  hoursToMinutes,
+  minutesToHours,
+  formatDuration,
+  normalizeDateValue,
+  formatDateForPrint,
+  getTopicPlannedDates,
+  formatTopicPlannedDates,
+  getTopicExecutionDates,
+  formatTopicExecutionDates
+} from '../../utils/coursePlanUtils';
+import {
   Calendar,
   BookOpen,
   Plus,
@@ -22,78 +33,6 @@ import {
 } from 'lucide-react';
 
 const API_BASE = BACKEND_URL;
-
-// ── Duration helpers (hours + minutes) ─────────────────────────────
-const hoursToMinutes = (value) => {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) return 0;
-  return Math.round(num * 60);
-};
-
-const minutesToHours = (minutes) =>
-  Math.round((Math.max(0, minutes) / 60) * 10000) / 10000;
-
-// Format a decimal-hours value as "1 hr 30 mins"
-const formatDuration = (value, { short = false } = {}) => {
-  const total = hoursToMinutes(value);
-  if (total <= 0) return '';
-  const hrs = Math.floor(total / 60);
-  const mins = total % 60;
-  const parts = [];
-  if (hrs > 0) parts.push(short ? `${hrs}h` : `${hrs} hr${hrs === 1 ? '' : 's'}`);
-  if (mins > 0) parts.push(short ? `${mins}m` : `${mins} min${mins === 1 ? '' : 's'}`);
-  return parts.join(' ');
-};
-
-// Convert legacy date formats to the YYYY-MM-DD expected by <input type="date">
-const normalizeDateValue = (value) => {
-  if (!value) return '';
-  const raw = String(value).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const date = new Date(`${raw}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === raw ? raw : '';
-  }
-  const match = raw.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2}|\d{4})$/);
-  if (match) {
-    let [, d, m, y] = match;
-    if (y.length === 2) y = `20${y}`;
-    const normalized = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-    const date = new Date(`${normalized}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === normalized ? normalized : '';
-  }
-  return '';
-};
-
-const formatDateForPrint = (value) => {
-  const normalized = normalizeDateValue(value);
-  if (!normalized) return '--';
-  const [y, m, d] = normalized.split('-');
-  return `${d}.${m}.${y}`;
-};
-
-const getTopicPlannedDates = (topic) =>
-  Array.isArray(topic?.plannedDates)
-    ? topic.plannedDates
-    : (topic?.plannedDate ? [topic.plannedDate] : []);
-
-const formatTopicPlannedDates = (topic) => {
-  const dates = getTopicPlannedDates(topic)
-    .map(formatDateForPrint)
-    .filter(date => date !== '--');
-  return dates.length > 0 ? dates.join(', ') : '--';
-};
-
-const getTopicExecutionDates = (topic) =>
-  Array.isArray(topic?.executionDates)
-    ? topic.executionDates
-    : (topic?.executionDate ? [topic.executionDate] : []);
-
-const formatTopicExecutionDates = (topic) => {
-  const dates = getTopicExecutionDates(topic)
-    .map(formatDateForPrint)
-    .filter(date => date !== '--');
-  return dates.length > 0 ? dates.join(', ') : '--';
-};
 
 const hasInvalidTopicDates = (topics) => topics.some(topic =>
   getTopicPlannedDates(topic).some(value => {

@@ -44,6 +44,8 @@ import {
 import StaffManagement from './StaffManagement';
 import DepartmentManagement from './DepartmentManagement';
 import CourseSubjectManagement from './CourseSubjectManagement';
+import CoursePlanManagement from './CoursePlanManagement';
+import SubjectMaterialsManagement from './SubjectMaterialsManagement';
 import AttendanceManagement from './AttendanceManagement';
 import LeaveManagement from './LeaveManagement';
 import ExaminationManagement from './ExaminationManagement';
@@ -756,6 +758,8 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
         { name: 'Staff', icon: Users },
         { name: 'Departments', icon: Building2 },
         { name: 'Subjects', icon: BookOpen },
+        { name: 'Course Plan', icon: FileText },
+        { name: 'Study Materials', icon: BookMarked },
         { name: 'Attendance', icon: CheckSquare },
         { name: 'Examinations', icon: FileSpreadsheet },
         { name: 'Timetable', icon: Calendar },
@@ -1337,6 +1341,14 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
         ) : (activeNav === 'Subjects' || activeNav === 'Courses & Subjects') ? (
           <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">
             <CourseSubjectManagement user={user} />
+          </main>
+        ) : activeNav === 'Course Plan' ? (
+          <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">
+            <CoursePlanManagement user={user} />
+          </main>
+        ) : (activeNav === 'Study Materials' || activeNav === 'Subject Materials') ? (
+          <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">
+            <SubjectMaterialsManagement user={user} />
           </main>
         ) : (activeNav === 'Attendance' || activeNav === 'Students Attendance') ? (
           <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">

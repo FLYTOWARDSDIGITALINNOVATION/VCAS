@@ -109,7 +109,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
     const cleanIdentifier = email.trim();
     if (!cleanIdentifier || !password) {
       if (activeRole === 'Student') {
-        setErrorMsg('Please enter your Roll Number and Date of Birth.');
+        setErrorMsg('Please enter your Register Number (Reg No) and Date of Birth.');
       } else {
         setErrorMsg('Please enter your email and password.');
       }
@@ -125,6 +125,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            regNo: cleanIdentifier,
             loginId: cleanIdentifier,
             password: password.trim()
           })
@@ -135,7 +136,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
           onLoginSuccess(studentData.student);
           return;
         } else {
-          setErrorMsg(studentData.message || 'Invalid Roll Number or password.');
+          setErrorMsg(studentData.message || 'Invalid Register Number or Date of Birth.');
           return;
         }
       }
@@ -366,7 +367,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
               Student Sign In
             </h2>
             <p className="text-slate-500 text-xs mt-0.5">
-              Sign In using Roll Number &amp; Date of Birth as Password
+              Sign In using Register Number (Reg No) &amp; Date of Birth as Password
             </p>
           </div>
         ) : (
@@ -607,12 +608,12 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
       {(isStudentPortal || activeRole !== 'Staff' || staffMode === 'login') && (
         <form onSubmit={handleLogin} className="space-y-4 text-xs animate-fadeIn">
 
-          {/* Identifier Input (Roll No for Student / Email for Others) */}
+          {/* Identifier Input (Reg No for Student / Email for Others) */}
           <div>
             <label className="block text-xs font-black text-slate-800 mb-1.5 flex items-center justify-between">
               <span>
                 {isStudentPortal
-                  ? 'Roll Number (Roll No) *'
+                  ? 'Register Number (Reg No) *'
                   : activeRole === 'Staff'
                     ? 'Staff Email Address or Staff ID *'
                     : activeRole === 'Admin'
@@ -621,7 +622,7 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
               </span>
               {isStudentPortal && (
                 <span className="text-[10px] text-blue-700 font-extrabold bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                  Roll No
+                  Reg No
                 </span>
               )}
             </label>

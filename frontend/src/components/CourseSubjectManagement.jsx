@@ -1786,7 +1786,7 @@ export default function CourseSubjectManagement({ user }) {
                           S{semNumber}
                         </span>
                         <div>
-                          <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate" title={fac.name}>{semLabel}</h4>
+                          <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate" title={semLabel}>{semLabel}</h4>
                           <p className="text-[11px] text-slate-400 font-medium">Year {Math.ceil(semNumber / 2)} Curriculum</p>
                         </div>
                       </div>

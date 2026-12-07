@@ -3,6 +3,8 @@ import { API_BASE, BACKEND_URL } from '../apiConfig';
 import { isNoticeVisible } from '../utils/noticeAudience';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
 import { downloadStructuredPdf } from '../utils/pdfExport';
+import CoursePlanManagement from './CoursePlanManagement';
+import SubjectMaterialsManagement from './SubjectMaterialsManagement';
 import {
   LayoutDashboard,
   User,
@@ -105,6 +107,8 @@ const NAV_SECTIONS = [
       { name: 'Attendance', icon: CheckSquare },
       { name: 'Internal Marks', icon: FileSpreadsheet },
       { name: 'Timetable', icon: Calendar },
+      { name: 'Course Plan', icon: BookOpen },
+      { name: 'Study Materials', icon: FolderOpen },
       { name: 'Assignments', icon: BookMarked }
     ]
   },
@@ -226,7 +230,7 @@ export default function StudentDashboard({ student, onLogout }) {
   const regNo = student?.regNo || student?.studentId || student?.id || 'REG2026001';
   const rollNo = student?.rollNo || '—';
   const year = student?.year || '1st Year';
-  const loginId = rollNo;
+  const loginId = regNo;
   const name = student?.name || student?.fullName || 'Student Name';
   const dob = student?.dob || '—';
   const department = student?.department || student?.course || 'Computer Science';
@@ -2929,6 +2933,29 @@ export default function StudentDashboard({ student, onLogout }) {
           </div>
         </div>
       )}
+
+          {/* ─────────────────────────────────────────────────────────── */}
+          {/* COURSE PLAN & STUDY MATERIALS (ATTENDING SUBJECTS)          */}
+          {/* ─────────────────────────────────────────────────────────── */}
+          {activeNav === 'Course Plan' && (
+            <div className="w-full max-w-7xl mx-auto animate-fadeIn">
+              <CoursePlanManagement
+                user={{ ...student, role: 'Student' }}
+                studentMode={true}
+                studentIdentifier={(rollNo && rollNo !== '—') ? rollNo : regNo}
+              />
+            </div>
+          )}
+
+          {activeNav === 'Study Materials' && (
+            <div className="w-full max-w-7xl mx-auto animate-fadeIn">
+              <SubjectMaterialsManagement
+                user={{ ...student, role: 'Student' }}
+                studentMode={true}
+                studentIdentifier={(rollNo && rollNo !== '—') ? rollNo : regNo}
+              />
+            </div>
+          )}
 
           {/* ─────────────────────────────────────────────────────────── */}
           {/* TAB 9: NOTICES VIEW                                         */}

@@ -23,6 +23,7 @@ import StudentsPage from '../StudentsPage';
 import StaffExamSchedule from './StaffExamSchedule';
 import StaffTaskAllocation from './StaffTaskAllocation';
 import StaffCoursePlan from './StaffCoursePlan';
+import SubjectMaterialsManagement from '../SubjectMaterialsManagement';
 import BonafideManagement from '../BonafideManagement';
 import TCManagement from '../TCManagement';
 import DriverManagement from '../DriverManagement';
@@ -151,6 +152,8 @@ export default function StaffDashboard({ staffUser, onLogout }) {
       case 'Assignments': return <StaffAssignments staffUser={staffUser} />;
       case 'Question Papers': return <StaffQuestionPaper staffUser={staffUser} />;
       case 'Course Plan': return <StaffCoursePlan staffUser={staffUser} />;
+      case 'Study Materials':
+      case 'Subject Materials': return <SubjectMaterialsManagement user={staffUser} />;
       case 'Tasks':
       case 'Task Allocation':
       case 'Staff Tasks': return <StaffTaskAllocation staffUser={staffUser} />;
@@ -192,6 +195,7 @@ export default function StaffDashboard({ staffUser, onLogout }) {
   const academicItems = [
     { name: 'Timetable', icon: Calendar },
     { name: 'Course Plan', icon: FileSpreadsheet },
+    { name: 'Study Materials', icon: BookOpen },
     { name: 'Assignments', icon: BookMarked },
     { name: 'Question Papers', icon: ClipboardList },
     { name: 'Internal Marks', icon: FileSpreadsheet },

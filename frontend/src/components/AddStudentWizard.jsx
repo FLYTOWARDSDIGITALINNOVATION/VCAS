@@ -380,9 +380,7 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
     setFormData(prev => {
       const val = type === 'checkbox' ? checked : value;
       const updated = { ...prev, [name]: val };
-      if (name === 'rollNo') {
-        updated.loginId = (value || '').toUpperCase();
-      } else if (name === 'regNo' && !prev.rollNo) {
+      if (name === 'regNo') {
         updated.loginId = (value || '').toUpperCase();
       } else if (name === 'courseDurationFrom' && prev.courseDurationTo && !prev.batch) {
         updated.batch = `${value}-${prev.courseDurationTo}`;
@@ -409,7 +407,7 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
         batch: effectiveBatch,
         regNo: cleanRegNo,
         rollNo: cleanRollNo,
-        loginId: cleanRollNo || cleanRegNo,
+        loginId: cleanRegNo || cleanRollNo,
         year: formData.year || '1st Year',
         sem: formData.sem || '1st Sem',
         gender: formData.gender || 'Male',
@@ -484,16 +482,16 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
           <div class="auth-title">🔐 Student Portal Credentials (Login ID &amp; Password)</div>
           <div class="auth-grid">
             <div class="auth-item">
-              <span>ROLL NUMBER (LOGIN ID):</span>
-              <strong>${st.rollNo || st.regNo || '—'}</strong>
+              <span>REGISTER NUMBER (LOGIN ID):</span>
+              <strong>${st.regNo || '—'}</strong>
             </div>
             <div class="auth-item">
               <span>PASSWORD (DATE OF BIRTH):</span>
               <strong>${st.dob || 'DOB on record'}</strong>
             </div>
             <div class="auth-item">
-              <span>REGISTER NUMBER:</span>
-              <strong>${st.regNo || '—'}</strong>
+              <span>ROLL NUMBER:</span>
+              <strong>${st.rollNo || '—'}</strong>
             </div>
           </div>
         </div>
@@ -2483,7 +2481,7 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200">
                   <span className="text-slate-500 font-bold">Login ID:</span>
-                  <strong className="text-purple-700 font-mono">{showCreatedModal.loginId || showCreatedModal.rollNo || showCreatedModal.regNo}</strong>
+                  <strong className="text-purple-700 font-mono">{showCreatedModal.regNo || showCreatedModal.loginId || showCreatedModal.rollNo}</strong>
                 </div>
                 <div className="flex justify-between py-1">
                   <span className="text-slate-500 font-bold">Initial Password:</span>

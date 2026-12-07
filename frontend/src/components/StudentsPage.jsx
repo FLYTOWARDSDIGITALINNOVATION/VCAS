@@ -71,7 +71,7 @@ function normalizeStudent(s) {
     admissionNo: s.admNo || s.admissionNo || '',
     rollNo: s.rollNo || '—',
     year: s.year || '1st Year',
-    loginId: s.loginId || regNo,
+    loginId: regNo || s.loginId,
     name: s.name || s.fullName || '',
     fullName: s.name || s.fullName || '',
     sem: s.sem || s.semester || '1st Sem',
@@ -620,7 +620,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
 
   const handleDownloadStudentCredentials = (student) => {
     const regNo = student.regNo || student.studentId || student.id;
-    const loginId = student.loginId || regNo;
+    const loginId = regNo;
     const dobPw = student.dob || `${regNo.toLowerCase()}@2026`;
 
     downloadStructuredPdf({
@@ -696,7 +696,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
   // Super Admin Exclusive: Print Student Credentials Slip
   const handlePrintStudentCredentials = (student) => {
     const regNo = student.regNo || student.studentId || student.id;
-    const loginId = student.loginId || regNo;
+    const loginId = regNo;
     const dobPw = student.dob || `${regNo.toLowerCase()}@2026`;
 
     const printWindow = window.open('', '_blank', 'width=850,height=950');

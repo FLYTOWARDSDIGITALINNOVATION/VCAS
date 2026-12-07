@@ -532,58 +532,90 @@ exports.adminLogin = async (req, res) => {
   }
 };
 
-// @desc   Student Login (Login ID: Roll No, Password: Date of Birth)
+// @desc   Student Login (Login ID: Reg No, Password: Date of Birth)
 // @route  POST /api/auth/student/login
 exports.studentLogin = async (req, res) => {
   try {
-    const { loginId, rollNo, password } = req.body;
-    const identifier = (loginId || rollNo || '').trim();
+    const { regNo, loginId, rollNo, password, dob } = req.body;
+    const identifier = (regNo || loginId || rollNo || '').trim();
+    const secret = (password || dob || '').trim();
 
-    if (!identifier || !password) {
+    if (!identifier || !secret) {
       return res.status(400).json({
         success: false,
-        message: 'Roll Number and password are required.'
+        message: 'Register Number (Reg No) and Date of Birth are required.'
       });
     }
 
     const cleanInput = identifier.toUpperCase();
 
-    const student = await Student.findOne({ rollNo: cleanInput });
+    const student = await Student.findOne({
+      $or: [
+        { regNo: cleanInput },
+        { studentId: cleanInput }
+      ]
+    });
 
     if (!student) {
       return res.status(401).json({
         success: false,
-        message: 'Student record not found. Please verify your Roll Number.'
+        message: 'Student record not found. Please verify your Register Number (Reg No).'
       });
     }
 
-    // Date normalization helper for DOB matching (DD-MM-YYYY, YYYY-MM-DD, DD/MM/YYYY, etc.)
+    // Date normalization helper for DOB matching (DD-MM-YYYY, YYYY-MM-DD, DD/MM/YYYY, DD.MM.YYYY, etc.)
     const normalizeDate = (val) => {
       if (!val) return '';
-      const s = String(val).trim().replace(/[\/\.\s]/g, '-').toLowerCase();
-      // Also try rearranging YYYY-MM-DD to DD-MM-YYYY or vice versa
-      return s;
+      return String(val).trim().replace(/[\/\.\s]/g, '-').toLowerCase();
+    };
+
+    const toCanonicalIsoDate = (val) => {
+      if (!val) return '';
+      const raw = String(val).trim();
+      const ymd = raw.match(/^(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})$/);
+      if (ymd) {
+        return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+      }
+      const dmy = raw.match(/^(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{2}|\d{4})$/);
+      if (dmy) {
+        const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+        return `${year}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+      }
+      const digits = raw.replace(/[^0-9]/g, '');
+      if (digits.length === 8) {
+        // Check YYYYMMDD vs DDMMYYYY
+        const first4 = Number(digits.slice(0, 4));
+        if (first4 >= 1950 && first4 <= 2099) {
+          return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+        }
+        return `${digits.slice(4, 8)}-${digits.slice(2, 4)}-${digits.slice(0, 2)}`;
+      }
+      return '';
     };
 
     const digitsOnly = (val) => String(val || '').replace(/[^0-9]/g, '');
 
-    const enteredClean = normalizeDate(password);
+    const enteredClean = normalizeDate(secret);
     const studentDobClean = normalizeDate(student.dob);
-    const enteredDigits = digitsOnly(password);
+    const enteredIso = toCanonicalIsoDate(secret);
+    const studentDobIso = toCanonicalIsoDate(student.dob);
+    const enteredDigits = digitsOnly(secret);
     const dobDigits = digitsOnly(student.dob);
 
-    // Check the registered DOB (default password) or the student's explicit password.
-    const isDobMatch = (
-      (studentDobClean && enteredClean === studentDobClean) ||
-      (dobDigits && enteredDigits && enteredDigits === dobDigits) ||
-      (student.dob && password.trim() === student.dob.trim()) ||
-      (student.password && password.trim() === student.password.trim())
-    );
+    // Match registered Date of Birth (fallback to explicit password only when DOB is absent)
+    const isDobMatch = student.dob
+      ? Boolean(
+          (studentDobIso && enteredIso && enteredIso === studentDobIso) ||
+          (studentDobClean && enteredClean === studentDobClean) ||
+          (dobDigits && enteredDigits && enteredDigits === dobDigits) ||
+          secret === student.dob.trim()
+        )
+      : Boolean(student.password && secret === student.password.trim());
 
     if (!isDobMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid password. Please enter your registered Date of Birth (e.g. DD-MM-YYYY or YYYY-MM-DD).'
+        message: 'Invalid Date of Birth. Please enter your registered Date of Birth (e.g. DD-MM-YYYY or YYYY-MM-DD).'
       });
     }
 
@@ -601,7 +633,7 @@ exports.studentLogin = async (req, res) => {
         regNo: primaryRegNo,
         rollNo: student.rollNo || '—',
         year: student.year || '1st Year',
-        loginId: student.rollNo || '—',
+        loginId: primaryRegNo,
         name: student.name,
         dob: student.dob,
         department: student.department,
@@ -704,7 +736,7 @@ exports.studentRegister = async (req, res) => {
       admNo: finalRegNo,
       rollNo: finalRollNo,
       year: year || '1st Year',
-      loginId: finalRollNo,
+      loginId: finalRegNo,
       name: name.trim().toUpperCase(),
       fullName: name.trim().toUpperCase(),
       gender: gender || 'Male',
@@ -741,14 +773,14 @@ exports.studentRegister = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: `Student account created successfully! You can now sign in with Roll No: ${finalRollNo} and your Date of Birth.`,
+      message: `Student account created successfully! You can now sign in with Reg No: ${finalRegNo} and your Date of Birth.`,
       student: {
         ...newStudent.toObject(),
         role: 'Student',
         id: finalRegNo,
         regNo: finalRegNo,
         rollNo: finalRollNo,
-        loginId: finalRollNo
+        loginId: finalRegNo
       }
     });
   } catch (error) {
