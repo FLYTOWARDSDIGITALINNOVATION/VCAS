@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE } from '../apiConfig';
+import { downloadTablePdf } from '../utils/pdfExport';
 import { 
   DollarSign, 
   Plus, 
@@ -194,57 +195,60 @@ export default function ExpenseManagement({ user }) {
     }
   };
 
-  // CSV Export Function
-  const handleExportCSV = (recordsToExport, fromDate, toDate, filterCat = 'All') => {
+  // PDF Export Function
+  const handleExportPDF = (recordsToExport, fromDate, toDate, filterCat = 'All') => {
     if (!recordsToExport || recordsToExport.length === 0) {
       showToast('No records found to download');
       return;
     }
-    const headers = [
-      'S.No',
-      'Date',
-      'Title / Purpose',
-      'Category',
-      'Amount (INR)',
-      'Spent By',
-      'Department',
-      'Vendor / Shop',
-      'Payment Mode',
-      'Receipt / Voucher No',
-      'Description / Notes',
-      'Academic Year'
-    ];
-    const rows = recordsToExport.map((r, idx) => [
-      idx + 1,
-      r.date ? new Date(r.date).toLocaleDateString('en-IN') : '',
-      `"${(r.title || '').replace(/"/g, '""')}"`,
-      `"${(r.category || '').replace(/"/g, '""')}"`,
-      Number(r.amount || 0),
-      `"${(r.spentBy || '').replace(/"/g, '""')}"`,
-      `"${(r.department || '').replace(/"/g, '""')}"`,
-      `"${(r.vendor || '').replace(/"/g, '""')}"`,
-      `"${(r.paymentMode || '').replace(/"/g, '""')}"`,
-      `"${(r.receiptNo || '').replace(/"/g, '""')}"`,
-      `"${(r.description || '').replace(/"/g, '""')}"`,
-      `"${(r.academicYear || '').replace(/"/g, '""')}"`
-    ]);
-
     const totalAmt = recordsToExport.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-    rows.push([]);
-    rows.push(['', '', 'TOTAL EXPENDITURE', `Filter: ${filterCat}`, totalAmt, '', '', '', '', '', '', '']);
+    const dateRangeLabel = fromDate && toDate
+      ? `${fromDate}_to_${toDate}`
+      : (fromDate ? `from_${fromDate}` : (toDate ? `upto_${toDate}` : 'All_Dates'));
+    const dateRangeText = fromDate || toDate
+      ? `${fromDate || 'Beginning'} to ${toDate || 'Current'}`
+      : 'All Recorded Dates';
 
-    const csvString = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const dateRangeLabel = fromDate && toDate ? `${fromDate}_to_${toDate}` : (fromDate ? `from_${fromDate}` : (toDate ? `upto_${toDate}` : 'All_Dates'));
-    link.download = `VCAS_Expenses_${dateRangeLabel}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast('Expenses report downloaded successfully!');
+    downloadTablePdf({
+      title: 'Institutional Expenditure Report',
+      subtitle: 'Finance & Accounts Office | Institutional Expenditure Statement',
+      meta: [
+        ['Date Range', dateRangeText],
+        ['Category', filterCat],
+        ['Records', recordsToExport.length]
+      ],
+      summaryItems: [
+        ['Total Records', recordsToExport.length],
+        ['Total Expenditure', `Rs. ${totalAmt.toLocaleString('en-IN')}`]
+      ],
+      columns: [
+        { label: 'S.No', width: 0.5, align: 'center' },
+        { label: 'Date', width: 1.1, align: 'center' },
+        { label: 'Title / Purpose', width: 3.2 },
+        { label: 'Category', width: 1.8 },
+        { label: 'Amount (INR)', width: 1.3, align: 'right' },
+        { label: 'Spent By / Department', width: 2 },
+        { label: 'Vendor / Shop', width: 1.8 },
+        { label: 'Payment Mode', width: 1.3 },
+        { label: 'Receipt / Voucher No', width: 1.8 },
+        { label: 'Academic Year', width: 1.2 }
+      ],
+      rows: recordsToExport.map((record, index) => [
+        index + 1,
+        record.date ? new Date(record.date).toLocaleDateString('en-IN') : '',
+        [record.title, record.description].filter(Boolean).join(' - '),
+        record.category,
+        Number(record.amount || 0).toLocaleString('en-IN'),
+        [record.spentBy, record.department].filter(Boolean).join(' / '),
+        record.vendor,
+        record.paymentMode,
+        record.receiptNo,
+        record.academicYear
+      ]),
+      fileName: `VCAS_Expenses_${dateRangeLabel}.pdf`,
+      orientation: 'landscape'
+    });
+    showToast('Expenses report downloaded as PDF!');
   };
 
   // Print Statement Function
@@ -685,12 +689,12 @@ export default function ExpenseManagement({ user }) {
           {/* Quick Export Button */}
           <button
             type="button"
-            onClick={() => handleExportCSV(filteredExpenses, startDateFilter, endDateFilter, selectedCategory)}
+            onClick={() => handleExportPDF(filteredExpenses, startDateFilter, endDateFilter, selectedCategory)}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
-            title="Download currently filtered records as CSV"
+            title="Download currently filtered records as PDF"
           >
             <Download className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Export CSV</span>
+            <span>Export PDF</span>
           </button>
         </div>
       </div>
@@ -1316,12 +1320,12 @@ export default function ExpenseManagement({ user }) {
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => handleExportCSV(downloadFilteredRecords, downloadStartDate, downloadEndDate, downloadCategory)}
+                onClick={() => handleExportPDF(downloadFilteredRecords, downloadStartDate, downloadEndDate, downloadCategory)}
                 disabled={downloadFilteredRecords.length === 0}
                 className="w-full sm:flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-md shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Download CSV / Excel</span>
+                <span>Download PDF</span>
               </button>
 
               <button

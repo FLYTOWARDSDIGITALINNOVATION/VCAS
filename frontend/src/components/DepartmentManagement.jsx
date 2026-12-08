@@ -33,6 +33,42 @@ function formatHodEmail(name) {
   return `${clean}@college.edu`;
 }
 
+const normalizeDeptToken = (value = '') =>
+  String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const resolveCanonicalDept = (value = '') => {
+  const clean = normalizeDeptToken(value);
+  if (!clean) return '';
+  if (clean.includes('criminology') || clean.includes('forensic') || clean === 'cfs' || clean === 'cafs' || clean === 'bsccfs' || clean === 'bsccafs') return 'criminology';
+  if (clean.includes('artificialintelligence') || clean === 'ai' || clean === 'bscai') return 'ai';
+  if (clean.includes('computerscience') || clean === 'cs' || clean === 'bsccs') return 'cs';
+  if (clean.includes('commerce') || clean === 'bcom' || clean === 'mcom' || clean === 'c') return 'commerce';
+  if (clean.includes('management') || clean.includes('businessadministration') || clean === 'bba' || clean === 'mba' || clean === 'm') return 'management';
+  if (clean.includes('microbiology') || clean === 'bm' || clean === 'bscmicrobiology' || clean === 'bscmb') return 'microbiology';
+  if (clean.includes('physicaleducation') || clean === 'be' || clean === 'bscpe' || clean === 'bpe' || clean === 'bped') return 'physicaleducation';
+  if (clean === 'english' || clean.includes('baenglish')) return 'english';
+  if (clean === 'tamil' || clean.includes('batamil')) return 'tamil';
+  if (clean.includes('math')) return 'mathematics';
+  if (clean === 'physics' || clean.includes('bscphysics')) return 'physics';
+  if (clean === 'chemistry' || clean.includes('bscchemistry')) return 'chemistry';
+  return '';
+};
+
+const subjectMatchesDept = (subjectDept, dept) => {
+  const sClean = normalizeDeptToken(subjectDept);
+  if (!sClean) return false;
+  const dNameClean = normalizeDeptToken(dept?.name);
+  const dCodeClean = normalizeDeptToken(dept?.code);
+  const sCanon = resolveCanonicalDept(subjectDept);
+  const dCanon = resolveCanonicalDept(dept?.name) || resolveCanonicalDept(dept?.code);
+  if (sCanon && dCanon) return sCanon === dCanon;
+  if (sClean === dNameClean || (dCodeClean && sClean === dCodeClean)) return true;
+  if (dNameClean.length >= 4 && sClean.length >= 4) {
+    return sClean.includes(dNameClean) || dNameClean.includes(sClean);
+  }
+  return false;
+};
+
 export default function DepartmentManagement() {
   const [departments, setDepartments] = useState(() => {
     try {
@@ -581,7 +617,7 @@ export default function DepartmentManagement() {
               <div className="grid grid-cols-3 gap-2 bg-slate-50/80 p-3 rounded-2xl border border-slate-100 text-center">
                 <div>
                   <span className="text-base sm:text-lg font-extrabold text-slate-900 block leading-tight">
-                    {dept.facultyCount}
+                    {dept.facultyCount ?? 0}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-400">
                     Faculty
@@ -589,7 +625,7 @@ export default function DepartmentManagement() {
                 </div>
                 <div className="border-x border-slate-200/80">
                   <span className="text-base sm:text-lg font-extrabold text-slate-900 block leading-tight">
-                    {dept.studentCount}
+                    {dept.studentCount ?? 0}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-400">
                     Students
@@ -597,7 +633,15 @@ export default function DepartmentManagement() {
                 </div>
                 <div>
                   <span className="text-base sm:text-lg font-extrabold text-slate-900 block leading-tight">
-                    {dept.coursesList?.length || dept.courseCount || 0}
+                    {(() => {
+                      const directList = dept.coursesList || [];
+                      const existingCodes = new Set(directList.map(c => (c.code || '').toUpperCase().trim()).filter(Boolean));
+                      const extraFromGlobal = allSubjectsList.filter(s => {
+                        const code = (s.code || '').toUpperCase().trim();
+                        return (!code || !existingCodes.has(code)) && subjectMatchesDept(s.department || s.dept, dept);
+                      });
+                      return Math.max(directList.length + extraFromGlobal.length, Number(dept.courseCount) || 0);
+                    })()}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-400">
                     Subjects
@@ -1165,21 +1209,19 @@ export default function DepartmentManagement() {
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
                       const directList = viewingDept.coursesList || [];
-                      const deptNorm = (viewingDept.name || '').toLowerCase().trim();
-                      const existingCodes = new Set(directList.map(c => (c.code || '').toUpperCase().trim()));
+                      const existingCodes = new Set(directList.map(c => (c.code || '').toUpperCase().trim()).filter(Boolean));
                       const fromGlobal = allSubjectsList
                         .filter(s => {
-                          const sDept = (s.department || s.dept || '').toLowerCase().trim();
                           const code = (s.code || '').toUpperCase().trim();
-                          return !existingCodes.has(code) && (sDept === deptNorm || sDept.includes(deptNorm) || deptNorm.includes(sDept));
+                          return (!code || !existingCodes.has(code)) && subjectMatchesDept(s.department || s.dept, viewingDept);
                         })
                         .map((s, idx) => ({
                           sNo: directList.length + idx + 1,
                           code: s.code,
                           title: s.name || s.title || s.code,
                           handledStaff: s.faculty || 'Faculty Member',
-                          appeared: s.studentsEnrolled || viewingDept.studentCount || 28,
-                          pass: s.studentsEnrolled || viewingDept.studentCount || 28,
+                          appeared: s.studentsEnrolled || viewingDept.studentCount || 0,
+                          pass: s.studentsEnrolled || viewingDept.studentCount || 0,
                           passPct: 100,
                           reappear: '-'
                         }));

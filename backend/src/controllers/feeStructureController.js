@@ -1,31 +1,133 @@
 const FeeStructure = require('../models/FeeStructure');
+const Department = require('../models/Department');
+
+const SEMESTER_FEE_KEYS = ['sem1Fee', 'sem2Fee', 'sem3Fee', 'sem4Fee', 'sem5Fee', 'sem6Fee'];
+
+const resolveCanonicalDeptKey = (value = '') => {
+  const clean = String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!clean) return '';
+  if (clean.includes('criminology') || clean.includes('forensic') || clean === 'cfs' || clean === 'cafs' || clean === 'bsccfs' || clean === 'bsccafs') return 'cfs';
+  if (clean.includes('artificialintelligence') || clean === 'ai' || clean === 'bscai') return 'ai';
+  if (clean.includes('computerscience') || clean === 'cs' || clean === 'bsccs') return 'cs';
+  if (clean.includes('commerce') || clean === 'bcom' || clean === 'c' || clean === 'mcom') return 'bcom';
+  if (clean.includes('management') || clean.includes('businessadministration') || clean === 'bba' || clean === 'mba' || clean === 'm') return 'bba';
+  if (clean.includes('microbiology') || clean === 'bm' || clean === 'bscmicrobiology' || clean === 'bscmb') return 'bm';
+  if (clean.includes('physicaleducation') || clean === 'be' || clean === 'bscpe' || clean === 'bpe' || clean === 'bped') return 'be';
+  return clean;
+};
+
+const normalizeCluster = (source = {}, fallback = {}) => {
+  const base = typeof source.toObject === 'function' ? source.toObject() : { ...source };
+  const registrationFee = Number(base.registrationFee ?? fallback.registrationFee ?? 7000) || 0;
+  const sem1Fee = Number(base.sem1Fee ?? fallback.sem1Fee ?? 10000) || 0;
+  const sem2Fee = Number(base.sem2Fee ?? fallback.sem2Fee ?? 10000) || 0;
+  const semFees = {
+    sem1Fee,
+    sem2Fee,
+    sem3Fee: Number(base.sem3Fee ?? fallback.sem3Fee ?? sem1Fee) || 0,
+    sem4Fee: Number(base.sem4Fee ?? fallback.sem4Fee ?? sem2Fee) || 0,
+    sem5Fee: Number(base.sem5Fee ?? fallback.sem5Fee ?? sem1Fee) || 0,
+    sem6Fee: Number(base.sem6Fee ?? fallback.sem6Fee ?? sem2Fee) || 0
+  };
+  const totalAnnualFee = registrationFee + semFees.sem1Fee + semFees.sem2Fee;
+  const totalProgramFee = registrationFee + SEMESTER_FEE_KEYS.reduce((sum, key) => sum + semFees[key], 0);
+  return {
+    ...fallback,
+    ...base,
+    registrationFee,
+    ...semFees,
+    totalAnnualFee,
+    totalProgramFee,
+    badge: `₹${totalAnnualFee.toLocaleString('en-IN')} / Year`
+  };
+};
 
 const DEFAULT_CLUSTERS = [
   {
-    cluster: 'Commerce & Management',
-    departments: ['B.Com', 'BBA'],
-    deptNames: ['Bachelor of Commerce (B.Com)', 'Bachelor of Business Administration (BBA)'],
+    cluster: 'B.Com',
+    departments: ['B.Com'],
+    deptNames: ['Bachelor of Commerce (B.Com)'],
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
     totalAnnualFee: 27000,
+    totalProgramFee: 67000,
     color: 'from-blue-600 to-indigo-600',
     borderColor: 'border-blue-200',
     bgColor: 'bg-blue-50/50',
     badge: '₹27,000 / Year'
   },
   {
-    cluster: 'Computer Science, AI & CFS',
-    departments: ['CS', 'AI', 'CFS'],
-    deptNames: [
-      'B.Sc Computer Science (CS)',
-      'B.Sc Artificial Intelligence (AI)',
-      'B.Sc Criminology & Forensic Science (CFS)'
-    ],
+    cluster: 'BBA',
+    departments: ['BBA'],
+    deptNames: ['Bachelor of Business Administration (BBA)'],
+    registrationFee: 7000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 27000,
+    totalProgramFee: 67000,
+    color: 'from-blue-600 to-indigo-600',
+    borderColor: 'border-blue-200',
+    bgColor: 'bg-blue-50/50',
+    badge: '₹27,000 / Year'
+  },
+  {
+    cluster: 'CS',
+    departments: ['CS'],
+    deptNames: ['B.Sc Computer Science (CS)'],
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
     totalAnnualFee: 28000,
+    totalProgramFee: 68000,
+    color: 'from-purple-600 to-indigo-600',
+    borderColor: 'border-purple-200',
+    bgColor: 'bg-purple-50/50',
+    badge: '₹28,000 / Year'
+  },
+  {
+    cluster: 'AI',
+    departments: ['AI'],
+    deptNames: ['B.Sc Artificial Intelligence (AI)'],
+    registrationFee: 8000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 28000,
+    totalProgramFee: 68000,
+    color: 'from-purple-600 to-indigo-600',
+    borderColor: 'border-purple-200',
+    bgColor: 'bg-purple-50/50',
+    badge: '₹28,000 / Year'
+  },
+  {
+    cluster: 'CFS',
+    departments: ['CFS'],
+    deptNames: ['B.Sc Criminology & Forensic Science (CFS)'],
+    registrationFee: 8000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 28000,
+    totalProgramFee: 68000,
     color: 'from-purple-600 to-indigo-600',
     borderColor: 'border-purple-200',
     bgColor: 'bg-purple-50/50',
@@ -33,7 +135,7 @@ const DEFAULT_CLUSTERS = [
   }
 ];
 
-const DEFAULT_SCHOLARSHIPS = [
+const DEFAULT_SCHOLARSHIP_TEMPLATES = [
   {
     id: 'marks_550',
     criteria: 'Marks > 550',
@@ -120,6 +222,55 @@ const DEFAULT_SCHOLARSHIPS = [
   }
 ];
 
+const SCHOLARSHIP_SEMESTERS = [1, 2, 3, 4, 5, 6];
+const DEPARTMENT_ID_PREFIX = /^(bcom|bba|cs|ai|cfs)_/i;
+
+const formatScholarshipAmount = amount =>
+  amount === null ? 'Discretionary' : `₹${Number(amount).toLocaleString('en-IN')}`;
+
+const normalizeScholarships = scholarships => {
+  const rows = Array.isArray(scholarships) ? scholarships : [];
+  const uniqueRows = new Map();
+
+  rows.forEach(row => {
+    const scholarship = typeof row.toObject === 'function' ? row.toObject() : { ...row };
+    const id = String(scholarship.id || '');
+    const normalizedId = id.replace(DEPARTMENT_ID_PREFIX, '');
+    if (!uniqueRows.has(normalizedId)) uniqueRows.set(normalizedId, scholarship);
+  });
+
+  return Array.from(uniqueRows.entries()).map(([id, source]) => {
+    const scholarship = { ...source, id };
+    const needsSemesterExpansion = SCHOLARSHIP_SEMESTERS.slice(2).some(semester =>
+      source[`sem${semester}`] == null && source.discountPercent != null
+    );
+    delete scholarship._id;
+    delete scholarship.department;
+
+    SCHOLARSHIP_SEMESTERS.forEach(semester => {
+      if (semester > 2 && scholarship[`sem${semester}`] == null && scholarship.discountPercent != null) {
+        const sourceSemester = semester % 2 === 1 ? 1 : 2;
+        scholarship[`sem${semester}`] = scholarship[`sem${sourceSemester}`] ?? null;
+      }
+
+      const amount = scholarship[`sem${semester}`] ?? null;
+      scholarship[`sem${semester}Display`] = scholarship[`sem${semester}Display`] ||
+        (semester > 2
+          ? scholarship[`sem${semester % 2 === 1 ? 1 : 2}Display`]
+          : '') ||
+        formatScholarshipAmount(amount);
+    });
+
+    if (needsSemesterExpansion && typeof scholarship.savings === 'number' && scholarship.discountPercent != null) {
+      scholarship.savings *= 3;
+    }
+
+    return scholarship;
+  });
+};
+
+const DEFAULT_SCHOLARSHIPS = normalizeScholarships(DEFAULT_SCHOLARSHIP_TEMPLATES);
+
 const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
   { feeType: 'Library Fees', amount: 1000 },
@@ -152,13 +303,94 @@ exports.getFeeStructure = async (req, res) => {
 
     let modified = false;
     if (feeDoc && Array.isArray(feeDoc.clusters)) {
-      const hasTech = feeDoc.clusters.some(c =>
-        (c.cluster || '').toLowerCase().includes('cs') ||
-        (c.cluster || '').toLowerCase().includes('computer') ||
-        (c.departments || []).some(d => ['cs', 'ai', 'cfs'].includes(d.toLowerCase()))
+      const legacyClusters = feeDoc.clusters;
+      const hasOneEntryPerDepartment = DEFAULT_CLUSTERS.every(defaultCluster =>
+        legacyClusters.some(cluster =>
+          cluster.departments?.length === 1 &&
+          cluster.departments[0].toLowerCase() === defaultCluster.departments[0].toLowerCase()
+        )
       );
-      if (!hasTech) {
-        feeDoc.clusters = DEFAULT_CLUSTERS;
+      if (!hasOneEntryPerDepartment) {
+        const knownCodes = new Set(DEFAULT_CLUSTERS.flatMap(cluster =>
+          cluster.departments.map(department => department.toLowerCase())
+        ));
+        const splitClusters = DEFAULT_CLUSTERS.map(defaultCluster => {
+          const department = defaultCluster.departments[0].toLowerCase();
+          const source = legacyClusters.find(cluster =>
+            (cluster.departments || []).some(value => value.toLowerCase() === department)
+          );
+          return normalizeCluster(source || defaultCluster, defaultCluster);
+        });
+        const extraClusters = legacyClusters
+          .filter(cluster => !(cluster.departments || []).some(value => knownCodes.has(value.toLowerCase())))
+          .map(cluster => normalizeCluster(cluster));
+        feeDoc.clusters = [...splitClusters, ...extraClusters];
+        modified = true;
+      } else if (legacyClusters.some(c =>
+        SEMESTER_FEE_KEYS.some(k => c[k] === undefined || c[k] === null) ||
+        c.totalProgramFee === undefined || c.totalProgramFee === null
+      )) {
+        feeDoc.clusters = legacyClusters.map(c => normalizeCluster(c));
+        modified = true;
+      }
+
+      // Sync any extra departments added in DepartmentManagement (e.g., BM, BE) so all departments have 6-semester fee schedules
+      const allDepts = await Department.find({}, 'code name').lean().catch(() => []);
+      if (Array.isArray(allDepts) && allDepts.length > 0) {
+        const existingKeys = new Set(
+          feeDoc.clusters.flatMap(c => [
+            resolveCanonicalDeptKey(c.cluster),
+            ...(c.departments || []).map(resolveCanonicalDeptKey),
+            ...(c.deptNames || []).map(resolveCanonicalDeptKey)
+          ]).filter(Boolean)
+        );
+        const missingDeptClusters = [];
+        allDepts.forEach(dept => {
+          const codeKey = resolveCanonicalDeptKey(dept.code);
+          const nameKey = resolveCanonicalDeptKey(dept.name);
+          if ((codeKey && existingKeys.has(codeKey)) || (nameKey && existingKeys.has(nameKey))) {
+            return;
+          }
+          const code = (dept.code || dept.name || '').trim().toUpperCase();
+          const name = (dept.name || code).trim();
+          const isScience = /bsc|b\.sc|science|microbiology|physical|computer|ai|forensic/i.test(name);
+          const regFee = isScience ? 8000 : 7000;
+          missingDeptClusters.push(normalizeCluster({
+            cluster: code || name,
+            departments: [code || name],
+            deptNames: [`${name}${code && code !== name ? ` (${code})` : ''}`],
+            registrationFee: regFee,
+            sem1Fee: 10000,
+            sem2Fee: 10000,
+            sem3Fee: 10000,
+            sem4Fee: 10000,
+            sem5Fee: 10000,
+            sem6Fee: 10000,
+            color: isScience ? 'from-purple-600 to-indigo-600' : 'from-blue-600 to-indigo-600',
+            borderColor: isScience ? 'border-purple-200' : 'border-blue-200',
+            bgColor: isScience ? 'bg-purple-50/50' : 'bg-blue-50/50'
+          }));
+          if (codeKey) existingKeys.add(codeKey);
+          if (nameKey) existingKeys.add(nameKey);
+        });
+        if (missingDeptClusters.length > 0) {
+          feeDoc.clusters = [...feeDoc.clusters, ...missingDeptClusters];
+          modified = true;
+        }
+      }
+    }
+
+    if (feeDoc && Array.isArray(feeDoc.scholarships)) {
+      const normalizedScholarships = normalizeScholarships(feeDoc.scholarships);
+      if (
+        normalizedScholarships.length !== feeDoc.scholarships.length ||
+        feeDoc.scholarships.some(slab =>
+          slab.department ||
+          DEPARTMENT_ID_PREFIX.test(String(slab.id || '')) ||
+          SCHOLARSHIP_SEMESTERS.some(semester => slab[`sem${semester}`] == null && slab.discountPercent != null)
+        )
+      ) {
+        feeDoc.scholarships = normalizedScholarships;
         modified = true;
       }
     }
@@ -203,24 +435,11 @@ exports.updateFeeStructure = async (req, res) => {
 
     if (academicYear) updateData.academicYear = academicYear;
     if (Array.isArray(clusters)) {
-      // Recompute badges and totals for safety
-      updateData.clusters = clusters.map(c => {
-        const reg = Number(c.registrationFee) || 0;
-        const s1 = Number(c.sem1Fee) || 0;
-        const s2 = Number(c.sem2Fee) || 0;
-        const total = reg + s1 + s2;
-        return {
-          ...c,
-          registrationFee: reg,
-          sem1Fee: s1,
-          sem2Fee: s2,
-          totalAnnualFee: total,
-          badge: `₹${total.toLocaleString('en-IN')} / Year`
-        };
-      });
+      // Recompute badges and totals across all 6 semesters
+      updateData.clusters = clusters.map(c => normalizeCluster(c));
     }
     if (Array.isArray(scholarships)) {
-      updateData.scholarships = scholarships;
+      updateData.scholarships = normalizeScholarships(scholarships);
     }
     if (Array.isArray(miscellaneousFees)) {
       updateData.miscellaneousFees = miscellaneousFees

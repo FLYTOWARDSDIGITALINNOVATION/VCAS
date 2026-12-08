@@ -29,9 +29,33 @@ const feeClusterSchema = new mongoose.Schema({
     required: true,
     default: 0
   },
+  sem3Fee: {
+    type: Number,
+    required: true,
+    default: 10000
+  },
+  sem4Fee: {
+    type: Number,
+    required: true,
+    default: 10000
+  },
+  sem5Fee: {
+    type: Number,
+    required: true,
+    default: 10000
+  },
+  sem6Fee: {
+    type: Number,
+    required: true,
+    default: 10000
+  },
   totalAnnualFee: {
     type: Number,
     required: true,
+    default: 0
+  },
+  totalProgramFee: {
+    type: Number,
     default: 0
   },
   color: {
@@ -77,11 +101,43 @@ const scholarshipSlabSchema = new mongoose.Schema({
     type: Number,
     default: null
   },
+  sem3: {
+    type: Number,
+    default: null
+  },
+  sem4: {
+    type: Number,
+    default: null
+  },
+  sem5: {
+    type: Number,
+    default: null
+  },
+  sem6: {
+    type: Number,
+    default: null
+  },
   sem1Display: {
     type: String,
     default: ''
   },
   sem2Display: {
+    type: String,
+    default: ''
+  },
+  sem3Display: {
+    type: String,
+    default: ''
+  },
+  sem4Display: {
+    type: String,
+    default: ''
+  },
+  sem5Display: {
+    type: String,
+    default: ''
+  },
+  sem6Display: {
     type: String,
     default: ''
   },

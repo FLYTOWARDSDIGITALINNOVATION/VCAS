@@ -196,3 +196,210 @@ export function downloadStructuredPdf({
   const safeFileName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
   doc.save(safeFileName);
 }
+
+const sanitizePdfText = (value) => {
+  if (value === undefined || value === null || value === '') return '—';
+  return String(value)
+    .replace(/₹/g, 'Rs.')
+    .replace(/[–—]/g, '-')
+    .replace(/•/g, '|');
+};
+
+/**
+ * Generates and downloads a structured A4 table PDF report (supports From/To date ranges & pagination).
+ */
+export function downloadTablePdf({
+  title = 'INSTITUTIONAL REPORT',
+  subtitle = 'Affiliated to Manonmaniam Sundaranar University | Vellalankulam, Tamil Nadu',
+  meta = [],
+  summaryItems = [],
+  columns = [],
+  rows = [],
+  footerNote = '',
+  fileName = 'report.pdf',
+  orientation = 'landscape'
+}) {
+  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 12;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 14;
+
+  // Header
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(15, 30, 60);
+  doc.text('VIVEKANANDA COLLEGE OF ARTS & SCIENCE', pageWidth / 2, y, { align: 'center' });
+  y += 5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(sanitizePdfText(subtitle), pageWidth / 2, y, { align: 'center' });
+  y += 5.5;
+
+  const badgeText = sanitizePdfText(title).toUpperCase();
+  const badgeWidth = Math.min(contentWidth, Math.max(70, doc.getTextWidth(badgeText) + 18));
+  doc.setFillColor(239, 246, 255);
+  doc.setDrawColor(191, 219, 254);
+  doc.roundedRect((pageWidth - badgeWidth) / 2, y - 3.5, badgeWidth, 6.5, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(30, 64, 175);
+  doc.text(badgeText, pageWidth / 2, y + 1, { align: 'center' });
+  y += 6.5;
+
+  doc.setDrawColor(30, 58, 138);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 4.5;
+
+  // Meta bar
+  if (meta.length > 0) {
+    const metaText = meta.map(([k, v]) => `${sanitizePdfText(k)}: ${sanitizePdfText(v)}`).join('   |   ');
+    const wrappedMeta = doc.splitTextToSize(metaText, contentWidth - 6);
+    const metaH = Math.max(7.5, wrappedMeta.length * 4 + 3.5);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(margin, y, contentWidth, metaH, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    doc.text(wrappedMeta, margin + 3, y + 4.8);
+    y += metaH + 3.5;
+  }
+
+  // Optional summary strip
+  if (summaryItems.length > 0) {
+    const colsCount = Math.min(summaryItems.length, 5);
+    const boxW = contentWidth / colsCount;
+    const boxH = 12;
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(margin, y, contentWidth, boxH, 1.5, 1.5, 'FD');
+
+    summaryItems.slice(0, 5).forEach(([label, val], idx) => {
+      const sx = margin + idx * boxW;
+      if (idx > 0) doc.line(sx, y + 1.5, sx, y + boxH - 1.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(sanitizePdfText(label).toUpperCase(), sx + 3, y + 4.3);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(15, 23, 42);
+      doc.text(sanitizePdfText(val), sx + 3, y + 9.2);
+    });
+    y += boxH + 4;
+  }
+
+  // Normalize column widths to fill contentWidth
+  const totalWeight = columns.reduce((sum, c) => sum + (Number(c.width) || 1), 0) || 1;
+  const colDefs = columns.map(c => ({
+    label: sanitizePdfText(c.label),
+    align: c.align || 'left',
+    w: ((Number(c.width) || 1) / totalWeight) * contentWidth
+  }));
+
+  const drawTableHeader = () => {
+    const headerH = 7.5;
+    doc.setFillColor(30, 58, 138);
+    doc.setDrawColor(30, 58, 138);
+    doc.setLineWidth(0.25);
+    doc.rect(margin, y, contentWidth, headerH, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+
+    let cx = margin;
+    colDefs.forEach((col) => {
+      const tx = col.align === 'center'
+        ? cx + col.w / 2
+        : col.align === 'right'
+          ? cx + col.w - 2
+          : cx + 2;
+      doc.text(col.label, tx, y + 5, { align: col.align });
+      cx += col.w;
+    });
+    y += headerH;
+  };
+
+  drawTableHeader();
+
+  const rowLineH = 3.8;
+  rows.forEach((row, rIdx) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const wrappedCells = colDefs.map((col, cIdx) => {
+      const cellStr = sanitizePdfText(row[cIdx]);
+      return doc.splitTextToSize(cellStr, Math.max(8, col.w - 3.5));
+    });
+    const maxLines = Math.max(1, ...wrappedCells.map(lines => lines.length));
+    const rowH = Math.max(6.5, maxLines * rowLineH + 2.5);
+
+    if (y + rowH > pageHeight - 16) {
+      doc.addPage();
+      y = 14;
+      drawTableHeader();
+    }
+
+    if (rIdx % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, contentWidth, rowH, 'F');
+    }
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.15);
+    doc.rect(margin, y, contentWidth, rowH, 'S');
+
+    let cx = margin;
+    wrappedCells.forEach((lines, cIdx) => {
+      const col = colDefs[cIdx];
+      if (cIdx > 0) doc.line(cx, y, cx, y + rowH);
+      doc.setFont('helvetica', cIdx === 0 ? 'bold' : 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(15, 23, 42);
+      const tx = col.align === 'center'
+        ? cx + col.w / 2
+        : col.align === 'right'
+          ? cx + col.w - 2
+          : cx + 2;
+      doc.text(lines, tx, y + 4.1, { align: col.align });
+      cx += col.w;
+    });
+
+    y += rowH;
+  });
+
+  if (footerNote) {
+    if (y + 12 > pageHeight - 12) {
+      doc.addPage();
+      y = 14;
+    }
+    y += 4;
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(sanitizePdfText(footerNote), margin, y);
+  }
+
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `Generated on ${new Date().toLocaleString('en-IN')} | Page ${p} of ${totalPages}`,
+      pageWidth - margin,
+      pageHeight - 6,
+      { align: 'right' }
+    );
+  }
+
+  const safeFileName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  doc.save(safeFileName);
+}

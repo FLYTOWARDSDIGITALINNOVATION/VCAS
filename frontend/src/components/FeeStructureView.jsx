@@ -29,32 +29,115 @@ import {
 } from 'lucide-react';
 import ModalPortal from './ModalPortal';
 
+export const PROGRAM_SEMESTERS = [
+  { num: 1, roman: 'I', key: 'sem1Fee' },
+  { num: 2, roman: 'II', key: 'sem2Fee' },
+  { num: 3, roman: 'III', key: 'sem3Fee' },
+  { num: 4, roman: 'IV', key: 'sem4Fee' },
+  { num: 5, roman: 'V', key: 'sem5Fee' },
+  { num: 6, roman: 'VI', key: 'sem6Fee' }
+];
+
+export const getClusterSemFee = (cluster = {}, semesterNum = 1) => {
+  const key = `sem${semesterNum}Fee`;
+  const fallback = semesterNum % 2 === 1
+    ? Number(cluster?.sem1Fee ?? 10000)
+    : Number(cluster?.sem2Fee ?? 10000);
+  const val = cluster?.[key];
+  return val !== undefined && val !== null && val !== '' ? Number(val) || 0 : fallback;
+};
+
+export const getClusterProgramTotal = (cluster = {}) => {
+  const reg = Number(cluster?.registrationFee ?? 0) || 0;
+  return reg + PROGRAM_SEMESTERS.reduce((sum, s) => sum + getClusterSemFee(cluster, s.num), 0);
+};
+
 export const UG_FEE_STRUCTURE = [
   {
-    cluster: 'Commerce & Management',
-    departments: ['B.Com', 'BBA'],
-    deptNames: ['Bachelor of Commerce (B.Com)', 'Bachelor of Business Administration (BBA)'],
+    cluster: 'B.Com',
+    departments: ['B.Com'],
+    deptNames: ['Bachelor of Commerce (B.Com)'],
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
     totalAnnualFee: 27000,
+    totalProgramFee: 67000,
     color: 'from-blue-600 to-indigo-600',
     borderColor: 'border-blue-200',
     bgColor: 'bg-blue-50/50',
     badge: '₹27,000 / Year'
   },
   {
-    cluster: 'Computer Science, AI & CFS',
-    departments: ['CS', 'AI', 'CFS'],
-    deptNames: [
-      'B.Sc Computer Science (CS)',
-      'B.Sc Artificial Intelligence (AI)',
-      'B.Sc Criminology & Forensic Science (CFS)'
-    ],
+    cluster: 'BBA',
+    departments: ['BBA'],
+    deptNames: ['Bachelor of Business Administration (BBA)'],
+    registrationFee: 7000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 27000,
+    totalProgramFee: 67000,
+    color: 'from-blue-600 to-indigo-600',
+    borderColor: 'border-blue-200',
+    bgColor: 'bg-blue-50/50',
+    badge: '₹27,000 / Year'
+  },
+  {
+    cluster: 'CS',
+    departments: ['CS'],
+    deptNames: ['B.Sc Computer Science (CS)'],
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
     totalAnnualFee: 28000,
+    totalProgramFee: 68000,
+    color: 'from-purple-600 to-indigo-600',
+    borderColor: 'border-purple-200',
+    bgColor: 'bg-purple-50/50',
+    badge: '₹28,000 / Year'
+  },
+  {
+    cluster: 'AI',
+    departments: ['AI'],
+    deptNames: ['B.Sc Artificial Intelligence (AI)'],
+    registrationFee: 8000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 28000,
+    totalProgramFee: 68000,
+    color: 'from-purple-600 to-indigo-600',
+    borderColor: 'border-purple-200',
+    bgColor: 'bg-purple-50/50',
+    badge: '₹28,000 / Year'
+  },
+  {
+    cluster: 'CFS',
+    departments: ['CFS'],
+    deptNames: ['B.Sc Criminology & Forensic Science (CFS)'],
+    registrationFee: 8000,
+    sem1Fee: 10000,
+    sem2Fee: 10000,
+    sem3Fee: 10000,
+    sem4Fee: 10000,
+    sem5Fee: 10000,
+    sem6Fee: 10000,
+    totalAnnualFee: 28000,
+    totalProgramFee: 68000,
     color: 'from-purple-600 to-indigo-600',
     borderColor: 'border-purple-200',
     bgColor: 'bg-purple-50/50',
@@ -62,34 +145,57 @@ export const UG_FEE_STRUCTURE = [
   }
 ];
 
-export const getDepartmentFixedFee = (deptOrCourse) => {
+export const normalizeDepartmentCodeKey = (deptOrCourse) => {
   const norm = String(deptOrCourse || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isTech = norm.includes('cs') || norm.includes('computer') || norm.includes('ai') || norm.includes('artificial') || norm.includes('cfs') || norm.includes('criminology') || norm.includes('forensic');
-  if (isTech) {
+  if (!norm) return 'B.Com';
+  if (norm === 'bba' || norm === 'm' || norm.includes('businessadministration') || norm.includes('management')) {
+    return 'BBA';
+  }
+  if (norm === 'cfs' || norm === 'cafs' || norm.includes('criminology') || norm.includes('forensic')) {
+    return 'CFS';
+  }
+  if (norm === 'cs' || norm === 'bsccs' || norm.includes('computerscience')) {
+    return 'CS';
+  }
+  if (norm === 'ai' || norm === 'bscai' || norm.includes('artificialintelligence')) {
+    return 'AI';
+  }
+  if (norm === 'bm' || norm === 'bscmb' || norm.includes('microbiology')) {
+    return 'BM';
+  }
+  if (norm === 'be' || norm === 'bscpe' || norm === 'bpe' || norm.includes('physicaleducation')) {
+    return 'BE';
+  }
+  if (norm === 'bcom' || norm === 'c' || norm.includes('commerce')) {
+    return 'B.Com';
+  }
+  return String(deptOrCourse || '').trim().toUpperCase();
+};
+
+export const getDepartmentFixedFee = (deptOrCourse) => {
+  const departmentCode = normalizeDepartmentCodeKey(deptOrCourse);
+  const found = UG_FEE_STRUCTURE.find(fee => fee.departments.includes(departmentCode));
+  if (found) return found;
+  if (departmentCode === 'BM' || departmentCode === 'BE') {
     return {
-      cluster: 'Computer Science, AI & CFS',
-      departments: ['CS', 'AI', 'CFS'],
-      deptNames: ['B.Sc Computer Science (CS)', 'B.Sc Artificial Intelligence (AI)', 'B.Sc Criminology & Forensic Science (CFS)'],
+      cluster: departmentCode,
+      departments: [departmentCode],
+      deptNames: [departmentCode === 'BM' ? 'B.Sc Microbiology (BM)' : 'B.Sc Physical Education (BE)'],
       registrationFee: 8000,
       sem1Fee: 10000,
       sem2Fee: 10000,
+      sem3Fee: 10000,
+      sem4Fee: 10000,
+      sem5Fee: 10000,
+      sem6Fee: 10000,
       totalAnnualFee: 28000,
-      badge: '₹28,000 / Year'
+      totalProgramFee: 68000
     };
   }
-  return {
-    cluster: 'Commerce & Management',
-    departments: ['B.Com', 'BBA'],
-    deptNames: ['Bachelor of Commerce (B.Com)', 'Bachelor of Business Administration (BBA)'],
-    registrationFee: 7000,
-    sem1Fee: 10000,
-    sem2Fee: 10000,
-    totalAnnualFee: 27000,
-    badge: '₹27,000 / Year'
-  };
+  return UG_FEE_STRUCTURE[0];
 };
 
-export const SCHOLARSHIP_SLABS = [
+const SCHOLARSHIP_TEMPLATES = [
   {
     id: 'marks_550',
     criteria: 'Marks > 550',
@@ -99,7 +205,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 0,
     sem1Display: '₹0 (Free)',
     sem2Display: '₹0 (Free)',
-    savings: 20000,
+    savings: 60000,
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300'
   },
   {
@@ -111,7 +217,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 2500,
     sem1Display: '₹2,500',
     sem2Display: '₹2,500',
-    savings: 15000,
+    savings: 45000,
     badgeColor: 'bg-blue-100 text-blue-800 border-blue-300'
   },
   {
@@ -123,7 +229,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 5000,
     sem1Display: '₹5,000',
     sem2Display: '₹5,000',
-    savings: 10000,
+    savings: 30000,
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-300'
   },
   {
@@ -135,7 +241,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 7500,
     sem1Display: '₹7,500',
     sem2Display: '₹7,500',
-    savings: 5000,
+    savings: 15000,
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-300'
   },
   {
@@ -147,7 +253,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 7500,
     sem1Display: '₹7,500',
     sem2Display: '₹7,500',
-    savings: 5000,
+    savings: 15000,
     badgeColor: 'bg-pink-100 text-pink-800 border-pink-300'
   },
   {
@@ -159,7 +265,7 @@ export const SCHOLARSHIP_SLABS = [
     sem2: 7500,
     sem1Display: '₹7,500',
     sem2Display: '₹7,500',
-    savings: 5000,
+    savings: 15000,
     badgeColor: 'bg-teal-100 text-teal-800 border-teal-300'
   },
   {
@@ -175,6 +281,23 @@ export const SCHOLARSHIP_SLABS = [
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-300'
   }
 ];
+
+const SCHOLARSHIP_SEMESTERS = [1, 2, 3, 4, 5, 6];
+const formatScholarshipAmount = amount =>
+  amount === null ? 'Discretionary' : `₹${Number(amount).toLocaleString('en-IN')}`;
+
+export const SCHOLARSHIP_SLABS = SCHOLARSHIP_TEMPLATES.map(template => {
+  const slab = { ...template };
+  SCHOLARSHIP_SEMESTERS.forEach(semester => {
+    const sourceSemester = semester % 2 === 1 ? 1 : 2;
+    const amount = template[`sem${sourceSemester}`] ?? null;
+    slab[`sem${semester}`] = amount;
+    slab[`sem${semester}Display`] = amount === null
+      ? template[`sem${sourceSemester}Display`] || 'Discretionary'
+      : formatScholarshipAmount(amount);
+  });
+  return slab;
+});
 
 export const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
@@ -424,7 +547,7 @@ export default function FeeStructureView({ user }) {
 
   // Calculator state
   const [calcDept, setCalcDept] = useState('B.Com');
-  const [calcYear, setCalcYear] = useState('I');
+  const [calcSemester, setCalcSemester] = useState(1);
   const [calcBatch, setCalcBatch] = useState('2026-2027');
   const studentBatches = useStudentBatches();
   const batchOptions = useMemo(
@@ -433,7 +556,7 @@ export default function FeeStructureView({ user }) {
   );
   const [calcScholarship, setCalcScholarship] = useState('none');
   const [specialAmount, setSpecialAmount] = useState(5000);
-  const [calcPeriod, setCalcPeriod] = useState('year'); // 'year', 'sem1', 'sem2'
+  const [calcPeriod, setCalcPeriod] = useState('year');
 
   // Keep the selected batch aligned with the batches that actually exist.
   useEffect(() => {
@@ -443,53 +566,53 @@ export default function FeeStructureView({ user }) {
   }, [batchOptions, calcBatch]);
 
   // Lookups based on live synced clusters and admin departments
-  const currentCluster = clusters.find(c => {
-    if (!c.departments) return false;
-    const lowerCalc = (calcDept || '').toLowerCase();
-    return c.departments.some(d => {
-      const lowerD = (d || '').toLowerCase();
-      return lowerCalc === lowerD || lowerCalc.includes(lowerD) || lowerD.includes(lowerCalc);
-    });
-  }) || clusters[0] || {};
-  const registrationFee = Number(currentCluster.registrationFee) || 7000;
-  const baseSem1 = Number(currentCluster.sem1Fee) || 10000;
-  const baseSem2 = Number(currentCluster.sem2Fee) || 10000;
-
-  let sem1Payable = baseSem1;
-  let sem2Payable = baseSem2;
-  let scholarshipLabel = 'No Concession (Standard)';
-  let totalSavings = 0;
-
+  const calculatorDeptKey = normalizeDepartmentCodeKey(calcDept);
+  const currentCluster = clusters.find(cluster =>
+    normalizeDepartmentCodeKey(cluster.cluster) === calculatorDeptKey ||
+    cluster.departments?.some(department =>
+      normalizeDepartmentCodeKey(department) === calculatorDeptKey
+    )
+  ) || getDepartmentFixedFee(calcDept);
+  const registrationFee = Number(currentCluster.registrationFee ?? 7000);
   const currentSlab = scholarships.find(s => s.id === calcScholarship);
-  if (currentSlab) {
-    if (currentSlab.discountPercent === 100) {
-      sem1Payable = 0;
-      sem2Payable = 0;
-      scholarshipLabel = currentSlab.detail || `${currentSlab.criteria} (100% Scholarship)`;
-      totalSavings = baseSem1 + baseSem2;
-    } else if (currentSlab.discountPercent) {
-      const discPercent = currentSlab.discountPercent;
-      const sem1Disc = (baseSem1 * discPercent) / 100;
-      const sem2Disc = (baseSem2 * discPercent) / 100;
-      sem1Payable = Math.max(0, baseSem1 - sem1Disc);
-      sem2Payable = Math.max(0, baseSem2 - sem2Disc);
-      scholarshipLabel = `${discPercent}% Scholarship (${currentSlab.criteria})`;
-      totalSavings = sem1Disc + sem2Disc;
-    } else if (calcScholarship === 'special_scholar') {
-      const customDisc = Math.min(baseSem1 + baseSem2, Math.max(0, Number(specialAmount) || 0));
-      const perSemDisc = customDisc / 2;
-      sem1Payable = Math.max(0, baseSem1 - perSemDisc);
-      sem2Payable = Math.max(0, baseSem2 - perSemDisc);
-      scholarshipLabel = `Special Scholar Grant (₹${customDisc.toLocaleString()})`;
-      totalSavings = customDisc;
+  const selectedSemester = Number(calcSemester);
+  const yearFirstSemester = Math.floor((selectedSemester - 1) / 2) * 2 + 1;
+  const activeSemesters = calcPeriod === 'year'
+    ? [yearFirstSemester, yearFirstSemester + 1]
+    : [selectedSemester];
+  const isSpecialScholar = calcScholarship === 'special_scholar';
+  const baseFeeForSemester = semester => getClusterSemFee(currentCluster, semester);
+  const scholarshipLabel = currentSlab
+    ? (isSpecialScholar
+      ? 'Special Scholar Grant'
+      : `${currentSlab.discountPercent ?? 0}% Scholarship (${currentSlab.criteria})`)
+    : 'No Concession (Standard)';
+  const customGrant = isSpecialScholar
+    ? Math.min(
+      activeSemesters.reduce((sum, semester) => sum + baseFeeForSemester(semester), 0),
+      Math.max(0, Number(specialAmount) || 0)
+    )
+    : 0;
+  const perSemesterGrant = activeSemesters.length ? customGrant / activeSemesters.length : 0;
+  const semesterAmounts = activeSemesters.map(semester => {
+    const base = baseFeeForSemester(semester);
+    const configuredAmount = currentSlab?.[`sem${semester}`];
+    let payable = base;
+    if (isSpecialScholar) {
+      payable = Math.max(0, base - perSemesterGrant);
+    } else if (configuredAmount !== null && configuredAmount !== undefined && configuredAmount !== '') {
+      payable = Math.min(base, Math.max(0, Number(configuredAmount) || 0));
+    } else if (currentSlab?.discountPercent !== null && currentSlab?.discountPercent !== undefined) {
+      payable = Math.max(0, base * (1 - Number(currentSlab.discountPercent) / 100));
     }
-  }
-
-  // Calculate Net based on period
-  let periodReg = calcPeriod === 'sem2' ? 0 : registrationFee;
-  let periodSem1 = calcPeriod === 'sem2' ? 0 : sem1Payable;
-  let periodSem2 = calcPeriod === 'sem1' ? 0 : sem2Payable;
-  let periodTotalPayable = periodReg + periodSem1 + periodSem2;
+    return { semester, base, payable };
+  });
+  const totalSavings = semesterAmounts.reduce((sum, item) => sum + item.base - item.payable, 0);
+  const periodReg = activeSemesters.includes(1) ? registrationFee : 0;
+  const periodTotalPayable = periodReg + semesterAmounts.reduce((sum, item) => sum + item.payable, 0);
+  const periodLabel = calcPeriod === 'year'
+    ? `Academic Year ${yearFirstSemester}-${yearFirstSemester + 1}`
+    : `Semester ${selectedSemester}`;
 
   const handlePrintStructureSlip = () => {
     const printWin = window.open('', '_blank', 'width=800,height=900');
@@ -529,8 +652,8 @@ export default function FeeStructureView({ user }) {
         </div>
 
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:15px; background:#f1f5f9; padding:8px 12px; border-radius:6px;">
-          <div><strong>Candidate Department:</strong> ${calcDept} (UG 5-Dept Cluster)</div>
-          <div><strong>Period:</strong> ${calcPeriod === 'year' ? 'Full Academic Year' : (calcPeriod === 'sem1' ? 'Semester I Only' : 'Semester II Only')}</div>
+          <div><strong>Candidate Department:</strong> ${calcDept}</div>
+          <div><strong>Period:</strong> ${periodLabel}</div>
           <div><strong>Generated:</strong> ${new Date().toLocaleDateString('en-IN')}</div>
         </div>
 
@@ -540,14 +663,12 @@ export default function FeeStructureView({ user }) {
             <span>Registration Fee (Initial Enrollment)</span>
             <strong>₹${periodReg.toLocaleString()}</strong>
           </div>
-          <div class="quote-row">
-            <span>Semester I Tuition Fee (Base ₹${baseSem1.toLocaleString()})</span>
-            <strong>₹${periodSem1.toLocaleString()}</strong>
-          </div>
-          <div class="quote-row">
-            <span>Semester II Tuition Fee (Base ₹${baseSem2.toLocaleString()})</span>
-            <strong>₹${periodSem2.toLocaleString()}</strong>
-          </div>
+          ${semesterAmounts.map(item => `
+            <div class="quote-row">
+              <span>Semester ${item.semester} Tuition Fee (Base ₹${item.base.toLocaleString()})</span>
+              <strong>₹${item.payable.toLocaleString()}</strong>
+            </div>
+          `).join('')}
           <div class="quote-row" style="color: #166534;">
             <span>Scholarship / Concession Applied (${scholarshipLabel})</span>
             <strong>- ₹${totalSavings.toLocaleString()}</strong>
@@ -558,25 +679,25 @@ export default function FeeStructureView({ user }) {
           </div>
         </div>
 
-        <div class="sec-title">Approved UG Institutional Fee Matrix</div>
+        <div class="sec-title">Approved UG Institutional Fee Matrix (6 Semesters)</div>
         <table>
           <thead>
             <tr>
-              <th>Departments</th>
-              <th>Registration Fee</th>
-              <th>Semester I</th>
-              <th>Semester II</th>
-              <th>Total Annual Fee</th>
+              <th>Department</th>
+              <th>Reg. Fee</th>
+              ${PROGRAM_SEMESTERS.map(s => `<th>Sem ${s.roman}</th>`).join('')}
+              <th>Yr 1 Annual</th>
+              <th>6-Sem Total</th>
             </tr>
           </thead>
           <tbody>
             ${clusters.map(c => `
               <tr>
-                <td><strong>${c.departments.join(', ')}</strong></td>
-                <td>₹${Number(c.registrationFee).toLocaleString()}</td>
-                <td>₹${Number(c.sem1Fee).toLocaleString()}</td>
-                <td>₹${Number(c.sem2Fee).toLocaleString()}</td>
-                <td><strong>₹${Number(c.totalAnnualFee).toLocaleString()}</strong></td>
+                <td><strong>${(c.departments || [c.cluster]).join(', ')}</strong></td>
+                <td>₹${Number(c.registrationFee || 0).toLocaleString()}</td>
+                ${PROGRAM_SEMESTERS.map(s => `<td>₹${getClusterSemFee(c, s.num).toLocaleString()}</td>`).join('')}
+                <td><strong>₹${Number(c.totalAnnualFee || 0).toLocaleString()}</strong></td>
+                <td><strong>₹${getClusterProgramTotal(c).toLocaleString()}</strong></td>
               </tr>
             `).join('')}
           </tbody>
@@ -588,9 +709,7 @@ export default function FeeStructureView({ user }) {
             <tr>
               <th>Category</th>
               <th>Discount %</th>
-              <th>Sem I Fee</th>
-              <th>Sem II Fee</th>
-              <th>Status</th>
+              ${SCHOLARSHIP_SEMESTERS.map(semester => `<th>Sem ${semester} Fee</th>`).join('')}
             </tr>
           </thead>
           <tbody>
@@ -598,9 +717,7 @@ export default function FeeStructureView({ user }) {
               <tr>
                 <td>${s.criteria}</td>
                 <td>${s.discountPercent !== null ? s.discountPercent + '%' : 'Custom'}</td>
-                <td>${s.sem1Display}</td>
-                <td>${s.sem2Display}</td>
-                <td>${typeof s.savings === 'number' ? '₹' + s.savings.toLocaleString() : s.savings}</td>
+                ${SCHOLARSHIP_SEMESTERS.map(semester => `<td>${s[`sem${semester}Display`] || formatScholarshipAmount(s[`sem${semester}`] ?? null)}</td>`).join('')}
               </tr>
             `).join('')}
           </tbody>
@@ -697,81 +814,92 @@ export default function FeeStructureView({ user }) {
         <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-blue-500/10 rounded-full blur-2xl pointer-events-none"></div>
       </div>
 
-      {/* 2. FIVE UG DEPARTMENTS MATRIX CARDS */}
+      {/* 2. UG DEPARTMENTS MATRIX CARDS */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Building2 className="w-5 h-5 text-blue-600" />
-              <span>UG 5 Departments Fee Schedule</span>
+              <span>UG Departments Fee Schedule (6 Semesters)</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">Approved annual fees and semester distribution</p>
+            <p className="text-xs text-slate-500 mt-0.5">Approved registration and semester I–VI fee distribution</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
-              5 Core UG Programs
+              {clusters.length} UG Programs
             </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {clusters.map((cluster, i) => (
-            <div
-              key={i}
-              className={`bg-white rounded-3xl border ${cluster.borderColor || 'border-slate-200'} p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between`}
-            >
-              <div className="space-y-4">
-                {/* Cluster Header */}
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    {cluster.cluster}
-                  </span>
-                  <span className="px-3 py-1 rounded-xl text-xs font-extrabold text-blue-700 bg-blue-50 border border-blue-200">
-                    ₹{Number(cluster.totalAnnualFee).toLocaleString()} / Year
-                  </span>
-                </div>
-
-                {/* Department Names Pills */}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {cluster.departments.map(dept => (
-                    <span
-                      key={dept}
-                      className="px-3 py-1.5 rounded-xl font-extrabold text-xs bg-slate-900 text-white shadow-2xs"
-                    >
-                      {dept}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+          {clusters.map((cluster, i) => {
+            const programTotal = getClusterProgramTotal(cluster);
+            return (
+              <div
+                key={i}
+                className={`bg-white rounded-3xl border ${cluster.borderColor || 'border-slate-200'} p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between`}
+              >
+                <div className="space-y-4">
+                  {/* Cluster Header */}
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      {cluster.cluster}
                     </span>
-                  ))}
-                </div>
-                <div className="text-xs text-slate-500 space-y-1">
-                  {cluster.deptNames.map((n, idx) => (
-                    <p key={idx}>• {n}</p>
-                  ))}
+                    <span className="px-3 py-1 rounded-xl text-xs font-extrabold text-blue-700 bg-blue-50 border border-blue-200">
+                      ₹{Number(cluster.totalAnnualFee).toLocaleString()} / Year
+                    </span>
+                  </div>
+
+                  {/* Department Names Pills */}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(cluster.departments || [cluster.cluster]).map(dept => (
+                      <span
+                        key={dept}
+                        className="px-3 py-1.5 rounded-xl font-extrabold text-xs bg-slate-900 text-white shadow-2xs"
+                      >
+                        {dept}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="text-xs text-slate-500 space-y-1">
+                    {(cluster.deptNames || []).map((n, idx) => (
+                      <p key={idx}>• {n}</p>
+                    ))}
+                  </div>
+
+                  {/* Registration + 6 Semesters Fee Breakdown Grid */}
+                  <div className="space-y-2.5 pt-3 border-t border-slate-100 text-center">
+                    <div className="p-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 flex items-center justify-between px-4">
+                      <span className="text-[10px] font-bold text-blue-700 uppercase">Registration Fee</span>
+                      <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.registrationFee || 0).toLocaleString()}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {PROGRAM_SEMESTERS.map(sem => (
+                        <div key={sem.num} className="p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Sem {sem.roman}</span>
+                          <span className="text-xs font-extrabold text-slate-900 font-mono">
+                            ₹{getClusterSemFee(cluster, sem.num).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Fee Breakdown Grid */}
-                <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-center">
-                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Registration</span>
-                    <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.registrationFee).toLocaleString()}</span>
+                {/* Total Card Footer */}
+                <div className="mt-5 pt-4 border-t border-slate-100 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-600">Year I Payable:</span>
+                    <span className="text-base font-black text-slate-900 font-mono">₹{Number(cluster.totalAnnualFee || 0).toLocaleString()}</span>
                   </div>
-                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Semester I</span>
-                    <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.sem1Fee).toLocaleString()}</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Semester II</span>
-                    <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.sem2Fee).toLocaleString()}</span>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-500">Total 6-Sem Program Fee:</span>
+                    <span className="font-extrabold text-indigo-700 font-mono">₹{programTotal.toLocaleString()}</span>
                   </div>
                 </div>
               </div>
-
-              {/* Total Card Footer */}
-              <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600">Total Annual Payable:</span>
-                <span className="text-lg font-black text-slate-900 font-mono">₹{Number(cluster.totalAnnualFee).toLocaleString()}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -799,8 +927,9 @@ export default function FeeStructureView({ user }) {
                 <th className="py-3 px-4 rounded-l-xl">Eligibility Criteria</th>
                 <th className="py-3 px-4">Scholarship Detail</th>
                 <th className="py-3 px-4 text-center">Discount %</th>
-                <th className="py-3 px-4 text-right">Sem I Fee</th>
-                <th className="py-3 px-4 text-right">Sem II Fee</th>
+                {SCHOLARSHIP_SEMESTERS.map(semester => (
+                  <th key={semester} className="py-3 px-4 text-right">Sem {semester} Fee</th>
+                ))}
                 <th className="py-3 px-4 text-right rounded-r-xl">Annual Savings</th>
               </tr>
             </thead>
@@ -820,12 +949,11 @@ export default function FeeStructureView({ user }) {
                       {slab.discountPercent !== null ? `${slab.discountPercent}%` : 'Custom (?)'}
                     </span>
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-800">
-                    {slab.sem1Display}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-800">
-                    {slab.sem2Display}
-                  </td>
+                  {SCHOLARSHIP_SEMESTERS.map(semester => (
+                    <td key={semester} className="py-3.5 px-4 text-right font-mono font-bold text-slate-800">
+                      {slab[`sem${semester}Display`] || formatScholarshipAmount(slab[`sem${semester}`] ?? null)}
+                    </td>
+                  ))}
                   <td className="py-3.5 px-4 text-right font-mono font-black text-emerald-600">
                     {typeof slab.savings === 'number' ? `₹${slab.savings.toLocaleString()}` : slab.savings}
                   </td>
@@ -938,17 +1066,17 @@ export default function FeeStructureView({ user }) {
               </select>
             </div>
 
-            {/* Year Filter */}
+            {/* Semester Selection */}
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5">Year</label>
+              <label className="block text-slate-700 font-bold mb-1.5">Semester</label>
               <select
-                value={calcYear}
-                onChange={(e) => setCalcYear(e.target.value)}
+                value={calcSemester}
+                onChange={(e) => setCalcSemester(Number(e.target.value))}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-bold focus:bg-white focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
               >
-                <option value="I">I Year</option>
-                <option value="II">II Year</option>
-                <option value="III">III Year</option>
+                {SCHOLARSHIP_SEMESTERS.map(semester => (
+                  <option key={semester} value={semester}>Semester {semester}</option>
+                ))}
               </select>
             </div>
 
@@ -990,11 +1118,10 @@ export default function FeeStructureView({ user }) {
               <label className="block text-slate-700 font-bold mb-1.5">
                 Payment Period
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {[
                   { id: 'year', label: 'Full Year' },
-                  { id: 'sem1', label: 'Semester I' },
-                  { id: 'sem2', label: 'Semester II' }
+                  { id: 'semester', label: `Semester ${selectedSemester}` }
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -1012,7 +1139,7 @@ export default function FeeStructureView({ user }) {
             </div>
 
             {/* Special scholarship amount input if selected */}
-            {calcScholarship === 'special_scholar' && (
+            {isSpecialScholar && (
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5">
                   Special Scholar Grant (₹)
@@ -1038,24 +1165,18 @@ export default function FeeStructureView({ user }) {
           </div>
 
           <div className="space-y-2.5 text-xs">
-            {calcPeriod !== 'sem2' && (
+            {periodReg > 0 && (
               <div className="flex justify-between text-slate-600">
                 <span>Registration Fee:</span>
                 <span className="font-bold text-slate-900 font-mono">₹{periodReg.toLocaleString()}</span>
               </div>
             )}
-            {calcPeriod !== 'sem2' && (
-              <div className="flex justify-between text-slate-600">
-                <span>Semester I Fee:</span>
-                <span className="font-bold text-slate-900 font-mono">₹{periodSem1.toLocaleString()}</span>
+            {semesterAmounts.map(item => (
+              <div key={item.semester} className="flex justify-between text-slate-600">
+                <span>Semester {item.semester} Fee:</span>
+                <span className="font-bold text-slate-900 font-mono">₹{item.payable.toLocaleString()}</span>
               </div>
-            )}
-            {calcPeriod !== 'sem1' && (
-              <div className="flex justify-between text-slate-600">
-                <span>Semester II Fee:</span>
-                <span className="font-bold text-slate-900 font-mono">₹{periodSem2.toLocaleString()}</span>
-              </div>
-            )}
+            ))}
 
             {totalSavings > 0 && (
               <div className="flex justify-between text-emerald-700 font-semibold bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
@@ -1067,7 +1188,7 @@ export default function FeeStructureView({ user }) {
 
           <div className="pt-4 border-t border-blue-200">
             <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-              Net Payable ({calcPeriod === 'year' ? 'Annual' : calcPeriod === 'sem1' ? 'Sem 1' : 'Sem 2'}):
+              Net Payable ({periodLabel}):
             </span>
             <div className="flex items-center justify-between">
               <span className="text-2xl font-black text-blue-900 font-mono">
@@ -1219,79 +1340,67 @@ export default function FeeStructureView({ user }) {
                 <div className="grid grid-cols-1 gap-4">
                   {editClusters.map((cluster, cIdx) => {
                     const reg = Number(cluster.registrationFee) || 0;
-                    const s1 = Number(cluster.sem1Fee) || 0;
-                    const s2 = Number(cluster.sem2Fee) || 0;
-                    const total = reg + s1 + s2;
+                    const s1 = getClusterSemFee(cluster, 1);
+                    const s2 = getClusterSemFee(cluster, 2);
+                    const totalAnnual = reg + s1 + s2;
+                    const totalProgram = getClusterProgramTotal(cluster);
+
+                    const updateClusterFee = (field, rawValue) => {
+                      const val = Math.max(0, Number(rawValue) || 0);
+                      setEditClusters(prev => {
+                        const copy = [...prev];
+                        const updated = { ...copy[cIdx], [field]: val };
+                        const nextReg = Number(updated.registrationFee) || 0;
+                        const nextS1 = getClusterSemFee(updated, 1);
+                        const nextS2 = getClusterSemFee(updated, 2);
+                        updated.totalAnnualFee = nextReg + nextS1 + nextS2;
+                        updated.totalProgramFee = getClusterProgramTotal(updated);
+                        copy[cIdx] = updated;
+                        return copy;
+                      });
+                    };
 
                     return (
                       <div key={cIdx} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <span className="text-xs font-black text-slate-900">{cluster.cluster}</span>
-                            <span className="ml-2 text-[11px] text-slate-500">({cluster.departments.join(', ')})</span>
+                            <span className="ml-2 text-[11px] text-slate-500">({(cluster.departments || [cluster.cluster]).join(', ')})</span>
                           </div>
-                          <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 font-mono">
-                            Total: ₹{total.toLocaleString()} / Year
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-extrabold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 font-mono">
+                              Yr 1: ₹{totalAnnual.toLocaleString()} / Year
+                            </span>
+                            <span className="text-xs font-extrabold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 font-mono">
+                              6 Sems: ₹{totalProgram.toLocaleString()}
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-[11px] font-bold text-slate-600 mb-1">Registration Fee (₹)</label>
                             <input
                               type="number"
                               min={0}
-                              value={cluster.registrationFee}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setEditClusters(prev => {
-                                  const copy = [...prev];
-                                  copy[cIdx].registrationFee = val;
-                                  copy[cIdx].totalAnnualFee = val + copy[cIdx].sem1Fee + copy[cIdx].sem2Fee;
-                                  return copy;
-                                });
-                              }}
+                              value={cluster.registrationFee ?? 0}
+                              onChange={(e) => updateClusterFee('registrationFee', e.target.value)}
                               className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
                             />
                           </div>
 
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Semester I Fee (₹)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={cluster.sem1Fee}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setEditClusters(prev => {
-                                  const copy = [...prev];
-                                  copy[cIdx].sem1Fee = val;
-                                  copy[cIdx].totalAnnualFee = copy[cIdx].registrationFee + val + copy[cIdx].sem2Fee;
-                                  return copy;
-                                });
-                              }}
-                              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Semester II Fee (₹)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={cluster.sem2Fee}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setEditClusters(prev => {
-                                  const copy = [...prev];
-                                  copy[cIdx].sem2Fee = val;
-                                  copy[cIdx].totalAnnualFee = copy[cIdx].registrationFee + copy[cIdx].sem1Fee + val;
-                                  return copy;
-                                });
-                              }}
-                              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
-                            />
-                          </div>
+                          {PROGRAM_SEMESTERS.map(sem => (
+                            <div key={sem.key}>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Semester {sem.roman} Fee (₹)</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={cluster[sem.key] ?? getClusterSemFee(cluster, sem.num)}
+                                onChange={(e) => updateClusterFee(sem.key, e.target.value)}
+                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
+                              />
+                            </div>
+                          ))}
                         </div>
                       </div>
                     );
@@ -1306,57 +1415,76 @@ export default function FeeStructureView({ user }) {
                   <span>2. Merit & Welfare Scholarship Discount Slabs</span>
                 </h4>
 
-                <div className="space-y-2.5">
-                  {editScholarships.map((slab, sIdx) => (
-                    <div key={slab.id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-bold text-slate-900">{slab.criteria}</span>
-                        <p className="text-[10.5px] text-slate-500 truncate">{slab.detail}</p>
-                      </div>
-
-                      <div className="flex items-center gap-3 shrink-0">
-                        {slab.discountPercent !== null && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-slate-500">Discount:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={slab.discountPercent}
-                              onChange={(e) => {
-                                const pct = Number(e.target.value);
-                                setEditScholarships(prev => {
-                                  const copy = [...prev];
-                                  copy[sIdx].discountPercent = pct;
-                                  return copy;
-                                });
-                              }}
-                              className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 text-center focus:outline-none focus:border-blue-600"
-                            />
-                            <span className="text-xs font-bold text-slate-600">%</span>
-                          </div>
-                        )}
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-500">Sem I Display:</span>
-                          <input
-                            type="text"
-                            value={slab.sem1Display}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setEditScholarships(prev => {
-                                const copy = [...prev];
-                                copy[sIdx].sem1Display = val;
-                                copy[sIdx].sem2Display = val;
-                                return copy;
-                              });
-                            }}
-                            className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <p className="text-[11px] text-slate-500">
+                  These scholarship slabs apply across departments. Configure the payable amount for each semester.
+                </p>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full min-w-[1050px] text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-600 text-[10px] uppercase">
+                        <th className="p-2 text-left">Scholarship Slab</th>
+                        <th className="p-2 text-left">Discount %</th>
+                        {SCHOLARSHIP_SEMESTERS.map(semester => (
+                          <th key={semester} className="p-2 text-left">Sem {semester} Payable (₹)</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {editScholarships.map((slab, sIdx) => (
+                        <tr key={slab.id} className="bg-white">
+                          <td className="p-2 min-w-44">
+                            <span className="font-bold text-slate-900">{slab.criteria}</span>
+                            <p className="text-[10px] text-slate-500">{slab.detail}</p>
+                          </td>
+                          <td className="p-2">
+                            {slab.discountPercent !== null ? (
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={slab.discountPercent}
+                                onChange={(e) => {
+                                  const pct = e.target.value === '' ? null : Number(e.target.value);
+                                  setEditScholarships(prev => {
+                                    const copy = [...prev];
+                                    copy[sIdx].discountPercent = pct;
+                                    return copy;
+                                  });
+                                }}
+                                className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-900 text-center"
+                                aria-label={`${slab.criteria} discount percent`}
+                              />
+                            ) : 'Custom'}
+                          </td>
+                          {SCHOLARSHIP_SEMESTERS.map(semester => {
+                            const field = `sem${semester}`;
+                            const amount = slab[field];
+                            return (
+                              <td key={semester} className="p-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={amount ?? ''}
+                                  placeholder="Custom"
+                                  onChange={(e) => {
+                                    const value = e.target.value === '' ? null : Math.max(0, Number(e.target.value));
+                                    setEditScholarships(prev => {
+                                      const copy = [...prev];
+                                      copy[sIdx][field] = value;
+                                      copy[sIdx][`${field}Display`] = formatScholarshipAmount(value);
+                                      return copy;
+                                    });
+                                  }}
+                                  className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 font-mono font-bold text-slate-900"
+                                  aria-label={`${slab.criteria} semester ${semester} payable amount`}
+                                />
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 

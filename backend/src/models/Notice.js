@@ -32,4 +32,6 @@ const noticeSchema = new mongoose.Schema({
   collection: 'Notices'
 });
 
+noticeSchema.index({ pinned: -1, createdAt: -1 });
+
 module.exports = mongoose.model('Notice', noticeSchema, 'Notices');

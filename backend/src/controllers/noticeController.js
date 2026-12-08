@@ -19,7 +19,9 @@ exports.getNotices = async (req, res) => {
       ];
     }
 
-    const notices = await Notice.find(filter).sort({ pinned: -1, createdAt: -1 });
+    const notices = await Notice.find(filter)
+      .sort({ pinned: -1, createdAt: -1 })
+      .allowDiskUse(true);
     res.status(200).json({ success: true, count: notices.length, notices });
   } catch (error) {
     console.error('Error fetching notices:', error);

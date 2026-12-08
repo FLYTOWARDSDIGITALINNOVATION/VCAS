@@ -1,4 +1,100 @@
 const Department = require('../models/Department');
+const Staff = require('../models/Staff');
+const Student = require('../models/Student');
+const Subject = require('../models/Subject');
+
+const normalizeDeptToken = (value = '') =>
+  String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const resolveCanonicalDepartment = (value = '') => {
+  const clean = normalizeDeptToken(value);
+  if (!clean) return '';
+  if (clean.includes('criminology') || clean.includes('forensic') || clean === 'cfs' || clean === 'cafs' || clean === 'bsccfs' || clean === 'bsccafs') return 'criminology';
+  if (clean.includes('artificialintelligence') || clean === 'ai' || clean === 'bscai') return 'ai';
+  if (clean.includes('computerscience') || clean === 'cs' || clean === 'bsccs') return 'cs';
+  if (clean.includes('commerce') || clean === 'bcom' || clean === 'mcom' || clean === 'c') return 'commerce';
+  if (clean.includes('management') || clean.includes('businessadministration') || clean === 'bba' || clean === 'mba' || clean === 'm') return 'management';
+  if (clean.includes('microbiology') || clean === 'bm' || clean === 'bscmicrobiology' || clean === 'bscmb') return 'microbiology';
+  if (clean.includes('physicaleducation') || clean === 'be' || clean === 'bscpe' || clean === 'bpe' || clean === 'bped') return 'physicaleducation';
+  if (clean === 'english' || clean.includes('baenglish')) return 'english';
+  if (clean === 'tamil' || clean.includes('batamil')) return 'tamil';
+  if (clean.includes('math')) return 'mathematics';
+  if (clean === 'physics' || clean.includes('bscphysics')) return 'physics';
+  if (clean === 'chemistry' || clean.includes('bscchemistry')) return 'chemistry';
+  return '';
+};
+
+const matchesDepartment = (recordDeptValue, dept) => {
+  const recClean = normalizeDeptToken(recordDeptValue);
+  if (!recClean) return false;
+
+  const deptNameClean = normalizeDeptToken(dept?.name);
+  const deptCodeClean = normalizeDeptToken(dept?.code);
+
+  const recCanon = resolveCanonicalDepartment(recordDeptValue);
+  const deptCanon = resolveCanonicalDepartment(dept?.name) || resolveCanonicalDepartment(dept?.code);
+
+  if (recCanon && deptCanon) {
+    return recCanon === deptCanon;
+  }
+
+  if (recClean === deptNameClean || (deptCodeClean && recClean === deptCodeClean)) {
+    return true;
+  }
+
+  if (deptNameClean.length >= 4 && recClean.length >= 4) {
+    return recClean.includes(deptNameClean) || deptNameClean.includes(recClean);
+  }
+
+  return false;
+};
+
+const enrichDepartments = async (deptDocs = []) => {
+  if (!Array.isArray(deptDocs) || deptDocs.length === 0) return [];
+
+  const [staffList, studentList, subjectList] = await Promise.all([
+    Staff.find({}, 'name email phone department role designation status').lean().catch(() => []),
+    Student.find({}, 'department course courseAdmitted').lean().catch(() => []),
+    Subject.find({}, 'code name department').lean().catch(() => [])
+  ]);
+
+  return deptDocs.map(doc => {
+    const dept = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+
+    const matchedStaff = staffList.filter(s => matchesDepartment(s.department, dept));
+    const matchedStudents = studentList.filter(st =>
+      matchesDepartment(st.department, dept) ||
+      ((!st.department || st.department === 'General') &&
+        (matchesDepartment(st.course, dept) || matchesDepartment(st.courseAdmitted, dept)))
+    );
+    const matchedSubjects = subjectList.filter(sub => matchesDepartment(sub.department, dept));
+
+    const directCourses = Array.isArray(dept.coursesList) ? dept.coursesList : [];
+    const directCodes = new Set(
+      directCourses.map(c => String(c.code || '').trim().toUpperCase()).filter(Boolean)
+    );
+    const extraSubjectCount = matchedSubjects.filter(sub => {
+      const code = String(sub.code || '').trim().toUpperCase();
+      return !code || !directCodes.has(code);
+    }).length;
+    const totalSubjects = directCourses.length + extraSubjectCount;
+
+    const liveHod = matchedStaff.find(s =>
+      !/test/i.test(s.name || '') &&
+      (/hod/i.test(s.role || '') || /\bhod\b|head of (the )?department/i.test(s.designation || ''))
+    );
+
+    return {
+      ...dept,
+      hod: (liveHod && liveHod.name) ? liveHod.name : (dept.hod || ''),
+      hodEmail: (liveHod && liveHod.email) ? liveHod.email : (dept.hodEmail || ''),
+      hodPhone: (liveHod && liveHod.phone) ? liveHod.phone : (dept.hodPhone || ''),
+      facultyCount: matchedStaff.length > 0 ? matchedStaff.length : (Number(dept.facultyCount) || 0),
+      studentCount: matchedStudents.length > 0 ? matchedStudents.length : (Number(dept.studentCount) || 0),
+      courseCount: totalSubjects > 0 ? totalSubjects : (Number(dept.courseCount) || 0)
+    };
+  });
+};
 
 // @desc    Get all departments
 // @route   GET /api/departments
@@ -16,7 +112,8 @@ exports.getAllDepartments = async (req, res) => {
       ];
     }
 
-    const departments = await Department.find(filter).sort({ name: 1 });
+    const rawDepartments = await Department.find(filter).sort({ name: 1 });
+    const departments = await enrichDepartments(rawDepartments);
 
     res.status(200).json({
       success: true,
@@ -46,9 +143,11 @@ exports.getDepartmentById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Department not found.' });
     }
 
+    const [enriched] = await enrichDepartments([dept]);
+
     res.status(200).json({
       success: true,
-      data: dept
+      data: enriched
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

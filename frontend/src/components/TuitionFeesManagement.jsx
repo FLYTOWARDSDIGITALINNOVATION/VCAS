@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
-import { getDepartmentFixedFee } from './FeeStructureView';
+import { getDepartmentFixedFee, getClusterSemFee, normalizeDepartmentCodeKey, UG_FEE_STRUCTURE, SCHOLARSHIP_SLABS } from './FeeStructureView';
 import { FileText, Save, Info, Award, Building2, CheckCircle2, Sparkles, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
 
@@ -17,6 +17,10 @@ export default function TuitionFeesManagement({
   const [concessionCategory, setConcessionCategory] = useState('none');
   const [isCustomStudent, setIsCustomStudent] = useState(false);
   const [adminDepartments, setAdminDepartments] = useState([]);
+  const [feeStructure, setFeeStructure] = useState({
+    clusters: UG_FEE_STRUCTURE,
+    scholarships: SCHOLARSHIP_SLABS
+  });
   const [studentSearchTerm, setStudentSearchTerm] = useState('');
   const [tableSearchTerm, setTableSearchTerm] = useState('');
   const [tableDeptFilter, setTableDeptFilter] = useState('All');
@@ -34,6 +38,33 @@ export default function TuitionFeesManagement({
         }
       })
       .catch(err => console.warn('Could not fetch admin departments in tuition fees:', err));
+  }, []);
+
+  useEffect(() => {
+    const loadFeeStructure = () => {
+      fetch(`${API_BASE}/fee-structure`)
+        .then(res => res.json())
+        .then(json => {
+          if (json.success && json.data) {
+            setFeeStructure({
+              clusters: Array.isArray(json.data.clusters) && json.data.clusters.length > 0
+                ? json.data.clusters
+                : UG_FEE_STRUCTURE,
+              scholarships: Array.isArray(json.data.scholarships) && json.data.scholarships.length > 0
+                ? json.data.scholarships
+                : SCHOLARSHIP_SLABS
+            });
+          }
+        })
+        .catch(err => console.warn('Could not fetch fee structure in tuition fees:', err));
+    };
+    loadFeeStructure();
+    window.addEventListener('vcas_feestructure_updated', loadFeeStructure);
+    window.addEventListener('storage', loadFeeStructure);
+    return () => {
+      window.removeEventListener('vcas_feestructure_updated', loadFeeStructure);
+      window.removeEventListener('storage', loadFeeStructure);
+    };
   }, []);
 
   const normalizeDeptText = (value = '') => String(value || '').trim().toLowerCase().replace(/[^a-z]/g, '');
@@ -124,28 +155,41 @@ export default function TuitionFeesManagement({
     return directMatch?.name || directMatch?.code || raw;
   };
 
-  // Auto-calculate fee based on department, component, and scholarship slab
+  const calculateTuitionAmount = (targetDept, component, concession, academicYear = 'I') => {
+    const fixedInfo = getDepartmentFixedFee(targetDept);
+    const targetKey = normalizeDepartmentCodeKey(targetDept);
+    const configuredCluster = feeStructure.clusters.find(cluster =>
+      normalizeDepartmentCodeKey(cluster.cluster) === targetKey ||
+      cluster.departments?.some(dep => normalizeDepartmentCodeKey(dep) === targetKey)
+    ) || fixedInfo;
+    const registrationFee = Number(configuredCluster?.registrationFee ?? fixedInfo.registrationFee);
+    const scholarship = feeStructure.scholarships.find(slab => slab.id === concession);
+    const payableForSemester = semester => {
+      const base = getClusterSemFee(configuredCluster, semester);
+      const configuredAmount = scholarship?.[`sem${semester}`];
+      if (configuredAmount !== null && configuredAmount !== undefined && configuredAmount !== '') {
+        return Math.min(base, Math.max(0, Number(configuredAmount) || 0));
+      }
+      if (scholarship?.discountPercent !== null && scholarship?.discountPercent !== undefined) {
+        return Math.max(0, base * (1 - Number(scholarship.discountPercent) / 100));
+      }
+      return concession === 'special_scholar' ? Math.max(0, base - 5000) : base;
+    };
+
+    if (component === 'Reg') return registrationFee;
+    if (component === 'FullYear') {
+      const firstSemester = academicYear === 'II' ? 3 : academicYear === 'III' ? 5 : 1;
+      const semesterTotal = payableForSemester(firstSemester) + payableForSemester(firstSemester + 1);
+      return semesterTotal + (firstSemester === 1 ? registrationFee : 0);
+    }
+    const semester = Number(String(component).replace('Sem', ''));
+    return semester >= 1 && semester <= 6 ? payableForSemester(semester) : 0;
+  };
+
+  // Auto-calculate fee using the synchronized department and scholarship schedules.
   const handleCalculateFee = (selectedCourse, component, concession, explicitDepartment = null) => {
     const targetDept = explicitDepartment || entryFormData.department || selectedCourse;
-    const fixedInfo = getDepartmentFixedFee(targetDept || selectedCourse);
-    const regFee = fixedInfo.registrationFee;
-    const baseSemFee = fixedInfo.sem1Fee;
-
-    let semPayable = baseSemFee;
-    if (concession === 'marks_550') semPayable = 0;
-    else if (concession === 'marks_500') semPayable = 2500;
-    else if (concession === 'marks_450') semPayable = 5000;
-    else if (concession === 'marks_400') semPayable = 7500;
-    else if (concession === 'single_parent') semPayable = 7500;
-    else if (concession === 'disabled') semPayable = 7500;
-    else if (concession === 'special') semPayable = 5000;
-
-    let total = 0;
-    if (component === 'Reg') total = regFee;
-    else if (component === 'Sem1') total = semPayable;
-    else if (component === 'Sem2') total = semPayable;
-    else if (component === 'FullYear') total = regFee + (semPayable * 2);
-
+    const total = calculateTuitionAmount(targetDept, component, concession, entryFormData.year);
     const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
     const bookNum = parseFloat(entryFormData.bookFee) || 0;
     const fineNum = parseFloat(entryFormData.fine) || 0;
@@ -153,8 +197,6 @@ export default function TuitionFeesManagement({
     const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== '' && entryFormData.paidAmount !== '0'
       ? parseFloat(entryFormData.paidAmount) || 0
       : 0;
-    const nextDepartment = explicitDepartment || entryFormData.department || selectedCourse;
-
     setEntryFormData(prev => ({
       ...prev,
       course: selectedCourse,
@@ -211,20 +253,13 @@ export default function TuitionFeesManagement({
       const rawDept = found.department || found.course || '';
       const departmentValue = getDepartmentSelectionValue(rawDept);
       const selectedCourseCode = getCourseCodeFromDepartment(departmentValue);
-      const fixedInfo = getDepartmentFixedFee(rawDept || departmentValue || selectedCourseCode);
-
-      const regFee = fixedInfo.registrationFee;
-      const baseSemFee = fixedInfo.sem1Fee;
-      let semPayable = baseSemFee;
-      if (concessionCategory === 'marks_550') semPayable = 0;
-      else if (concessionCategory === 'marks_500') semPayable = 2500;
-      else if (concessionCategory === 'marks_450') semPayable = 5000;
-      else if (concessionCategory === 'marks_400') semPayable = 7500;
-      else if (concessionCategory === 'single_parent') semPayable = 7500;
-      else if (concessionCategory === 'disabled') semPayable = 7500;
-      else if (concessionCategory === 'special') semPayable = 5000;
-
-      const calcAmt = feeComponent === 'Reg' ? regFee : (feeComponent === 'FullYear' ? regFee + (semPayable * 2) : semPayable);
+      const studentYear = found.year || entryFormData.year || 'I';
+      const calcAmt = calculateTuitionAmount(
+        rawDept || departmentValue || selectedCourseCode,
+        feeComponent,
+        concessionCategory,
+        studentYear
+      );
       const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
       const bookNum = parseFloat(entryFormData.bookFee) || 0;
       const fineNum = parseFloat(entryFormData.fine) || 0;
@@ -244,7 +279,7 @@ export default function TuitionFeesManagement({
         course: selectedCourseCode,
         department: departmentValue,
         batch: studentBatch,
-        year: found.year || prev.year || 'I',
+        year: studentYear,
         academicYear: found.academicYear || prev.academicYear || '2025 - 2026',
         amount: String(calcAmt),
         totalAmount: String(totalPayable),
@@ -696,10 +731,11 @@ export default function TuitionFeesManagement({
                   onChange={onComponentChange}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
-                  <option value="Sem1">Semester I Fee (Base ₹10,000)</option>
-                  <option value="Sem2">Semester II Fee (Base ₹10,000)</option>
-                  <option value="Reg">Registration Fee (Commerce/BBA: ₹7,000 • CS/AI/CFS: ₹8,000)</option>
-                  <option value="FullYear">Full Academic Year (Commerce/BBA: ₹27,000 • CS/AI/CFS: ₹28,000)</option>
+                  {[1, 2, 3, 4, 5, 6].map(semester => (
+                    <option key={semester} value={`Sem${semester}`}>Semester {semester} Fee</option>
+                  ))}
+                  <option value="Reg">Registration Fee</option>
+                  <option value="FullYear">Full Academic Year</option>
                 </select>
               </div>
 
@@ -714,13 +750,11 @@ export default function TuitionFeesManagement({
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
                   <option value="none">No Scholarship (Full Base Fee)</option>
-                  <option value="marks_550">Marks &gt; 550 (100% Scholarship - Free Tuition ₹0)</option>
-                  <option value="marks_500">Marks &gt; 500 (75% Scholarship - Sem Fee ₹2,500)</option>
-                  <option value="marks_450">Marks &gt; 450 (50% Scholarship - Sem Fee ₹5,000)</option>
-                  <option value="marks_400">Marks &gt; 400 (25% Scholarship - Sem Fee ₹7,500)</option>
-                  <option value="single_parent">Single Parent Quota (25% Concession - Sem Fee ₹7,500)</option>
-                  <option value="disabled">Disabled / Inclusion Quota (25% Concession - Sem Fee ₹7,500)</option>
-                  <option value="special">Special Scholar (Discretionary Allowance)</option>
+                  {feeStructure.scholarships.map(slab => (
+                    <option key={slab.id} value={slab.id}>
+                      {slab.criteria} ({slab.discountPercent !== null ? `${slab.discountPercent}%` : 'Discretionary'})
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
