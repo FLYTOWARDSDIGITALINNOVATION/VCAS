@@ -51,10 +51,21 @@ exports.getPlansByStaff = async (req, res) => {
 exports.getAllPlans = async (req, res) => {
   try {
     const filter = {};
-    if (req.query.department) filter.department = req.query.department;
+    const departmentQuery = String(req.query.department || '').trim();
     if (req.query.academicYear) filter.academicYear = req.query.academicYear;
     if (req.query.staffId) filter.staffId = req.query.staffId;
-    const plans = await CoursePlan.find(filter).sort({ department: 1, subjectName: 1 });
+    let plans = await CoursePlan.find(filter).sort({ department: 1, subjectName: 1 }).lean();
+
+    if (departmentQuery) {
+      const requestedDepartment = normalizeText(departmentQuery);
+      plans = plans.filter((plan) => {
+        const planDepartment = normalizeText(plan.department);
+        return planDepartment === requestedDepartment ||
+          planDepartment.includes(requestedDepartment) ||
+          requestedDepartment.includes(planDepartment);
+      });
+    }
+
     res.json({ success: true, count: plans.length, data: plans });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

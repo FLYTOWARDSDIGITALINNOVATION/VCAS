@@ -327,7 +327,6 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
         <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 leading-tight uppercase">
           VIVEKANANDA COLLEGE OF ARTS & SCIENCE
         </h1>
-        <p className="text-[11px] text-blue-600 font-bold mt-0.5">Vellalankulam Campus Automation • VCAS Portal</p>
       </div>
 
       {/* ── TOP-LEVEL PORTAL SELECTOR: STUDENT vs FACULTY/ADMIN ──── */}

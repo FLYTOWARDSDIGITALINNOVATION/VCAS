@@ -135,6 +135,11 @@ export default function StaffCoursePlan({ staffUser }) {
   const staffId = staffUser?.staffId || staffUser?._id || staffUser?.id || staffUser?.username || 'STF001';
   const staffName = staffUser?.name || staffUser?.fullName || 'Faculty Member';
   const department = staffUser?.department || staffUser?.dept || 'Computer Science';
+  const isHod = Boolean(
+    staffUser?.isHod ||
+    String(staffUser?.role || '').toUpperCase().includes('HOD') ||
+    String(staffUser?.designation || '').toUpperCase().includes('HOD')
+  );
 
   const [activeTab, setActiveTab] = useState('course_plan'); // 'course_plan' | 'portion_completion'
   const [coursePlans, setCoursePlans] = useState([]);
@@ -143,6 +148,9 @@ export default function StaffCoursePlan({ staffUser }) {
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const selectedPlan = coursePlans.find(plan => plan._id === selectedPlanId);
+  const canEditSelectedPlan = selectedPlanId === 'NEW' || !isHod ||
+    String(selectedPlan?.staffId || '').trim().toUpperCase() === String(staffId || '').trim().toUpperCase();
 
   // Clean empty plan state - boxes start completely empty for staff to add
   const createEmptyPlan = () => ({
@@ -211,7 +219,11 @@ export default function StaffCoursePlan({ staffUser }) {
   const fetchPlans = async (targetIdToSelect) => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/api/course-plans/${staffId}`);
+      const res = await fetch(
+        isHod
+          ? `${API_BASE}/api/course-plans?department=${encodeURIComponent(department)}`
+          : `${API_BASE}/api/course-plans/${staffId}`
+      );
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         setCoursePlans(data.data);
@@ -234,7 +246,7 @@ export default function StaffCoursePlan({ staffUser }) {
 
   useEffect(() => {
     fetchPlans();
-  }, [staffId]);
+  }, [staffId, department, isHod]);
 
   const handleStartNewPlan = () => {
     setSelectedPlanId('NEW');
@@ -248,6 +260,10 @@ export default function StaffCoursePlan({ staffUser }) {
 
   // Add Row
   const handleAddRow = () => {
+    if (!canEditSelectedPlan) {
+      setErrorMsg('Read-only: this course plan belongs to another faculty member.');
+      return;
+    }
     setPlanForm(prev => {
       const nextSNo = prev.topics.length + 1;
       return {
@@ -442,6 +458,10 @@ export default function StaffCoursePlan({ staffUser }) {
 
   // Save / Update Plan
   const handleSavePlan = async () => {
+    if (!canEditSelectedPlan) {
+      setErrorMsg('Read-only: HODs can view course plans from their department but cannot edit another faculty member\'s plan.');
+      return;
+    }
     if (!planForm.subjectName || !planForm.subjectName.trim()) {
       setErrorMsg('Please enter the Subject Name for this Course Plan.');
       return;
@@ -519,6 +539,10 @@ export default function StaffCoursePlan({ staffUser }) {
   // Delete Plan
   const handleDeletePlan = async () => {
     if (selectedPlanId === 'NEW') return;
+    if (!canEditSelectedPlan) {
+      setErrorMsg('Read-only: this course plan cannot be deleted.');
+      return;
+    }
     if (!window.confirm(`Are you sure you want to delete the Course Plan for "${planForm.subjectName}"?`)) return;
 
     try {
@@ -717,7 +741,9 @@ export default function StaffCoursePlan({ staffUser }) {
             Course Plan & Portion Completion
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Manage semester syllabus action plans and track real-time topic portion completion status
+            {isHod
+              ? `View all course plans in ${department} and manage your own course plans`
+              : 'Manage semester syllabus action plans and track real-time topic portion completion status'}
           </p>
         </div>
 
@@ -740,7 +766,7 @@ export default function StaffCoursePlan({ staffUser }) {
               <option value="NEW">+ Create New Course Plan</option>
               {coursePlans.map(plan => (
                 <option key={plan._id} value={plan._id}>
-                  {plan.subjectName} ({plan.yearSemester})
+                  {plan.subjectName} ({plan.yearSemester}){isHod ? ` - ${plan.staffName || plan.staffId || 'Faculty'}` : ''}
                 </option>
               ))}
             </select>
@@ -764,15 +790,22 @@ export default function StaffCoursePlan({ staffUser }) {
             Print Plan
           </button>
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSavePlan}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-500/20 disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : 'Save Plan'}
-          </button>
+          {canEditSelectedPlan && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSavePlan}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-blue-500/20 disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save Plan'}
+            </button>
+          )}
+          {isHod && !canEditSelectedPlan && (
+            <span className="px-3 py-2.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-700 text-xs font-black">
+              View Only
+            </span>
+          )}
         </div>
       </div>
 
@@ -823,7 +856,7 @@ export default function StaffCoursePlan({ staffUser }) {
       {/* VIEW 1: OFFICIAL ACTION PLAN / COURSE PLAN (DATE, TOPIC, HRS)   */}
       {/* ─────────────────────────────────────────────────────────────── */}
       {activeTab === 'course_plan' && (
-        <div className="action-plan-print-area bg-white rounded-3xl border border-slate-300 p-6 sm:p-10 shadow-lg text-slate-900 print:border-none print:shadow-none print:p-0">
+        <div className={`action-plan-print-area bg-white rounded-3xl border border-slate-300 p-6 sm:p-10 shadow-lg text-slate-900 print:border-none print:shadow-none print:p-0 ${canEditSelectedPlan ? '' : 'pointer-events-none opacity-95'}`}>
           
           {/* Header Block matching the Physical Register */}
           <div className="action-plan-heading text-center border-b-2 border-slate-900 pb-5 mb-5 space-y-1">
@@ -1120,28 +1153,30 @@ export default function StaffCoursePlan({ staffUser }) {
 
           {/* Action Buttons: Add Topic & Save Plan on Course Plan side */}
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden mb-6">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleAddRow}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border border-slate-300 shadow-xs"
-              >
-                <Plus className="w-4 h-4 text-blue-600" />
-                Add Topic Entry
-              </button>
+            {canEditSelectedPlan && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border border-slate-300 shadow-xs"
+                >
+                  <Plus className="w-4 h-4 text-blue-600" />
+                  Add Topic Entry
+                </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSavePlan}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-500/25 disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? 'Saving...' : 'Save Course Plan (Action Plan)'}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSavePlan}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-500/25 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Saving...' : 'Save Course Plan (Action Plan)'}
+                </button>
+              </div>
+            )}
 
-            {selectedPlanId !== 'NEW' && (
+            {selectedPlanId !== 'NEW' && canEditSelectedPlan && (
               <button
                 type="button"
                 onClick={handleDeletePlan}
@@ -1176,7 +1211,7 @@ export default function StaffCoursePlan({ staffUser }) {
       {/* VIEW 2: PORTION COMPLETION TRACKER & STATUS UPDATE              */}
       {/* ─────────────────────────────────────────────────────────────── */}
       {activeTab === 'portion_completion' && (
-        <div className="space-y-6">
+        <div className={`space-y-6 ${canEditSelectedPlan ? '' : 'pointer-events-none opacity-95'}`}>
           {/* Progress Overview Card */}
           <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">

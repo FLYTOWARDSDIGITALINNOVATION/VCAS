@@ -175,7 +175,6 @@ export default function App() {
             <div className="flex flex-col items-center text-center mb-4 sm:mb-5 mt-2">
               <CollegeLogo size="xl" showText={false} className="mb-2" />
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white text-center">VIVEKANANDA COLLEGE OF ARTS & SCIENCE</h1>
-              <p className="text-xs text-blue-300 font-semibold mt-1">Vellalankulam • Campus Automation System • VCAS Portal</p>
             </div>
             <LoginCard onLoginSuccess={handleLoginSuccess} />
             <div className="pb-8" />

@@ -46,7 +46,14 @@ function resolveIsSuperAdmin(user) {
 }
 
 export default function CoursePlanManagement({ user, studentMode = false, studentIdentifier = '' }) {
-  const isSuperAdmin = !studentMode && resolveIsSuperAdmin(user);
+  const currentUser = user || JSON.parse(sessionStorage.getItem('vcas_user') || '{}');
+  const isSuperAdmin = !studentMode && resolveIsSuperAdmin(currentUser);
+  const isHod = !studentMode && Boolean(
+    currentUser?.isHod ||
+    String(currentUser?.role || '').toUpperCase().includes('HOD') ||
+    String(currentUser?.designation || '').toUpperCase().includes('HOD')
+  );
+  const hodDepartment = String(currentUser?.department || currentUser?.dept || '').trim();
 
   const [plans, setPlans] = useState([]);
   const [departments, setDepartments] = useState(() => getKnownDepartments());
@@ -55,7 +62,9 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDept, setSelectedDept] = useState('All Departments');
+  const [selectedDept, setSelectedDept] = useState(
+    isHod && hodDepartment ? hodDepartment : 'All Departments'
+  );
   const [selectedStaff, setSelectedStaff] = useState('All Staff');
   const [selectedYear, setSelectedYear] = useState('All Years');
   const [selectedStatus, setSelectedStatus] = useState('All');
@@ -71,7 +80,9 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
       setErrorMsg('');
       const plansUrl = studentMode && studentIdentifier
         ? `${API_BASE}/course-plans/student/${encodeURIComponent(studentIdentifier)}`
-        : `${API_BASE}/course-plans`;
+        : isHod && hodDepartment
+          ? `${API_BASE}/course-plans?department=${encodeURIComponent(hodDepartment)}`
+          : `${API_BASE}/course-plans`;
 
       const [plansRes, deptsRes, staffRes] = await Promise.allSettled([
         fetch(plansUrl),
@@ -122,8 +133,11 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
 
   const departmentOptions = useMemo(() => {
     const fromPlans = plans.map((p) => p.department).filter(Boolean);
-    return Array.from(new Set([...departments, ...fromPlans])).sort();
-  }, [departments, plans]);
+    const options = isHod && hodDepartment
+      ? [hodDepartment]
+      : [...departments, ...fromPlans];
+    return Array.from(new Set(options.filter(Boolean))).sort();
+  }, [departments, plans, isHod, hodDepartment]);
 
   const academicYearOptions = useMemo(() => {
     const years = plans.map((p) => p.academicYear).filter(Boolean);
@@ -168,6 +182,13 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
   const filteredPlans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return plans.filter((plan) => {
+      if (isHod && hodDepartment) {
+        const planDept = String(plan.department || '').trim().toLowerCase();
+        const hodDept = hodDepartment.toLowerCase();
+        if (!planDept || !(planDept === hodDept || planDept.includes(hodDept) || hodDept.includes(planDept))) {
+          return false;
+        }
+      }
       if (selectedDept !== 'All Departments' && (plan.department || '').toLowerCase() !== selectedDept.toLowerCase()) {
         return false;
       }
@@ -190,7 +211,7 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
         String(plan.department || '').toLowerCase().includes(q)
       );
     });
-  }, [plans, selectedDept, selectedStaff, selectedYear, selectedStatus, searchQuery]);
+  }, [plans, selectedDept, selectedStaff, selectedYear, selectedStatus, searchQuery, isHod, hodDepartment]);
 
   const overviewStats = useMemo(() => {
     const total = plans.length;
@@ -552,6 +573,8 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
           <p className="text-xs text-slate-500">
             {studentMode
               ? 'View syllabus action plans and portion completion progress for your attending subjects (read-only access).'
+              : isHod
+                ? `View course plans and portion completion progress for the ${hodDepartment} department (read-only access).`
               : isSuperAdmin
                 ? 'Review faculty syllabus action plans, monitor portion completion across departments, and download official PDF copies.'
                 : 'View faculty syllabus action plans and portion completion progress across all departments (read-only access).'}
@@ -643,7 +666,7 @@ export default function CoursePlanManagement({ user, studentMode = false, studen
               }}
               className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
             >
-              <option value="All Departments">All Departments</option>
+              {!isHod && <option value="All Departments">All Departments</option>}
               {departmentOptions.map((d) => (
                 <option key={d} value={d}>{d}</option>
               ))}

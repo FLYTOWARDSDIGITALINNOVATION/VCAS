@@ -142,7 +142,24 @@ export default function TuitionFeesManagement({
     };
 
     const explicitCanonical = canonicalMap[normalizedRaw];
-    if (explicitCanonical) return explicitCanonical;
+    if (explicitCanonical) {
+      const adminMatch = (adminDepartments || []).find(d => {
+        const code = String(d.code || '').trim();
+        const name = String(d.name || '').trim();
+        const normalizedCode = normalizeDeptText(code);
+        const normalizedName = normalizeDeptText(name);
+        return (
+          normalizedCode === normalizeDeptText(explicitCanonical) ||
+          normalizedName === normalizeDeptText(explicitCanonical) ||
+          normalizedCode === normalizedRaw ||
+          normalizedName === normalizedRaw ||
+          departmentMatches(name, explicitCanonical) ||
+          departmentMatches(name, raw) ||
+          departmentMatches(code, raw)
+        );
+      });
+      return adminMatch?.name || adminMatch?.code || explicitCanonical;
+    }
 
     const directMatch = (adminDepartments || []).find(d => {
       const code = String(d.code || '').trim();
@@ -154,6 +171,27 @@ export default function TuitionFeesManagement({
 
     return directMatch?.name || directMatch?.code || raw;
   };
+
+  useEffect(() => {
+    if (adminDepartments.length === 0) return;
+    const currentDept = entryFormData.department || entryFormData.course;
+    if (!currentDept) return;
+    const alreadyExact = adminDepartments.some(
+      d => (d.name || d.code || 'UG Program') === currentDept
+    );
+    if (alreadyExact) return;
+    const resolved = getDepartmentSelectionValue(currentDept);
+    const resolvedMatchesAdmin = adminDepartments.some(
+      d => (d.name || d.code || 'UG Program') === resolved
+    );
+    if (resolvedMatchesAdmin && resolved !== entryFormData.department) {
+      setEntryFormData(prev => ({
+        ...prev,
+        department: resolved,
+        course: getCourseCodeFromDepartment(resolved)
+      }));
+    }
+  }, [adminDepartments]);
 
   const calculateTuitionAmount = (targetDept, component, concession, academicYear = 'I') => {
     const fixedInfo = getDepartmentFixedFee(targetDept);
@@ -663,27 +701,40 @@ export default function TuitionFeesManagement({
                 <label className="block text-slate-700 font-bold mb-1.5">
                   Department <span className="text-rose-500">*</span>
                 </label>
-                <select
-                  value={entryFormData.department || entryFormData.course || ''}
-                  onChange={onCourseChange}
-                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
-                  required
-                >
-                  <option value="">Select dept...</option>
-                  {adminDepartments.length > 0 ? (
-                    adminDepartments.map((dept) => {
-                      const optionValue = dept.name || dept.code || 'UG Program';
-                      const optionLabel = dept.name || dept.code || 'UG Program';
-                      return (
-                        <option key={dept._id || optionValue} value={optionValue}>
-                          {optionLabel} {dept.code && dept.name ? `(${dept.code})` : ''}
-                        </option>
-                      );
-                    })
-                  ) : (
-                    <option value={entryFormData.course || 'B.Com'}>{entryFormData.course || 'B.Com'}</option>
-                  )}
-                </select>
+                {(() => {
+                  const selectedDeptValue = entryFormData.department || entryFormData.course || '';
+                  const hasMatchingAdminDept = adminDepartments.some(
+                    dept => (dept.name || dept.code || 'UG Program') === selectedDeptValue
+                  );
+                  return (
+                    <select
+                      value={selectedDeptValue}
+                      onChange={onCourseChange}
+                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
+                      required
+                    >
+                      <option value="">Select dept...</option>
+                      {adminDepartments.length > 0 ? (
+                        <>
+                          {adminDepartments.map((dept) => {
+                            const optionValue = dept.name || dept.code || 'UG Program';
+                            const optionLabel = dept.name || dept.code || 'UG Program';
+                            return (
+                              <option key={dept._id || optionValue} value={optionValue}>
+                                {optionLabel} {dept.code && dept.name ? `(${dept.code})` : ''}
+                              </option>
+                            );
+                          })}
+                          {selectedDeptValue && !hasMatchingAdminDept && (
+                            <option value={selectedDeptValue}>{selectedDeptValue}</option>
+                          )}
+                        </>
+                      ) : (
+                        <option value={selectedDeptValue || 'B.Com'}>{selectedDeptValue || 'B.Com'}</option>
+                      )}
+                    </select>
+                  );
+                })()}
               </div>
 
               {/* Year */}

@@ -118,10 +118,10 @@ export default function StaffTimetable({ staffUser }) {
 
   const [selectedStaffId, setSelectedStaffId] = useState(currentStaffId);
   const [allStaffList, setAllStaffList] = useState([]);
+  const [departmentOptions, setDepartmentOptions] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState(staffUser?.department || '');
   const [selectedStudyYear, setSelectedStudyYear] = useState('All');
   const fetchRequestId = useRef(0);
-  const departmentOptions = Array.from(new Set(allStaffList.map(staff => staff?.department?.trim()).filter(Boolean))).sort();
   const departmentStaffList = allStaffList.filter(staff =>
     (staff?.department || '').trim().toLowerCase() === selectedDepartment.trim().toLowerCase()
   );
@@ -279,6 +279,29 @@ export default function StaffTimetable({ staffUser }) {
   }, []);
 
   useEffect(() => {
+    fetch(`${API_BASE}/departments`)
+      .then(response => {
+        if (!response.ok) throw new Error(`Department request failed (${response.status})`);
+        return response.json();
+      })
+      .then(data => {
+        const rows = Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data?.departments)
+            ? data.departments
+            : [];
+        const names = rows
+          .map(department => typeof department === 'string' ? department : department?.name)
+          .filter(Boolean);
+        setDepartmentOptions(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b)));
+      })
+      .catch(error => {
+        console.error('Failed to load registered departments for timetable:', error);
+        setDepartmentOptions([]);
+      });
+  }, []);
+
+  useEffect(() => {
     fetchData(selectedStaffId);
   }, [selectedStaffId, selectedStudyYear]);
 
@@ -286,8 +309,19 @@ export default function StaffTimetable({ staffUser }) {
     const currentStaff = allStaffList.find(staff =>
       String(staff.staffId || staff.employeeId || staff._id) === String(selectedStaffId)
     );
-    if (currentStaff?.department) setSelectedDepartment(currentStaff.department);
-  }, [allStaffList, selectedStaffId]);
+    const staffDepartment = currentStaff?.department;
+    const matchingDepartment = departmentOptions.find(department =>
+      department.trim().toLowerCase() === String(staffDepartment || '').trim().toLowerCase()
+    );
+    if (matchingDepartment && matchingDepartment !== selectedDepartment) {
+      setSelectedDepartment(matchingDepartment);
+    } else if (
+      departmentOptions.length > 0 &&
+      !departmentOptions.some(department => department === selectedDepartment)
+    ) {
+      setSelectedDepartment(departmentOptions[0]);
+    }
+  }, [allStaffList, selectedStaffId, departmentOptions, staffUser?.department, selectedDepartment]);
 
   // Open modal to assign or edit a specific day & slot (Only HOD has permission)
   const handleOpenSlotModal = (day, slot) => {

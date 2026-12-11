@@ -448,6 +448,7 @@ exports.updateStudent = async (req, res) => {
       student.markModified('allMiscItems');
     }
     if (updates.lastPaymentDate !== undefined) student.lastPaymentDate = updates.lastPaymentDate || '';
+    if (updates.dueDate !== undefined) student.dueDate = updates.dueDate || '';
     if (updates.paymentMode !== undefined) student.paymentMode = updates.paymentMode || '';
     if (updates.referenceNo !== undefined) student.referenceNo = updates.referenceNo || '';
     if (updates.receiptNo !== undefined) student.receiptNo = updates.receiptNo || '';

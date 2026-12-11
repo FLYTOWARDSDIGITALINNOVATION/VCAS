@@ -33,6 +33,10 @@ const departmentsMatch = (first, second) => {
   return false;
 };
 
+const isTamilOrEnglishStaff = (staff) =>
+  [staff?.role, staff?.designation, staff?.department]
+    .some(value => /\b(tamil|english)\b/i.test(String(value || '')));
+
 const extractStaffPeriods = (staffObj, allTimetables) => {
   if (!staffObj || !Array.isArray(allTimetables) || allTimetables.length === 0) return [];
   const sId = String(staffObj.staffId || staffObj.employeeId || '').trim().toLowerCase();
@@ -435,7 +439,7 @@ export default function StaffMyClasses({ staffUser }) {
     }
   }, [expandedSubject]);
 
-  // Department dropdown options (includes all admin departments, staff departments, and class departments)
+  // Department selectors use the department master list; staff and class values are not departments.
   const departmentsList = useMemo(() => {
     const map = new Map();
     const addDept = (val) => {
@@ -445,11 +449,8 @@ export default function StaffMyClasses({ staffUser }) {
       if (!map.has(key)) map.set(key, raw);
     };
     adminDepartments.forEach(d => addDept(typeof d === 'string' ? d : d?.name));
-    allStaffList.forEach(s => addDept(s?.department));
-    classes.forEach(c => addDept(c?.dept));
-    if (staffUser?.department) addDept(staffUser.department);
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
-  }, [adminDepartments, allStaffList, classes, staffUser?.department]);
+  }, [adminDepartments]);
 
   // Ensure selectedDeptSection defaults to a valid department when options load
   useEffect(() => {
@@ -462,6 +463,11 @@ export default function StaffMyClasses({ staffUser }) {
       const matched = departmentsList.find(d => departmentsMatch(d, selectedDeptSection));
       if (matched && matched !== selectedDeptSection) {
         setSelectedDeptSection(matched);
+      } else if (!matched) {
+        const matchedOwn = staffUser?.department
+          ? departmentsList.find(d => departmentsMatch(d, staffUser.department))
+          : null;
+        setSelectedDeptSection(matchedOwn || departmentsList[0]);
       }
     }
   }, [departmentsList, staffUser?.department]);
@@ -536,7 +542,9 @@ export default function StaffMyClasses({ staffUser }) {
   // Department-Wise Section: Staff list and their handling subjects for selectedDeptSection
   const selectedDeptStaffProfiles = useMemo(() => {
     if (!selectedDeptSection) return [];
-    const staffInDept = allStaffList.filter(s => departmentsMatch(s?.department, selectedDeptSection));
+    const staffInDept = allStaffList.filter(s =>
+      departmentsMatch(s?.department, selectedDeptSection) || isTamilOrEnglishStaff(s)
+    );
     const classesInDept = classes.filter(c => departmentsMatch(c?.dept, selectedDeptSection));
 
     const matchClassToStaff = (cls, staff) => {
@@ -555,7 +563,7 @@ export default function StaffMyClasses({ staffUser }) {
 
     const profiles = staffInDept.map(staff => {
       // Primary: classes matching staff across classesInDept or any class assigned to this staff
-      const matchedClasses = classes.filter(cls => matchClassToStaff(cls, staff));
+      const matchedClasses = classesInDept.filter(cls => matchClassToStaff(cls, staff));
       matchedClasses.forEach(c => usedClassKeys.add(String(c.code || c._id || '').toUpperCase().trim()));
 
       // Match the staff view's legacy fallback: use embedded classes only when no class records exist.
@@ -565,9 +573,13 @@ export default function StaffMyClasses({ staffUser }) {
       if (matchedClasses.length === 0 && Array.isArray(staff.classes)) {
         staff.classes.forEach(ec => {
           const code = String(ec.code || ec.classCode || '').toUpperCase().trim();
-          if (code && !existingCodes.has(code)) {
+          const classDepartment = ec.dept || ec.department;
+          const isRelevantDepartment = classDepartment
+            ? departmentsMatch(classDepartment, selectedDeptSection)
+            : isTamilOrEnglishStaff(staff);
+          if (code && isRelevantDepartment && !existingCodes.has(code)) {
             existingCodes.add(code);
-            extraSubjects.push({ ...ec, code, name: ec.name || ec.className || code, dept: ec.dept || staff.department, staffId: staff.staffId, staffName: staff.name });
+            extraSubjects.push({ ...ec, code, name: ec.name || ec.className || code, dept: classDepartment || selectedDeptSection, staffId: staff.staffId, staffName: staff.name });
           }
         });
       }
@@ -2694,9 +2706,12 @@ export default function StaffMyClasses({ staffUser }) {
                     onChange={(e) => {
                       const nextDept = e.target.value;
                       const staffPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
-                      const deptStaff = staffPool.filter(s => departmentsMatch(s?.department, nextDept));
+                      const departmentStaff = staffPool.filter(s => departmentsMatch(s?.department, nextDept));
+                      const deptStaff = staffPool.filter(s =>
+                        departmentsMatch(s?.department, nextDept) || isTamilOrEnglishStaff(s)
+                      );
                       const currentMatched = deptStaff.find(s => String(s.staffId || s._id) === String(newClass.staffId));
-                      const fallbackStaff = currentMatched || deptStaff[0] || null;
+                      const fallbackStaff = currentMatched || departmentStaff[0] || deptStaff[0] || null;
                       setNewClass(prev => ({
                         ...prev,
                         dept: nextDept,
@@ -2764,7 +2779,9 @@ export default function StaffMyClasses({ staffUser }) {
               {isPrivilegedView && (() => {
                 const baseStaffPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
                 const deptStaff = newClass.dept
-                  ? baseStaffPool.filter(s => departmentsMatch(s?.department, newClass.dept))
+                  ? baseStaffPool.filter(s =>
+                    departmentsMatch(s?.department, newClass.dept) || isTamilOrEnglishStaff(s)
+                  )
                   : baseStaffPool;
                 const staffOptions = deptStaff.length > 0 ? deptStaff : baseStaffPool;
                 return (
@@ -3034,7 +3051,9 @@ export default function StaffMyClasses({ staffUser }) {
               {isPrivilegedView && (allStaffList.length > 0 || departmentStaffList.length > 0) && (() => {
                 const editPool = allStaffList.length > 0 ? allStaffList : departmentStaffList;
                 const deptEditPool = editingClass?.dept
-                  ? editPool.filter(s => departmentsMatch(s?.department, editingClass.dept))
+                  ? editPool.filter(s =>
+                    departmentsMatch(s?.department, editingClass.dept) || isTamilOrEnglishStaff(s)
+                  )
                   : editPool;
                 const staffOptions = deptEditPool.length > 0 ? deptEditPool : editPool;
                 return (

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { API_BASE, BACKEND_URL, getKnownDepartments } from '../apiConfig';
+import { API_BASE, BACKEND_URL } from '../apiConfig';
 import { createPortal } from 'react-dom';
 import {
   Calendar,
@@ -98,7 +98,8 @@ const COLOR_MAP = {
 export default function TimetableManagement({ user }) {
   const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin || JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin';
   // Navigation: 'faculty' (Assigned Faculty Timetable) vs 'class' (Class / Section View)
-  const [viewMode, setViewMode] = useState('faculty');
+  // Super Admins land on the complete class/department timetable instead of a single staff member.
+  const [viewMode, setViewMode] = useState(() => (isSuperAdmin ? 'class' : 'faculty'));
 
   // Period Timings State (Admin Configurable & Persistent in localStorage)
   const [facultyPeriods, setFacultyPeriods] = useState(() => {
@@ -232,14 +233,14 @@ export default function TimetableManagement({ user }) {
       return INITIAL_SCHEDULES;
     }
   });
-  const [availableDepartments, setAvailableDepartments] = useState(() => getKnownDepartments());
+  const [availableDepartments, setAvailableDepartments] = useState([]);
   const [availableSubjects, setAvailableSubjects] = useState([]);
   const [availableRooms, setAvailableRooms] = useState([]);
   const [selectedFacultyDepartment, setSelectedFacultyDepartment] = useState('All');
   const [selectedFacultyYear, setSelectedFacultyYear] = useState('All');
   const [selectedDept, setSelectedDept] = useState('');
-  const [selectedYear, setSelectedYear] = useState(3);
-  const [selectedSem, setSelectedSem] = useState('Sem 5');
+  const [selectedYear, setSelectedYear] = useState(1);
+  const [selectedSem, setSelectedSem] = useState('Sem 1');
   const [selectedSection, setSelectedSection] = useState('Section A');
   const [selectedVenue, setSelectedVenue] = useState('');
 
@@ -319,23 +320,27 @@ export default function TimetableManagement({ user }) {
       const timetablesArr = tData?.timetables || [];
       setAllTimetables(timetablesArr);
 
-      const staffDepts = staffArr.map(s => s.department || s.dept || s.departmentName).filter(Boolean);
-
       if (dRes && dRes.ok) {
         const dData = await dRes.json();
         const rawDepts = dData?.departments || dData?.data || (Array.isArray(dData) ? dData : []);
         const deptList = rawDepts
           .map(d => (typeof d === 'string' ? d : d.name || d.departmentName))
           .filter(Boolean);
-        const finalDepts = Array.from(new Set([...deptList, ...staffDepts, ...getKnownDepartments()]));
+        const finalDepts = Array.from(new Set(deptList));
         setAvailableDepartments(finalDepts);
         if (finalDepts.length > 0) {
-          setSelectedDept(prev => (prev && finalDepts.includes(prev) ? prev : finalDepts[0]));
+          // Prefer CSE (Computer Science) for the default full class timetable view when available.
+          const preferredDept = isSuperAdmin
+            ? (finalDepts.find(d => /(^|\b)(cse|computer\s*science)/i.test(d)) || finalDepts[0])
+            : finalDepts[0];
+          setSelectedDept(prev => (prev && finalDepts.includes(prev) ? prev : preferredDept));
+        } else {
+          setSelectedDept('');
         }
       } else {
-        const fallbackDepts = Array.from(new Set([...staffDepts, ...getKnownDepartments()]));
-        setAvailableDepartments(fallbackDepts);
-        setSelectedDept(prev => (prev && fallbackDepts.includes(prev) ? prev : fallbackDepts[0]));
+        console.error('Failed to load registered departments for timetable.');
+        setAvailableDepartments([]);
+        setSelectedDept('');
       }
 
       if (subRes && subRes.ok) {
@@ -489,6 +494,15 @@ export default function TimetableManagement({ user }) {
 
     return list;
   }, [availableSubjects]);
+
+  const getSubjectName = (slot) => {
+    if (!slot) return '';
+    const code = String(slot.code || '').trim().toUpperCase();
+    return slot.name
+      || slot.subjectName
+      || allKnownSubjects.find(subject => subject.code === code)?.name
+      || '';
+  };
 
   // Derive list of ONLY the real classrooms added by staff or admin
   const allVenues = useMemo(() => {
@@ -978,8 +992,7 @@ export default function TimetableManagement({ user }) {
   };
 
   // Calculate stats for Faculty View
-  const totalAssignedSlots = useMemo(() => {
-    let count = 0;
+  const totalAssignedSlots = useMemo(() => {    let count = 0;
     Object.values(facultySchedule).forEach(day => {
       if (day && typeof day === 'object') {
         count += Object.keys(day).length;
@@ -988,8 +1001,103 @@ export default function TimetableManagement({ user }) {
     return count;
   }, [facultySchedule]);
 
+  const handlePrintTimetable = () => {
+    // Temporarily blank the document title so the browser print header does not
+    // show "VCAS - Campus Automation System". Restored after the print dialog closes.
+    const previousTitle = document.title;
+    document.title = ' ';
+    const restoreTitle = () => {
+      document.title = previousTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
+    window.print();
+    setTimeout(restoreTitle, 1500);
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full font-sans animate-fadeIn">
+
+      {/* PRINT-ONLY LAYOUT: removes browser header/footer (title, date, time)
+          and prints only the official timetable sheet with fully closed borders. */}
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 0; }
+          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          body:has(.timetable-print-root) > *:not(.timetable-print-root) { display: none !important; }
+          .timetable-print-root {
+            position: static !important;
+            inset: auto !important;
+            display: block !important;
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            background: #fff !important;
+            padding: 0 !important;
+            backdrop-filter: none !important;
+          }
+          .timetable-print-root > div {
+            display: block !important;
+            width: 100% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          .timetable-print-root > div > div {
+            display: block !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          .timetable-print-sheet {
+            width: 100% !important;
+            max-width: none !important;
+            max-height: none !important;
+            margin: 0 !important;
+            padding: 10mm !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+            background: #fff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .timetable-print-sheet .print-sheet-body {
+            border: 1px solid #0f172a !important;
+            border-radius: 0 !important;
+            background: #fff !important;
+            padding: 4mm !important;
+          }
+          .timetable-print-sheet .print-table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            table-layout: fixed !important;
+            font-size: 10px !important;
+          }
+          .timetable-print-sheet .print-table th,
+          .timetable-print-sheet .print-table td {
+            border: 1px solid #0f172a !important;
+            padding: 4px !important;
+            word-break: break-word !important;
+          }
+          .timetable-print-sheet .print-table thead th {
+            background: #e2e8f0 !important;
+            color: #0f172a !important;
+          }
+          .timetable-print-sheet .print-table th:first-child,
+          .timetable-print-sheet .print-table td:first-child {
+            width: 15% !important;
+          }
+          .timetable-print-sheet .print-table tr,
+          .timetable-print-sheet .print-table tbody {
+            border: 1px solid #0f172a !important;
+            page-break-inside: avoid !important;
+          }
+          .timetable-print-sheet .print-hide { display: none !important; }
+        }
+      `}</style>
 
       {/* TOAST NOTIFICATION */}
       {toastMessage && typeof document !== 'undefined' && createPortal(
@@ -1577,6 +1685,19 @@ export default function TimetableManagement({ user }) {
 
           {/* MASTER TIMETABLE MATRIX GRID */}
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  {selectedDept ? `${selectedDept} — Year ${selectedYear}` : 'Full Class Timetable'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Complete weekly class timetable for all faculty assigned to this department &amp; year ({selectedSem})
+                </p>
+              </div>
+              <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-200">
+                {DAYS.reduce((total, day) => total + Object.keys(activeClassSchedule[day] || {}).length, 0)} Periods Assigned
+              </span>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[1000px]">
                 <thead>
@@ -2157,26 +2278,25 @@ export default function TimetableManagement({ user }) {
       {/* 7. MODAL: PRINT OFFICIAL TIMETABLE                                         */}
       {/* ========================================================================= */}
       {isPrintModalOpen && (
-        <ModalPortal isOpen={isPrintModalOpen} onClose={() => setIsPrintModalOpen(false)}>
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-4xl w-full border border-slate-200 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-auto" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal isOpen={isPrintModalOpen} onClose={() => setIsPrintModalOpen(false)} className="timetable-print-root">
+          <div className="timetable-print-sheet bg-white rounded-3xl p-6 sm:p-8 max-w-4xl w-full border border-slate-200 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto my-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-xl font-black text-slate-900">
                   {viewMode === 'faculty' ? `Faculty Timetable — ${currentStaff?.name || selectedStaffId}` : 'Official Class Timetable Sheet'}
                 </h3>
-                <p className="text-xs text-slate-500">Vidya Campus Automation System • Academic Year 2026-2027</p>
               </div>
-              <button onClick={() => setIsPrintModalOpen(false)} className="p-2 text-slate-400 hover:text-slate-700 bg-slate-100 rounded-xl">
+              <button onClick={() => setIsPrintModalOpen(false)} className="print-hide p-2 text-slate-400 hover:text-slate-700 bg-slate-100 rounded-xl">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 bg-slate-50/80 rounded-2xl border-2 border-slate-200 space-y-4 text-center">
+            <div className="print-sheet-body p-6 bg-slate-50/80 rounded-2xl border-2 border-slate-200 space-y-4 text-center">
               <div>
                 <span className="text-[10px] font-black text-indigo-700 uppercase tracking-widest block">
                   {viewMode === 'faculty'
                     ? `FACULTY SCHEDULE • ${currentStaff?.department?.toUpperCase() || 'GENERAL'}`
-                    : `DEPARTMENT OF ${selectedDept.toUpperCase()}`}
+                    : `DEPARTMENT OF ${(selectedDept || 'GENERAL').toUpperCase()}`}
                 </span>
                 <h4 className="text-base font-black text-slate-900 mt-0.5">
                   {viewMode === 'faculty'
@@ -2187,7 +2307,7 @@ export default function TimetableManagement({ user }) {
 
               {viewMode === 'faculty' ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse border border-slate-300 text-[11px] bg-white">
+                  <table className="print-table w-full text-left border-collapse border border-slate-300 text-[11px] bg-white">
                     <thead>
                       <tr className="bg-slate-100 font-bold text-center border-b border-slate-300">
                         <th className="p-2 border border-slate-300">Day</th>
@@ -2211,6 +2331,7 @@ export default function TimetableManagement({ user }) {
                                   {s ? (
                                     <div>
                                       <span className="font-bold block">{s.code}</span>
+                                      {getSubjectName(s) && <span className="block">{getSubjectName(s)}</span>}
                                       <span className="text-slate-500">{s.room}</span>
                                     </div>
                                   ) : '--'}
@@ -2225,7 +2346,7 @@ export default function TimetableManagement({ user }) {
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse border border-slate-300 text-xs bg-white">
+                  <table className="print-table w-full text-left border-collapse border border-slate-300 text-xs bg-white">
                     <thead>
                       <tr className="bg-slate-100 font-bold text-center border-b border-slate-300">
                         <th className="p-2 border border-slate-300">Day</th>
@@ -2247,6 +2368,7 @@ export default function TimetableManagement({ user }) {
                                 {d[p] ? (
                                   <div>
                                     <span className="font-bold block">{d[p].code}</span>
+                                    {getSubjectName(d[p]) && <span className="block">{getSubjectName(d[p])}</span>}
                                     <span className="text-[10px] text-slate-500">{d[p].room}</span>
                                   </div>
                                 ) : '--'}
@@ -2261,7 +2383,7 @@ export default function TimetableManagement({ user }) {
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+            <div className="print-hide flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
               <button
                 onClick={() => setIsPrintModalOpen(false)}
                 className="px-5 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 cursor-pointer"
@@ -2269,7 +2391,7 @@ export default function TimetableManagement({ user }) {
                 Close
               </button>
               <button
-                onClick={() => window.print()}
+                onClick={handlePrintTimetable}
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
