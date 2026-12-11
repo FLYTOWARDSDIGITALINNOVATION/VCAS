@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -30,6 +30,14 @@ export default function ExcelFeeUploadModal({ isOpen, onClose, onSuccess }) {
   const [createMissing, setCreateMissing] = useState(true);
   const [previewFilter, setPreviewFilter] = useState('all'); // all | matched | unmatched
   const [previewSearch, setPreviewSearch] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isPreviewing && !isUploading) return undefined;
+    setElapsedSeconds(0);
+    const timer = setInterval(() => setElapsedSeconds(prev => prev + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isPreviewing, isUploading]);
 
   const filteredPreviewRows = useMemo(() => {
     const rows = previewData?.rows || [];
@@ -298,7 +306,13 @@ export default function ExcelFeeUploadModal({ isOpen, onClose, onSuccess }) {
                   {isPreviewing ? (
                     <div className="flex flex-col items-center justify-center py-4 space-y-3">
                       <Loader2 className="w-10 h-10 text-emerald-600 animate-spin" />
-                      <p className="text-xs font-bold text-slate-700">Parsing Excel/CSV sheets and matching students...</p>
+                      <p className="text-xs font-bold text-slate-700">
+                        Parsing Excel/CSV sheets and matching students...
+                        {elapsedSeconds > 0 && <span className="ml-1 text-emerald-700">({elapsedSeconds}s)</span>}
+                      </p>
+                      <p className="text-[11px] text-slate-500 font-medium max-w-sm">
+                        Large workbooks with many rows can take a little while. Please keep this window open.
+                      </p>
                     </div>
                   ) : selectedFiles.length > 0 ? (
                     <div className="flex flex-col items-center justify-center py-2 space-y-2">
@@ -518,6 +532,7 @@ export default function ExcelFeeUploadModal({ isOpen, onClose, onSuccess }) {
                   <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
                     Importing student fee records into database...
+                    {elapsedSeconds > 0 && <span className="text-slate-400 font-semibold">({elapsedSeconds}s)</span>}
                   </span>
                   <span>{uploadProgress}%</span>
                 </div>
