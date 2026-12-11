@@ -18,6 +18,9 @@ const {
   getStudentCredentials,
   bulkImportStudents,
   uploadExcelStudents,
+  previewExcelFees,
+  uploadExcelFees,
+  bulkImportFees,
   getSemesterInfo,
   migrateBatchFields,
   fixBatchFromAcademicYear
@@ -32,6 +35,11 @@ router.post('/bulk', bulkImportStudents);
 router.post('/bulk-delete', bulkDeleteStudents);
 router.delete('/bulk', bulkDeleteStudents);
 router.post('/upload-excel', upload.single('file'), uploadExcelStudents);
+
+// Bulk fee import operations (single file, multi-sheet workbook, or multiple selected files)
+router.post('/fees/preview-excel', upload.array('files', 30), previewExcelFees);
+router.post('/fees/upload-excel', upload.array('files', 30), uploadExcelFees);
+router.post('/fees/bulk', bulkImportFees);
 
 // One-time migration: backfill batch fields for existing students
 // Supports both GET (browser-friendly) and POST

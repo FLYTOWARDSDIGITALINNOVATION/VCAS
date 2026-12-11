@@ -24,16 +24,18 @@ import {
   RotateCcw,
   Info,
   FileText,
-  Trash2
+  Trash2,
+  FileSpreadsheet
 } from 'lucide-react';
 import ExamFeesManagement from './ExamFeesManagement';
 import TuitionFeesManagement from './TuitionFeesManagement';
 import TransportFeesManagement from './TransportFeesManagement';
 import MiscellaneousFeesManagement from './MiscellaneousFeesManagement';
+import ExcelFeeUploadModal from './ExcelFeeUploadModal';
 import FeeStructureView, { getDepartmentFixedFee } from './FeeStructureView';
 import { Building2 } from 'lucide-react';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
-import { getStudentBatch } from '../utils/studentFeeUtils';
+import { getStudentBatch, computeStudentFeeSummary } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 
 export default function FeeManagement({ defaultFeeType = 'All', user }) {
@@ -65,6 +67,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   const [selectedReceiptStudent, setSelectedReceiptStudent] = useState(null);
   const [recordToDelete, setRecordToDelete] = useState(null);
   const [deleteTargetSection, setDeleteTargetSection] = useState('');
+  const [showExcelFeeUploadModal, setShowExcelFeeUploadModal] = useState(false);
 
   // Blank initial form state for own typing
   const emptyEntryForm = {
@@ -152,39 +155,28 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     return records.map(rec => {
       const deptFeeInfo = getDepartmentFixedFee(rec.department || rec.course);
       const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
+      const summary = computeStudentFeeSummary(rec, fixedAnnualFee);
       const breakdown = rec.feeBreakdown || {};
-      const tuitionPaid = Number(breakdown.tuition?.paid || 0);
-      const examPaid = Number(breakdown.exam?.paid || 0);
-      const transportPaid = Number(breakdown.transport?.paid || 0);
-      const miscPaid = Number(breakdown.misc?.paid || 0);
-      const sectionPaid = tuitionPaid + examPaid + transportPaid + miscPaid;
-      const paid = sectionPaid > 0 ? sectionPaid : (Number(rec.paidFee) || 0);
-
-      let total = Number(rec.totalFee);
-      if (!rec.manualTotalEdit && (!total || isNaN(total) || total === 25000 || total === 35000 || total === 34050 || total === 34850 || (fixedAnnualFee > 0 && total > fixedAnnualFee && paid <= fixedAnnualFee))) {
-        total = fixedAnnualFee;
-      }
-      if (total < paid) {
-        total = paid;
-      }
-      const pending = Math.max(0, total - paid);
-      const status = total > 0 && pending === 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
       const miscCleared = breakdown.misc && Number(breakdown.misc.paid || 0) === 0 && Number(breakdown.misc.total || 0) === 0;
       const nextAllMiscItems = miscCleared ? [] : rec.allMiscItems;
-      const nextFeeBreakdown = miscCleared && Array.isArray(breakdown.misc?.items) && breakdown.misc.items.length > 0
-        ? { ...breakdown, misc: { ...breakdown.misc, items: [] } }
-        : rec.feeBreakdown;
+      const nextFeeBreakdown = {
+        ...summary.breakdown,
+        misc: {
+          ...summary.breakdown.misc,
+          items: miscCleared ? [] : (breakdown.misc?.items || [])
+        }
+      };
       return {
         ...rec,
         ...(nextAllMiscItems !== rec.allMiscItems ? { allMiscItems: nextAllMiscItems } : {}),
-        ...(nextFeeBreakdown !== rec.feeBreakdown ? { feeBreakdown: nextFeeBreakdown } : {}),
-        paidFee: paid,
-        paidFeeDisplay: `₹${paid.toLocaleString('en-IN')}`,
-        totalFee: total,
-        totalFeeDisplay: `₹${total.toLocaleString('en-IN')}`,
-        pendingFee: pending,
-        pendingFeeDisplay: pending > 0 ? `₹${pending.toLocaleString('en-IN')}` : '₹0',
-        status: status
+        feeBreakdown: nextFeeBreakdown,
+        paidFee: summary.paid,
+        paidFeeDisplay: `₹${summary.paid.toLocaleString('en-IN')}`,
+        totalFee: summary.total,
+        totalFeeDisplay: `₹${summary.total.toLocaleString('en-IN')}`,
+        pendingFee: summary.pending,
+        pendingFeeDisplay: summary.pending > 0 ? `₹${summary.pending.toLocaleString('en-IN')}` : '₹0',
+        status: summary.status
       };
     });
   };
@@ -279,12 +271,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     studentFetchInFlight.current = true;
     setIsRefreshingStudents(true);
     try {
-      // Clean up any stale saved payments with inflated totals (fix for 34k bug)
+      // Clean up any stale saved payments with known legacy corrupted totals (fix for 34k bug)
       try {
         const sp = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
         let spChanged = false;
         Object.keys(sp).forEach(k => {
-          if (sp[k].total === 34050 || sp[k].total === 35000 || sp[k].total === 25000 || sp[k].total === 34850 || (sp[k].total && sp[k].total > 28000)) {
+          if (sp[k].total === 34050 || sp[k].total === 35000 || sp[k].total === 25000 || sp[k].total === 34850) {
             delete sp[k].total;
             spChanged = true;
           }
@@ -344,59 +336,63 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           );
           const mPaid = dbMiscCleared ? 0 : Number(dbBreakdown.misc?.paid || 0);
 
+          const hasScholarship = Number(st.scholarshipAmount || 0) > 0 || Boolean(st.manualTotalEdit);
+          const isFullScholarship = Number(st.scholarshipAmount || 0) > 0 &&
+            Number(st.originalTuitionFee || fixedAnnualFee) > 0 &&
+            Number(st.scholarshipAmount) >= Number(st.originalTuitionFee || fixedAnnualFee);
           const rawTTot = Number(dbBreakdown.tuition?.total || 0);
-          const tTot = rawTTot === 25000 || rawTTot === 35000 || rawTTot <= 0 ? Math.max(fixedAnnualFee, tPaid) : Math.max(rawTTot, tPaid);
-          const eTot = Math.max(Number(dbBreakdown.exam?.total || 0), ePaid);
-          const trTot = Math.max(Number(dbBreakdown.transport?.total || 0), trPaid);
-          const mTot = dbMiscCleared
+          const tTot = isFullScholarship
+            ? Math.max(0, tPaid)
+            : ((hasScholarship && rawTTot > 0)
+              ? Math.max(rawTTot, tPaid)
+              : (rawTTot === 25000 || rawTTot === 35000 || rawTTot <= 0 ? Math.max(fixedAnnualFee, tPaid) : Math.max(rawTTot, tPaid)));
+          const eTot = ePaid > 0 ? Math.max(Number(dbBreakdown.exam?.total || 0), ePaid) : 0;
+          const trTot = (trPaid > 0 || dbBreakdown.transport?.assigned)
+            ? Math.max(Number(dbBreakdown.transport?.total || 0), trPaid)
+            : 0;
+          const mTot = (dbMiscCleared || mPaid <= 0)
             ? 0
             : Math.max(Number(dbBreakdown.misc?.total || 0), mPaid);
 
-          const breakdown = {
-            tuition: {
-              total: tTot,
-              paid: tPaid,
-              pending: Math.max(0, tTot - tPaid)
+          const summary = computeStudentFeeSummary(
+            {
+              ...st,
+              feeBreakdown: {
+                tuition: {
+                  total: tTot,
+                  paid: tPaid,
+                  pending: Math.max(0, tTot - tPaid)
+                },
+                exam: {
+                  total: eTot,
+                  paid: ePaid,
+                  pending: Math.max(0, eTot - ePaid)
+                },
+                transport: {
+                  total: trTot,
+                  paid: trPaid,
+                  pending: Math.max(0, trTot - trPaid),
+                  assigned: Boolean(dbBreakdown.transport?.assigned || trTot > 0 || trPaid > 0)
+                },
+                misc: {
+                  total: mTot,
+                  paid: mPaid,
+                  pending: Math.max(0, mTot - mPaid),
+                  name: dbBreakdown.misc?.name || 'Miscellaneous Fees',
+                  items: mPaid === 0 && mTot === 0
+                    ? []
+                    : pickMiscItems(st.allMiscItems, dbBreakdown.misc?.items)
+                }
+              }
             },
-            exam: {
-              total: eTot,
-              paid: ePaid,
-              pending: Math.max(0, eTot - ePaid)
-            },
-            transport: {
-              total: trTot,
-              paid: trPaid,
-              pending: Math.max(0, trTot - trPaid)
-            },
-            misc: {
-              total: mTot,
-              paid: mPaid,
-              pending: Math.max(0, mTot - mPaid),
-              name: dbBreakdown.misc?.name || 'Miscellaneous Fees',
-              items: mPaid === 0 && mTot === 0
-                ? []
-                : pickMiscItems(st.allMiscItems, dbBreakdown.misc?.items)
-            }
-          };
+            fixedAnnualFee
+          );
 
-          const sectionPaid = tPaid + ePaid + trPaid + mPaid;
-          // Use section-based sum as the authoritative paid total.
-          // Only fall back to the DB's paidFee when no section breakdown exists yet (fresh student record).
-          const totalPaid = sectionPaid > 0 ? sectionPaid : directPaidDB;
-
-          let totalFee = Number(st.totalFee);
-          if (!st.manualTotalEdit && (!totalFee || isNaN(totalFee) || totalFee === 25000 || totalFee === 35000 || totalFee === 34050 || totalFee === 34850 || (fixedAnnualFee > 0 && totalFee > fixedAnnualFee && totalPaid <= fixedAnnualFee))) {
-            totalFee = fixedAnnualFee;
-          }
-          if (totalFee < totalPaid) {
-            totalFee = totalPaid;
-          }
-
-          const paid = totalPaid;
-          const finalPending = Math.max(0, totalFee - paid);
-          const status = (totalFee > 0 && finalPending === 0 && paid > 0)
-            ? 'Paid'
-            : (paid > 0 ? 'Partial' : (st.feeStatus && st.feeStatus !== 'Paid' ? st.feeStatus : 'Pending'));
+          const breakdown = summary.breakdown;
+          const totalFee = summary.total;
+          const paid = summary.paid;
+          const finalPending = summary.pending;
+          const status = summary.status;
 
           return {
             id: sid,
@@ -421,6 +417,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             feeType: st.feeType || 'Tuition Fees',
             manualTotalEdit: Boolean(st.manualTotalEdit),
             baseAmount: Number(st.baseAmount) || 0,
+            originalTuitionFee: Number(st.originalTuitionFee) || fixedAnnualFee,
+            scholarshipMarks: Number(st.scholarshipMarks) || 0,
+            scholarshipOthers: Number(st.scholarshipOthers) || 0,
+            scholarshipAmount: Number(st.scholarshipAmount) || 0,
+            hscMarks: st.hscMarks || '',
+            feeDetails: st.feeDetails || null,
             uniformFee: Number(st.uniformFee) || 0,
             bookFee: Number(st.bookFee) || 0,
             fine: Number(st.fine) || 0,
@@ -603,26 +605,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   const getFeeState = (record) => {
     const deptFeeInfo = getDepartmentFixedFee(record?.department || record?.course);
     const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-    const breakdown = record?.feeBreakdown || {};
-    const tuitionPaid = Number(breakdown.tuition?.paid || 0);
-    const examPaid = Number(breakdown.exam?.paid || 0);
-    const transportPaid = Number(breakdown.transport?.paid || 0);
-    const miscPaid = Number(breakdown.misc?.paid || 0);
-    const paidBreakdown = tuitionPaid + examPaid + transportPaid + miscPaid;
-
-    const paid = (record?.manualPaidEdit || paidBreakdown === 0)
-      ? (Number(record?.paidFee) || 0)
-      : paidBreakdown;
-    let total = Number(record?.totalFee);
-    if (!record?.manualTotalEdit && (!total || isNaN(total) || total === 25000 || total === 35000 || total === 34050 || total === 34850 || (fixedAnnualFee > 0 && total > fixedAnnualFee && paid <= fixedAnnualFee))) {
-      total = fixedAnnualFee;
-    }
-    if (total < paid) {
-      total = paid;
-    }
-    const pending = Math.max(0, total - paid);
-
-    return { total, paid, pending };
+    const summary = computeStudentFeeSummary(record, fixedAnnualFee);
+    return { total: summary.total, paid: summary.paid, pending: summary.pending };
   };
 
   const formatCurrencyL = (val) => {
@@ -749,24 +733,16 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         }
       };
 
-      const calculatedPaid =
-        Number(nextBreakdown.tuition?.paid || 0) +
-        Number(nextBreakdown.exam?.paid || 0) +
-        Number(nextBreakdown.transport?.paid || 0) +
-        miscPaid;
-
       const deptFeeInfo = getDepartmentFixedFee(rec.department || rec.course);
       const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-      let calculatedTotal = Number(rec.totalFee);
-      if (!rec.manualTotalEdit && (!calculatedTotal || isNaN(calculatedTotal) || calculatedTotal === 25000 || calculatedTotal === 35000 || calculatedTotal === 34050 || calculatedTotal === 34850 || (fixedAnnualFee > 0 && calculatedTotal > fixedAnnualFee && calculatedPaid <= fixedAnnualFee))) {
-        calculatedTotal = fixedAnnualFee;
-      }
-      if (calculatedTotal < calculatedPaid) calculatedTotal = calculatedPaid;
-
-      const calculatedPending = Math.max(0, calculatedTotal - calculatedPaid);
-      const calculatedStatus = calculatedTotal > 0 && calculatedPending === 0 && calculatedPaid > 0
-        ? 'Paid'
-        : (calculatedPaid > 0 ? 'Partial' : 'Pending');
+      const summary = computeStudentFeeSummary(
+        { ...rec, manualTotalEdit: false, feeBreakdown: nextBreakdown },
+        fixedAnnualFee
+      );
+      const calculatedPaid = summary.paid;
+      const calculatedTotal = summary.total;
+      const calculatedPending = summary.pending;
+      const calculatedStatus = summary.status;
 
       const rawMongoId = rec.mongoId || rec._id;
       const validMongoId = rawMongoId && String(rawMongoId).match(/^[0-9a-fA-F]{24}$/) ? String(rawMongoId) : null;
@@ -844,7 +820,14 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     if (!row) return;
 
     const rowId = row.mongoId || row._id || row.id || row.rollNo || row.name;
-    const feeInfo = getFeeState(row);
+    const deptFeeInfo = getDepartmentFixedFee(row.department || row.course);
+    const summary = computeStudentFeeSummary(row, deptFeeInfo.totalAnnualFee);
+    const breakdownSum =
+      summary.breakdown.tuition.total +
+      summary.breakdown.exam.total +
+      summary.breakdown.transport.total +
+      summary.breakdown.misc.total;
+
     setEditingRowId(rowId);
     setInlineEditState({
       rowId,
@@ -854,15 +837,20 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       course: row.course || '',
       department: row.department || row.course || '',
       feeType: row.feeType || 'Tuition Fees',
-      tuition: Number(row.feeBreakdown?.tuition?.paid || 0),
-      exam: Number(row.feeBreakdown?.exam?.paid || 0),
-      transport: Number(row.feeBreakdown?.transport?.paid || 0),
-      misc: Number(row.feeBreakdown?.misc?.paid || 0),
-      totalFee: feeInfo.total,
-      paidFee: feeInfo.paid,
-      pendingFee: feeInfo.pending,
+      tuition: summary.breakdown.tuition.paid,
+      exam: summary.breakdown.exam.paid,
+      transport: summary.breakdown.transport.paid,
+      misc: summary.breakdown.misc.paid,
+      baseTuitionTotal: summary.breakdown.tuition.total,
+      examTotal: summary.breakdown.exam.total,
+      transportTotal: summary.breakdown.transport.total,
+      miscTotal: summary.breakdown.misc.total,
+      isTotalManuallyEdited: Boolean(row.manualTotalEdit && summary.total !== breakdownSum),
+      totalFee: summary.total,
+      paidFee: summary.paid,
+      pendingFee: summary.pending,
       dueDate: row.dueDate || '',
-      status: (feeInfo.total > 0 && feeInfo.pending === 0 && feeInfo.paid > 0) ? 'Paid' : (feeInfo.paid > 0 ? 'Partial' : 'Pending')
+      status: summary.status
     });
   };
 
@@ -876,16 +864,38 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           (Number(next.transport) || 0) +
           (Number(next.misc) || 0);
         next.paidFee = nextPaid;
+
+        if (!next.isTotalManuallyEdited) {
+          const tuitionTotal = Math.max(Number(next.baseTuitionTotal) || 0, Number(next.tuition) || 0);
+          if (field === 'exam') {
+            next.examTotal = Number(next.exam) > 0 ? Math.max(Number(next.examTotal) || 0, Number(next.exam)) : 0;
+          } else if (field === 'transport') {
+            next.transportTotal = Number(next.transport) > 0 ? Math.max(Number(next.transportTotal) || 0, Number(next.transport)) : 0;
+          } else if (field === 'misc') {
+            next.miscTotal = Number(next.misc) > 0 ? Math.max(Number(next.miscTotal) || 0, Number(next.misc)) : 0;
+          }
+          next.totalFee = tuitionTotal + (Number(next.examTotal) || 0) + (Number(next.transportTotal) || 0) + (Number(next.miscTotal) || 0);
+        }
+
         const tot = Number(next.totalFee) || 0;
         next.pendingFee = Math.max(0, tot - nextPaid);
         next.status = tot > 0 && nextPaid >= tot ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending');
       } else if (field === 'paidFee' || field === 'totalFee') {
+        if (field === 'totalFee') {
+          next.isTotalManuallyEdited = true;
+        }
         const nextPaid = Number(next.paidFee) || 0;
         if (field === 'paidFee' && nextPaid === 0) {
           next.tuition = 0;
           next.exam = 0;
           next.transport = 0;
           next.misc = 0;
+          if (!next.isTotalManuallyEdited) {
+            next.examTotal = 0;
+            next.transportTotal = 0;
+            next.miscTotal = 0;
+            next.totalFee = Number(next.baseTuitionTotal) || 0;
+          }
         }
         const tot = Number(next.totalFee) || 0;
         next.pendingFee = Math.max(0, tot - nextPaid);
@@ -973,37 +983,42 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         }
       }
 
+      const examSectionTotal = effectiveExamPaid === 0 ? 0 : Math.max(Number(rec.feeBreakdown?.exam?.total || 0), effectiveExamPaid);
+      const transportSectionTotal = effectiveTransportPaid === 0 ? 0 : Math.max(Number(rec.feeBreakdown?.transport?.total || 0), effectiveTransportPaid);
+      const miscSectionTotal = effectiveMiscPaid === 0
+        ? 0
+        : Math.max(
+          Number(rec.feeBreakdown?.misc?.total || 0),
+          existingMiscItems.reduce((sum, item) => sum + Number(item?.amount ?? item?.total ?? item?.paid ?? 0), 0),
+          effectiveMiscPaid
+        );
+      const otherSectionTotal = examSectionTotal + transportSectionTotal + miscSectionTotal;
+      const isManualTotal = Boolean(inlineEditState.isTotalManuallyEdited);
+      const baseTuitionTotal = Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, effectiveTuitionPaid);
+      const tuitionSectionTotal = isManualTotal
+        ? Math.max(effectiveTuitionPaid, explicitTotal - otherSectionTotal)
+        : baseTuitionTotal;
+
       const nextBreakdown = {
         tuition: {
-          total: Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, effectiveTuitionPaid),
+          total: tuitionSectionTotal,
           paid: effectiveTuitionPaid,
-          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, effectiveTuitionPaid) - effectiveTuitionPaid)
+          pending: Math.max(0, tuitionSectionTotal - effectiveTuitionPaid)
         },
         exam: {
-          total: Math.max(Number(rec.feeBreakdown?.exam?.total || 0), effectiveExamPaid),
+          total: examSectionTotal,
           paid: effectiveExamPaid,
-          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.exam?.total || 0), effectiveExamPaid) - effectiveExamPaid)
+          pending: Math.max(0, examSectionTotal - effectiveExamPaid)
         },
         transport: {
-          total: Math.max(Number(rec.feeBreakdown?.transport?.total || 0), effectiveTransportPaid),
+          total: transportSectionTotal,
           paid: effectiveTransportPaid,
-          pending: Math.max(0, Math.max(Number(rec.feeBreakdown?.transport?.total || 0), effectiveTransportPaid) - effectiveTransportPaid)
+          pending: Math.max(0, transportSectionTotal - effectiveTransportPaid)
         },
         misc: {
-          total: Math.max(
-            Number(rec.feeBreakdown?.misc?.total || 0),
-            existingMiscItems.reduce((sum, item) => sum + Number(item?.amount ?? item?.total ?? item?.paid ?? 0), 0),
-            effectiveMiscPaid
-          ),
+          total: miscSectionTotal,
           paid: effectiveMiscPaid,
-          pending: Math.max(
-            0,
-            Math.max(
-              Number(rec.feeBreakdown?.misc?.total || 0),
-              existingMiscItems.reduce((sum, item) => sum + Number(item?.amount ?? item?.total ?? item?.paid ?? 0), 0),
-              effectiveMiscPaid
-            ) - effectiveMiscPaid
-          ),
+          pending: Math.max(0, miscSectionTotal - effectiveMiscPaid),
           name: rec.feeBreakdown?.misc?.name || 'Miscellaneous Fees',
           items: existingMiscItems
         }
@@ -1029,7 +1044,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         dueDate: nextDueDate,
         feeStatus: nextStatus,
         totalFee: explicitTotal,
-        manualTotalEdit: true,
+        manualTotalEdit: isManualTotal,
         paidFee: explicitPaid,
         pendingFee: explicitPending,
         feeBreakdown: nextBreakdown,
@@ -1046,7 +1061,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         paid: explicitPaid,
         pending: explicitPending,
         status: nextStatus,
-        manualTotalEdit: true,
+        manualTotalEdit: isManualTotal,
         feeBreakdown: nextBreakdown,
         allMiscItems: existingMiscItems
       };
@@ -1070,7 +1085,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         feeBreakdown: nextBreakdown,
         allMiscItems: existingMiscItems,
         manualPaidEdit: explicitPaid !== secPaid,
-        manualTotalEdit: true
+        manualTotalEdit: isManualTotal
       };
     });
 
@@ -1168,18 +1183,16 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       nextBreakdown[feeKey] = { total: 0, paid: 0, pending: 0 };
     }
 
-    const remainingPaid = ['tuition', 'exam', 'transport', 'misc']
-      .reduce((sum, key) => sum + Number(nextBreakdown[key]?.paid || 0), 0);
-
     const deptFeeInfo = getDepartmentFixedFee(sourceRecord.department || sourceRecord.course);
     const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-    let nextTotal = Number(sourceRecord.totalFee);
-    if (!nextTotal || isNaN(nextTotal) || nextTotal === 25000 || nextTotal === 35000 || nextTotal === 34050 || nextTotal === 34850) {
-      nextTotal = fixedAnnualFee;
-    }
-    if (nextTotal < remainingPaid) nextTotal = remainingPaid;
-    const nextPending = Math.max(0, nextTotal - remainingPaid);
-    const nextStatus = nextTotal > 0 && nextPending === 0 ? 'Paid' : (remainingPaid > 0 ? 'Partial' : 'Pending');
+    const summary = computeStudentFeeSummary(
+      { ...sourceRecord, manualTotalEdit: false, feeBreakdown: nextBreakdown },
+      fixedAnnualFee
+    );
+    const remainingPaid = summary.paid;
+    const nextTotal = summary.total;
+    const nextPending = summary.pending;
+    const nextStatus = summary.status;
 
     // 1. Update (not remove) the student's record so the deleted section stays deleted
     const updatedRecords = feeRecords.map(rec => {
@@ -1343,53 +1356,45 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           }
         }
 
+        const deptFeeInfo = getDepartmentFixedFee(department || course || rec.department || rec.course);
+        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
+
         const nextBreakdown = {
           tuition: {
-            total: feeKey === 'tuition' ? Math.max(totalAmount, (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.tuition?.total || 0),
+            total: feeKey === 'tuition'
+              ? Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, totalAmount, (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount))
+              : Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, Number(rec.feeBreakdown?.tuition?.paid || 0)),
             paid: feeKey === 'tuition' ? (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.tuition?.paid || 0),
-            pending: feeKey === 'tuition' ? Math.max(0, (Math.max(totalAmount, (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount))) - ((Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount))) : Number(rec.feeBreakdown?.tuition?.pending || 0)
+            pending: 0
           },
           exam: {
             total: feeKey === 'exam' ? Math.max(totalAmount, (Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.exam?.total || 0),
             paid: feeKey === 'exam' ? (Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.exam?.paid || 0),
-            pending: feeKey === 'exam' ? Math.max(0, (Math.max(totalAmount, (Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount))) - ((Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount))) : Number(rec.feeBreakdown?.exam?.pending || 0)
+            pending: 0
           },
           transport: {
             total: feeKey === 'transport' ? Math.max(totalAmount, (Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.transport?.total || 0),
             paid: feeKey === 'transport' ? (Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.transport?.paid || 0),
-            pending: feeKey === 'transport' ? Math.max(0, (Math.max(totalAmount, (Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount))) - ((Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount))) : Number(rec.feeBreakdown?.transport?.pending || 0)
+            pending: 0
           },
           misc: {
             total: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.amount || it.total || it.paid || 0), 0) : Math.max(totalAmount, (Number(rec.feeBreakdown?.misc?.paid || 0) + paidAmount))) : Number(rec.feeBreakdown?.misc?.total || 0),
             paid: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.paid || 0), 0) : (Number(rec.feeBreakdown?.misc?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.misc?.paid || 0),
-            pending: feeKey === 'misc' ? Math.max(0, (updatedMiscItems.reduce((s, it) => s + Number(it.amount || it.total || it.paid || 0), 0)) - (updatedMiscItems.reduce((s, it) => s + Number(it.paid || 0), 0))) : Number(rec.feeBreakdown?.misc?.pending || 0),
+            pending: 0,
             name: feeKey === 'misc' ? (entryFormData.miscFeeName || 'Miscellaneous Fees') : (rec.feeBreakdown?.misc?.name || 'Miscellaneous Fees'),
             items: updatedMiscItems
           }
         };
 
-        const deptFeeInfo = getDepartmentFixedFee(department || course || rec.department || rec.course);
-        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-
-        const secTuitionPaid = Number(nextBreakdown.tuition?.paid || 0);
-        const secExamPaid = Number(nextBreakdown.exam?.paid || 0);
-        const secTransportPaid = Number(nextBreakdown.transport?.paid || 0);
-        const secMiscPaid = Number(nextBreakdown.misc?.paid || 0);
-        const calculatedPaid = secTuitionPaid + secExamPaid + secTransportPaid + secMiscPaid;
-
-        // Total fee remains the student's department annual fee (e.g. 28,000 for CS)
-        // Fee payments reduce the balance dues from the total fee, NOT adding on top of it.
-        let baseTotal = Number(rec.totalFee);
-        if (!baseTotal || isNaN(baseTotal) || baseTotal === 34850 || baseTotal === 34050 || baseTotal === 35000 || baseTotal === 25000 || (fixedAnnualFee > 0 && baseTotal > fixedAnnualFee && calculatedPaid <= fixedAnnualFee)) {
-          baseTotal = fixedAnnualFee;
-        }
-        let calculatedTotal = baseTotal;
-        if (calculatedPaid > calculatedTotal) {
-          calculatedTotal = calculatedPaid;
-        }
-
-        const calculatedPending = Math.max(0, calculatedTotal - calculatedPaid);
-        const calculatedStatus = calculatedTotal > 0 && calculatedPending === 0 ? 'Paid' : (calculatedPaid > 0 ? 'Partial' : 'Pending');
+        const summary = computeStudentFeeSummary(
+          { ...rec, manualTotalEdit: false, feeBreakdown: nextBreakdown },
+          fixedAnnualFee
+        );
+        const resolvedBreakdown = summary.breakdown;
+        const calculatedPaid = summary.paid;
+        const calculatedTotal = summary.total;
+        const calculatedPending = summary.pending;
+        const calculatedStatus = summary.status;
 
         const updated = {
           ...rec,
@@ -1402,10 +1407,11 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           batch: entryFormData.batch || rec.batch || '2026-2027',
           academicYear: entryFormData.academicYear || rec.academicYear || '2025 - 2026',
           feeType: feeTypeName,
-          baseAmount: baseAmount,
-          uniformFee: uniformFee,
-          bookFee: bookFee,
-          fine: fineAmount,
+          manualTotalEdit: false,
+          baseAmount: feeKey === 'tuition' ? baseAmount : (Number(rec.baseAmount) || 0),
+          uniformFee: feeKey === 'tuition' ? uniformFee : (Number(rec.uniformFee) || 0),
+          bookFee: feeKey === 'tuition' ? bookFee : (Number(rec.bookFee) || 0),
+          fine: feeKey === 'tuition' ? fineAmount : (Number(rec.fine) || 0),
           routeStop: entryFormData.routeStop || rec.routeStop || '',
           vehicleNo: entryFormData.vehicleNo || rec.vehicleNo || '',
           driverName: entryFormData.driverName || rec.driverName || '',
@@ -1424,7 +1430,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           receiptNo: finalReceiptNo,
           paymentRef: txnRef,
           referenceNo: txnRef,
-          feeBreakdown: nextBreakdown,
+          feeBreakdown: resolvedBreakdown,
           allMiscItems: updatedMiscItems
         };
         editedStudentRecord = updated;
@@ -1555,9 +1561,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           }
         }
 
+        const deptFeeInfo = getDepartmentFixedFee(rec.department || entryFormData.department || rec.course || entryFormData.course);
+        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
+
         const nextBreakdown = {
           ...(rec.feeBreakdown || {
-            tuition: { total: 0, paid: 0, pending: 0 },
+            tuition: { total: fixedAnnualFee, paid: 0, pending: fixedAnnualFee },
             exam: { total: 0, paid: 0, pending: 0 },
             transport: { total: 0, paid: 0, pending: 0 },
             misc: { total: 0, paid: 0, pending: 0, name: 'Miscellaneous Fees' }
@@ -1576,50 +1585,39 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             items: updatedMiscItems
           };
         } else {
-          const newTypeTotal = Math.max(Number(currentType.total || 0), Number(totalAmount || 0));
           const newTypePaid = Number(currentType.paid || 0) + Number(paidAmount || 0);
-          const resolvedTypeTotal = Math.max(newTypeTotal, newTypePaid);
+          const newTypeTotal = feeKey === 'tuition'
+            ? Math.max(Number(currentType.total || 0), fixedAnnualFee, Number(totalAmount || 0), newTypePaid)
+            : Math.max(Number(currentType.total || 0), Number(totalAmount || 0), newTypePaid);
           nextBreakdown[feeKey] = {
-            total: resolvedTypeTotal,
+            total: newTypeTotal,
             paid: newTypePaid,
-            pending: Math.max(0, resolvedTypeTotal - newTypePaid),
+            pending: Math.max(0, newTypeTotal - newTypePaid),
             name: feeKey === 'misc' ? (entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees') : currentType.name,
             items: feeKey === 'misc' ? updatedMiscItems : (currentType.items || [])
           };
         }
 
-        const deptFeeInfo = getDepartmentFixedFee(rec.department || entryFormData.department || rec.course || entryFormData.course);
-        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-
-        const secTuitionPaid = Number(nextBreakdown.tuition?.paid || 0);
-        const secExamPaid = Number(nextBreakdown.exam?.paid || 0);
-        const secTransportPaid = Number(nextBreakdown.transport?.paid || 0);
-        const secMiscPaid = Number(nextBreakdown.misc?.paid || 0);
-        const newPaid = secTuitionPaid + secExamPaid + secTransportPaid + secMiscPaid;
-
-        // Total fee remains the student's department annual fee (e.g. 28k for CS).
-        // Payments reduce the balance dues from the total fee, NOT adding on top of it!
-        let baseTotal = Number(rec.totalFee);
-        if (!baseTotal || isNaN(baseTotal) || baseTotal === 34850 || baseTotal === 34050 || baseTotal === 35000 || baseTotal === 25000 || (fixedAnnualFee > 0 && baseTotal > fixedAnnualFee && newPaid <= fixedAnnualFee)) {
-          baseTotal = fixedAnnualFee;
-        }
-        let newTotal = baseTotal;
-        if (newPaid > newTotal) {
-          newTotal = newPaid;
-        }
-
-        const newPending = Math.max(0, newTotal - newPaid);
-        const newStatus = newTotal > 0 && newPending === 0 ? 'Paid' : (newPaid > 0 ? 'Partial' : 'Pending');
+        const summary = computeStudentFeeSummary(
+          { ...rec, manualTotalEdit: false, feeBreakdown: nextBreakdown },
+          fixedAnnualFee
+        );
+        const resolvedBreakdown = summary.breakdown;
+        const newPaid = summary.paid;
+        const newTotal = summary.total;
+        const newPending = summary.pending;
+        const newStatus = summary.status;
 
         const updated = {
           ...rec,
           feeType: feeTypeName,
+          manualTotalEdit: false,
           department: entryFormData.department || entryFormData.course || rec.department || rec.course || '—',
           course: entryFormData.course || rec.course || rec.department || 'UG Program',
-          baseAmount: baseAmount,
-          uniformFee: uniformFee,
-          bookFee: bookFee,
-          fine: fineAmount,
+          baseAmount: feeKey === 'tuition' ? baseAmount : (Number(rec.baseAmount) || 0),
+          uniformFee: feeKey === 'tuition' ? uniformFee : (Number(rec.uniformFee) || 0),
+          bookFee: feeKey === 'tuition' ? bookFee : (Number(rec.bookFee) || 0),
+          fine: feeKey === 'tuition' ? fineAmount : (Number(rec.fine) || 0),
           routeStop: entryFormData.routeStop || rec.routeStop || '',
           vehicleNo: entryFormData.vehicleNo || rec.vehicleNo || '',
           driverName: entryFormData.driverName || rec.driverName || '',
@@ -1637,7 +1635,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           receiptNo: finalReceiptNo,
           paymentRef: txnRef,
           referenceNo: txnRef,
-          feeBreakdown: nextBreakdown,
+          feeBreakdown: resolvedBreakdown,
           allMiscItems: updatedMiscItems
         };
         matchedRecord = updated;
@@ -1785,12 +1783,12 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         // currentBreakdown already contains this payment (the in-memory record
         // was updated above), so do not add paidAmount a second time here.
         const currentType = studentBreakdown[feeKey] || { total: 0, paid: 0, pending: 0 };
-        const resolvedStudentTypeTotal = Math.max(
-          Number(currentType.total || 0),
-          Number(totalAmount || 0),
-          Number(currentType.paid || 0)
-        );
+        const deptFeeInfo = getDepartmentFixedFee(department || course);
+        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
         const resolvedStudentTypePaid = Number(currentType.paid || 0);
+        const resolvedStudentTypeTotal = feeKey === 'tuition'
+          ? Math.max(Number(currentType.total || 0), fixedAnnualFee, Number(totalAmount || 0), resolvedStudentTypePaid)
+          : Math.max(Number(currentType.total || 0), Number(totalAmount || 0), resolvedStudentTypePaid);
         studentBreakdown[feeKey] = {
           ...currentType,
           total: resolvedStudentTypeTotal,
@@ -1800,26 +1798,24 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           ...(feeKey === 'misc' && Array.isArray(currentType.items) ? { items: currentType.items } : {})
         };
 
-        const deptFeeInfo = getDepartmentFixedFee(department || course);
-        const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-        const existingFeeTotal = Number(matchedRecord?.totalFee ?? finalRecords[0]?.totalFee ?? 0);
-        const persistedPaidAmount = Number(matchedRecord?.paidFee ?? finalRecords[0]?.paidFee ?? paidAmount ?? 0);
-        let persistedFeeTotal = existingFeeTotal;
-        if (!persistedFeeTotal || persistedFeeTotal === 34850 || persistedFeeTotal === 34050 || persistedFeeTotal === 35000 || persistedFeeTotal === 25000 || (fixedAnnualFee > 0 && persistedFeeTotal > fixedAnnualFee && persistedPaidAmount <= fixedAnnualFee)) {
-          persistedFeeTotal = fixedAnnualFee;
-        }
-        if (persistedFeeTotal < persistedPaidAmount) persistedFeeTotal = persistedPaidAmount;
-        const persistedPendingAmount = Math.max(0, persistedFeeTotal - persistedPaidAmount);
+        const persistedSummary = computeStudentFeeSummary(
+          { ...(matchedRecord || finalRecords[0]), manualTotalEdit: false, feeBreakdown: studentBreakdown },
+          fixedAnnualFee
+        );
+        const persistedFeeTotal = persistedSummary.total;
+        const persistedPaidAmount = persistedSummary.paid;
+        const persistedPendingAmount = persistedSummary.pending;
 
         const putRes = await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            feeStatus: persistedPendingAmount === 0 ? 'Paid' : (persistedPaidAmount > 0 ? 'Partial' : 'Pending'),
+            feeStatus: persistedSummary.status,
             totalFee: persistedFeeTotal,
+            manualTotalEdit: false,
             paidFee: persistedPaidAmount,
             pendingFee: persistedPendingAmount,
-            feeBreakdown: studentBreakdown,
+            feeBreakdown: persistedSummary.breakdown,
             allMiscItems: (matchedRecord || finalRecords[0])?.allMiscItems || [],
             lastPaymentDate: payDate,
             dueDate: matchedRecord?.dueDate ?? (entryFormData.dueDate || ''),
@@ -1827,10 +1823,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             referenceNo: txnRef,
             receiptNo: finalReceiptNo,
             feeType: feeTypeName,
-            baseAmount: baseAmount,
-            uniformFee: uniformFee,
-            bookFee: bookFee,
-            fine: fineAmount
+            baseAmount: feeKey === 'tuition' ? baseAmount : (Number(matchedRecord?.baseAmount) || 0),
+            uniformFee: feeKey === 'tuition' ? uniformFee : (Number(matchedRecord?.uniformFee) || 0),
+            bookFee: feeKey === 'tuition' ? bookFee : (Number(matchedRecord?.bookFee) || 0),
+            fine: feeKey === 'tuition' ? fineAmount : (Number(matchedRecord?.fine) || 0)
           })
         });
         const putResult = await putRes.json();
@@ -1899,10 +1895,16 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
   const handleOpenPayModal = (student) => {
     setSelectedStudentForPay(student);
-    const feeInfo = student ? getFeeState(student) : { pending: 0 };
+    const deptFeeInfo = getDepartmentFixedFee(student?.department || student?.course);
+    const summary = student
+      ? computeStudentFeeSummary(student, deptFeeInfo.totalAnnualFee)
+      : { pending: 0, breakdown: { tuition: { pending: 0 } } };
+    const defaultTuitionDue = summary.breakdown?.tuition?.pending > 0
+      ? summary.breakdown.tuition.pending
+      : summary.pending;
     setPayFormData({
       studentId: student ? student.id : '',
-      amount: feeInfo.pending > 0 ? feeInfo.pending : '',
+      amount: defaultTuitionDue > 0 ? defaultTuitionDue : '',
       feeType: 'Tuition Fees',
       paymentMethod: student?.paymentMode || 'UPI / Online',
       receiptNo: '',
@@ -1945,7 +1947,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         };
         const currentType = nextBreakdown[feeKey] || { total: 0, paid: 0, pending: 0 };
         const newTypePaid = Number(currentType.paid || 0) + amountNum;
-        const targetTypeTotal = feeKey === 'tuition' ? (Number(currentType.total || 0) || fixedAnnualFee) : Math.max(Number(currentType.total || 0), newTypePaid);
+        const targetTypeTotal = feeKey === 'tuition'
+          ? Math.max(Number(currentType.total || 0) || fixedAnnualFee, newTypePaid)
+          : Math.max(Number(currentType.total || 0), newTypePaid);
         nextBreakdown[feeKey] = {
           ...currentType,
           total: targetTypeTotal,
@@ -2004,20 +2008,15 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           };
         }
 
-        const secTuitionPaid = Number(nextBreakdown.tuition?.paid || 0);
-        const secExamPaid = Number(nextBreakdown.exam?.paid || 0);
-        const secTransportPaid = Number(nextBreakdown.transport?.paid || 0);
-        const secMiscPaid = Number(nextBreakdown.misc?.paid || 0);
-        const newPaid = secTuitionPaid + secExamPaid + secTransportPaid + secMiscPaid;
-
-        let newTotal = Number(rec.totalFee);
-        if (!newTotal || isNaN(newTotal) || newTotal === 25000 || newTotal === 35000 || newTotal === 34050) {
-          newTotal = fixedAnnualFee;
-        }
-        if (newTotal < newPaid) newTotal = newPaid;
-
-        const newPending = Math.max(0, newTotal - newPaid);
-        const newStatus = newTotal > 0 && newPending === 0 ? 'Paid' : (newPaid > 0 ? 'Partial' : 'Pending');
+        const summary = computeStudentFeeSummary(
+          { ...rec, manualTotalEdit: false, feeBreakdown: nextBreakdown },
+          fixedAnnualFee
+        );
+        const resolvedBreakdown = summary.breakdown;
+        const newPaid = summary.paid;
+        const newTotal = summary.total;
+        const newPending = summary.pending;
+        const newStatus = summary.status;
 
         try {
           const savedPayments = JSON.parse(localStorage.getItem('vcas_saved_fee_payments') || '{}');
@@ -2032,7 +2031,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
             department: rec.department || existingStudent?.department || '',
             feeType: payType,
-            feeBreakdown: nextBreakdown
+            feeBreakdown: resolvedBreakdown
           };
           [targetStudentId, rec.id, rec.rollNo, rec.studentId, rec.regNo, rec.mongoId].filter(Boolean).forEach(k => {
             savedPayments[k] = { ...(savedPayments[k] || {}), ...paymentRecord };
@@ -2051,9 +2050,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               body: JSON.stringify({
                 feeStatus: newStatus,
                 totalFee: newTotal,
+                manualTotalEdit: false,
                 paidFee: newPaid,
                 pendingFee: newPending,
-                feeBreakdown: nextBreakdown,
+                feeBreakdown: resolvedBreakdown,
                 allMiscItems: nextMiscItems || rec.allMiscItems || [],
                 lastPaymentDate: today,
                 paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
@@ -2074,6 +2074,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           ...rec,
           department: rec.department || existingStudent?.department || '',
           feeType: payType,
+          manualTotalEdit: false,
           paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
           paymentRef: finalRefNo,
           referenceNo: finalRefNo,
@@ -2086,7 +2087,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           pendingFee: newPending,
           pendingFeeDisplay: newPending === 0 ? '₹0' : `₹${newPending.toLocaleString('en-IN')}`,
           status: newStatus,
-          feeBreakdown: nextBreakdown,
+          feeBreakdown: resolvedBreakdown,
           ...(nextMiscItems ? { allMiscItems: nextMiscItems } : {})
         };
       }
@@ -2135,21 +2136,26 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const feeCategory = studentRec.feeType || 'Fee Collection';
     const deptFeeInfo = getDepartmentFixedFee(dept);
     const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-    let totalFee = Number(studentRec.totalFee ?? (studentRec.amount ? parseFloat(String(studentRec.amount).replace(/[^0-9.]/g, '')) : 0)) || 0;
-    const rawPaid = studentRec.paidFee ?? (studentRec.amount ? parseFloat(String(studentRec.amount).replace(/[^0-9.]/g, '')) : 0);
-    const paidFee = Number(rawPaid) || 0;
-    let pendingFee = Math.max(0, (totalFee > 0 ? totalFee : paidFee) - paidFee);
+    const summary = computeStudentFeeSummary(
+      {
+        ...studentRec,
+        totalFee: Number(studentRec.totalFee ?? (studentRec.amount ? parseFloat(String(studentRec.amount).replace(/[^0-9.]/g, '')) : 0)) || 0,
+        paidFee: Number(studentRec.paidFee ?? (studentRec.amount ? parseFloat(String(studentRec.amount).replace(/[^0-9.]/g, '')) : 0)) || 0
+      },
+      fixedAnnualFee
+    );
+    const breakdown = summary.breakdown;
+    const tuiPaid = summary.breakdown.tuition.paid;
+    const examPaid = summary.breakdown.exam.paid;
+    const transPaid = summary.breakdown.transport.paid;
+    const miscPaid = summary.breakdown.misc.paid;
+    const displayTotalFee = summary.total;
+    const effectivePaidFee = summary.paid;
+    const pendingFee = summary.pending;
     const payMode = studentRec.paymentMode || 'Online / UPI';
     const txnRef = String(studentRec.paymentRef || studentRec.referenceNo || studentRec.transactionRef || '').trim();
     const payDate = studentRec.date || studentRec.lastPaymentDate || new Date().toLocaleDateString('en-IN');
-    const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
-
-    // Check if breakdown exists, or build from feeCategory/feeType
-    const breakdown = studentRec.feeBreakdown || {};
-    const tuiPaid = Number(breakdown.tuition?.paid ?? (feeCategory.toLowerCase().includes('tuition') ? paidFee : 0));
-    const examPaid = Number(breakdown.exam?.paid ?? (feeCategory.toLowerCase().includes('exam') ? paidFee : 0));
-    const transPaid = Number(breakdown.transport?.paid ?? (feeCategory.toLowerCase().includes('transport') ? paidFee : 0));
-    const miscPaid = Number(breakdown.misc?.paid ?? (feeCategory.toLowerCase().includes('misc') ? paidFee : 0));
+    const statusLabel = effectivePaidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : effectivePaidFee > 0 ? 'Partial / Pending' : 'Pending';
     const miscLabel = breakdown.misc?.name || studentRec.miscFeeName || 'Miscellaneous Fees';
 
     const breakdownRows = [
@@ -2179,15 +2185,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       breakdownRows.push([miscLabel, miscPaid]);
     }
 
-    const totalSectionPaid = tuiPaid + examPaid + transPaid + miscPaid;
-    const effectivePaidFee = paidFee > 0 ? paidFee : totalSectionPaid;
-
-    if (!totalFee || totalFee === 34850 || totalFee === 34050 || totalFee === 35000 || totalFee === 25000 || (fixedAnnualFee > 0 && totalFee > fixedAnnualFee && effectivePaidFee <= fixedAnnualFee)) {
-      totalFee = fixedAnnualFee;
-    }
-    const displayTotalFee = totalFee > 0 ? totalFee : (fixedAnnualFee || effectivePaidFee);
-    pendingFee = Math.max(0, displayTotalFee - effectivePaidFee);
-
     const metaItems = [
       ['Receipt No', receiptNo],
       ['Payment Date', payDate],
@@ -2206,36 +2203,37 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
           <style>
             @page { size: A6 portrait; margin: 6mm; }
-            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; margin: 0; padding: 8px; background: #fff; }
-            .receipt-box { max-width: 100%; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 10px; padding: 12px; position: relative; box-sizing: border-box; }
-            .header { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 8px; margin-bottom: 10px; }
-            .brand-name { font-size: 12px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px; margin-top: 6px; }
-            .affiliation { font-size: 8px; font-weight: 600; color: #475569; margin-top: 2px; }
-            .badge { display: inline-block; background: #0f172a; color: #fff; font-size: 11px; font-weight: 800; padding: 4px 14px; border-radius: 9999px; margin-top: 10px; text-transform: uppercase; letter-spacing: 1px; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12px; margin-bottom: 16px; background: #f8fafc; padding: 12px 16px; border-radius: 8px; border: 1px solid #e2e8f0; }
-            .meta-item { display: flex; justify-content: space-between; }
+            * { box-sizing: border-box; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; }
+            .receipt-box { box-sizing: border-box; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; position: relative; display: flex; flex-direction: column; }
+            .header { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 6px; margin-bottom: 8px; }
+            .brand-name { font-size: 11px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: 0.2px; margin-top: 4px; }
+            .affiliation { font-size: 7.5px; font-weight: 600; color: #475569; margin-top: 2px; }
+            .badge { display: inline-block; background: #0f172a; color: #fff; font-size: 8px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; margin-top: 5px; text-transform: uppercase; letter-spacing: 0.3px; }
+            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 8.5px; margin-bottom: 8px; background: #f8fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #e2e8f0; }
+            .meta-item { display: flex; justify-content: space-between; gap: 4px; }
             .meta-item span { color: #64748b; font-weight: 600; }
-            .meta-item strong { color: #0f172a; font-weight: 700; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px; }
-            th { background: #f1f5f9; color: #334155; font-weight: 800; text-transform: uppercase; padding: 10px 12px; border: 1px solid #cbd5e1; text-align: left; }
-            td { padding: 10px 12px; border: 1px solid #cbd5e1; color: #1e293b; }
-            .total-row { font-weight: 800; background: #f8fafc; }
-            .paid-row { font-weight: 800; color: #047857; background: #ecfdf5; font-size: 13px; }
-            .due-row { font-weight: 800; color: #b91c1c; background: #fef2f2; }
-            .footer-sign { display: flex; justify-content: space-between; margin-top: 40px; padding-top: 20px; }
-            .sign-box { text-align: center; width: 180px; }
-            .sign-line { border-top: 1px solid #0f172a; margin-top: 40px; padding-top: 6px; font-size: 11px; font-weight: 700; color: #334155; }
-            .note { font-size: 10px; color: #94a3b8; text-align: center; margin-top: 24px; font-style: italic; }
+            .meta-item strong { color: #0f172a; font-weight: 700; text-align: right; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 8.5px; }
+            th { background: #0f172a; color: #fff; font-weight: 800; text-transform: uppercase; padding: 4px 5px; border: 1px solid #0f172a; text-align: left; font-size: 7.5px; }
+            td { padding: 4px 5px; border: 1px solid #e2e8f0; color: #0f172a; }
+            .total-row td { font-weight: 800; background: #f1f5f9; }
+            .paid-row td { font-weight: 800; color: #047857; background: #ecfdf5; }
+            .due-row td { font-weight: 800; color: #b91c1c; background: #fef2f2; }
+            .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; }
+            .sign-box { text-align: center; min-width: 85px; }
+            .sign-line { border-top: 1px dashed #0f172a; margin-top: 16px; padding-top: 3px; font-size: 7.5px; font-weight: 700; color: #475569; }
+            .note { font-size: 7px; color: #94a3b8; text-align: center; margin-top: 8px; font-style: italic; }
             @media print {
               body { padding: 0; }
-              .receipt-box { border: 2px solid #000; }
+              .receipt-box { max-width: 100%; border: 1.5px solid #000; }
             }
           </style>
         </head>
         <body>
           <div class="receipt-box">
             <div class="header">
-              ${getCollegeLogoHtml(44)}
+              ${getCollegeLogoHtml(38)}
               <div class="brand-name">Vivekananda College of Arts & Science</div>
               <div class="affiliation">Affiliated with Manonmaniam Sundaranar University • Vellalankulam, Tamil Nadu</div>
               <div class="badge">Official Fee Payment Receipt & Billing Voucher</div>
@@ -2250,7 +2248,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 <tr>
                   <th style="width: 10%;">S.No</th>
                   <th>Fee Description / Particulars</th>
-                  <th style="text-align: right; width: 25%;">Amount (₹)</th>
+                  <th style="text-align: right; width: 28%;">Amount (₹)</th>
                 </tr>
               </thead>
               <tbody>
@@ -2267,7 +2265,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 </tr>
                 <tr class="paid-row">
                   <td colspan="2" style="text-align: right;">Total Amount Received / Paid:</td>
-                  <td style="text-align: right;">₹${paidFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">₹${effectivePaidFee.toLocaleString('en-IN')}</td>
                 </tr>
                 <tr class="due-row">
                   <td colspan="2" style="text-align: right;">Balance Outstanding Dues:</td>
@@ -2281,7 +2279,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 <div class="sign-line">Student Signature</div>
               </div>
               <div class="sign-box">
-                <div style="font-size: 11px; font-weight: bold; color: #047857; margin-bottom: 4px;">✓ VERIFIED & RECORDED</div>
+                <div style="font-size: 8px; font-weight: bold; color: #047857; margin-bottom: 2px;">✓ VERIFIED & RECORDED</div>
                 <div class="sign-line">Accounts Officer / Cashier</div>
               </div>
             </div>
@@ -2638,6 +2636,14 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               <span>Back to Records</span>
             </button>
           )}
+          <button
+            onClick={() => setShowExcelFeeUploadModal(true)}
+            title="Import fees from Excel / CSV file or folder"
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-white" />
+            <span>Upload Excel</span>
+          </button>
           <button
             onClick={() => window.print()}
             className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
@@ -3754,13 +3760,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               const breakdownEntries = getFeeBreakdownEntries(selectedStudentForView);
               const deptFeeInfo = getDepartmentFixedFee(selectedStudentForView.department || selectedStudentForView.course);
               const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
-              const totalSectionPaid = breakdownEntries.reduce((sum, section) => sum + (Number(section.paid) || 0), 0);
-              const effectivePaidFee = totalSectionPaid > 0 ? totalSectionPaid : Number(selectedStudentForView.paidFee || 0);
-              let effectiveTotalFee = Number(selectedStudentForView.totalFee || 0);
-              if (!effectiveTotalFee || effectiveTotalFee === 34850 || effectiveTotalFee === 34050 || effectiveTotalFee === 35000 || effectiveTotalFee === 25000 || (fixedAnnualFee > 0 && effectiveTotalFee > fixedAnnualFee && effectivePaidFee <= fixedAnnualFee)) {
-                effectiveTotalFee = fixedAnnualFee;
-              }
-              const effectivePendingFee = Math.max(0, effectiveTotalFee - effectivePaidFee);
+              const summary = computeStudentFeeSummary(selectedStudentForView, fixedAnnualFee);
+              const effectivePaidFee = summary.paid;
+              const effectiveTotalFee = summary.total;
+              const effectivePendingFee = summary.pending;
 
               return (
                 <div className="space-y-3 text-xs">
@@ -3812,6 +3815,48 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     <span className="text-slate-500 font-medium">Due Date:</span>
                     <span className="font-bold text-slate-800">{selectedStudentForView.dueDate || 'N/A'}</span>
                   </div>
+                  {Number(selectedStudentForView.scholarshipAmount || 0) > 0 && (
+                    <div className="flex justify-between py-2 border-b border-slate-100">
+                      <span className="text-slate-500 font-medium">Scholarship Applied:</span>
+                      <span className="font-bold text-indigo-700">
+                        ₹{Number(selectedStudentForView.scholarshipAmount).toLocaleString('en-IN')}
+                        {selectedStudentForView.hscMarks ? ` (HSC: ${selectedStudentForView.hscMarks})` : ''}
+                      </span>
+                    </div>
+                  )}
+                  {selectedStudentForView.receiptNo && (
+                    <div className="flex justify-between py-2 border-b border-slate-100">
+                      <span className="text-slate-500 font-medium">Bill / Receipt No:</span>
+                      <span className="font-mono font-bold text-slate-800">{selectedStudentForView.receiptNo}</span>
+                    </div>
+                  )}
+                  {selectedStudentForView.lastPaymentDate && (
+                    <div className="flex justify-between py-2 border-b border-slate-100">
+                      <span className="text-slate-500 font-medium">Last Payment Date:</span>
+                      <span className="font-bold text-slate-800">{selectedStudentForView.lastPaymentDate}</span>
+                    </div>
+                  )}
+                  {selectedStudentForView.feeDetails && (
+                    <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 space-y-1.5 text-[11px]">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Installment Details</div>
+                      {[
+                        { label: 'Registration', d: selectedStudentForView.feeDetails.registration },
+                        { label: selectedStudentForView.feeDetails.semOdd?.label || 'Odd Sem', d: selectedStudentForView.feeDetails.semOdd },
+                        { label: selectedStudentForView.feeDetails.semEven?.label || 'Even Sem', d: selectedStudentForView.feeDetails.semEven },
+                        { label: selectedStudentForView.feeDetails.busOdd?.label || 'Bus 1', d: selectedStudentForView.feeDetails.busOdd },
+                        { label: selectedStudentForView.feeDetails.busEven?.label || 'Bus 2', d: selectedStudentForView.feeDetails.busEven }
+                      ].filter(x => x.d && (Number(x.d.toBePaid) > 0 || Number(x.d.paid) > 0)).map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600 font-medium">
+                            {item.label}{item.d.billNo ? ` (#${item.d.billNo})` : ''}
+                          </span>
+                          <span className="font-bold text-slate-800">
+                            ₹{Number(item.d.paid || 0).toLocaleString('en-IN')} / ₹{Number(item.d.toBePaid || 0).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {selectedStudentForView.driverName && (
                     <div className="flex justify-between py-2 border-b border-slate-100">
                       <span className="text-slate-500 font-medium">Driver Name:</span>
@@ -4017,6 +4062,22 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         </div>,
         document.body
       )}
+
+      {/* BULK FEE EXCEL / FOLDER IMPORT MODAL */}
+      <ExcelFeeUploadModal
+        isOpen={showExcelFeeUploadModal}
+        onClose={() => setShowExcelFeeUploadModal(false)}
+        onSuccess={(resData) => {
+          try {
+            localStorage.removeItem('vcas_real_fee_records');
+            localStorage.removeItem('vcas_saved_fee_payments');
+          } catch (_) {}
+          window.dispatchEvent(new Event('vcas_students_updated'));
+          showToast(
+            `Imported fees: ${resData?.updatedCount || 0} updated, ${resData?.createdCount || 0} created!`
+          );
+        }}
+      />
 
     </div>
   );

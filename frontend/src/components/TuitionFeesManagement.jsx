@@ -340,7 +340,6 @@ export default function TuitionFeesManagement({
       const hasBaseAmount = Number(record.baseAmount) > 0;
       const hasPaid = Number(record.paidFee) > 0 || Number(breakdown.tuition?.paid) > 0;
       const hasReceiptOrRef = !!(record.receiptNo || record.referenceNo || record.paymentRef || record.lastPaymentDate);
-      return hasTuitionBreakdown || hasTuitionFeeType || hasBaseAmount || hasReceiptOrRef;
       return hasTuitionBreakdown || hasTuitionFeeType || hasBaseAmount || hasPaid || hasReceiptOrRef;
     }
 
@@ -461,12 +460,13 @@ export default function TuitionFeesManagement({
     const sectionAmounts = getSectionFeeAmounts(r, 'tuition');
     let totalFee = sectionAmounts.total;
     const paidFee = sectionAmounts.paid;
+    const deptFixedTotal = getDepartmentFixedFee(dept).totalAnnualFee;
 
-    // If totalFee inflated past 25000 (e.g., 35000 = 25000 + 10000), fix it to legitimate fee
-    if (totalFee > 25000 && (totalFee === 35000 || totalFee === paidFee + 25000)) {
-      totalFee = paidFee;
+    // Repair legacy inflated 35,000 totals while keeping legitimate 27k/28k tuition totals
+    if ((totalFee === 35000 || totalFee === 34050 || totalFee === 34850) && paidFee < totalFee) {
+      totalFee = Math.max(deptFixedTotal, paidFee);
     } else if (totalFee <= 0 && paidFee > 0) {
-      totalFee = paidFee;
+      totalFee = Math.max(deptFixedTotal, paidFee);
     }
 
     const pendingFee = Math.max(0, totalFee - paidFee);
@@ -487,8 +487,10 @@ export default function TuitionFeesManagement({
           <title>Tuition Fee Bill - ${studentName} (${rollNo})</title>
           <style>
             @page { size: A6 portrait; margin: 6mm; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 8px; }
-            .receipt-box { border: 1.5px solid #0f172a; border-radius: 10px; padding: 12px; max-width: 100%; margin: 0 auto; }
+            * { box-sizing: border-box; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
+            .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
+            @media print { body { padding: 0; } .receipt-box { max-width: 100%; } }
             .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
             .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
             .college-sub { font-size: 8px; font-weight: 700; color: #475569; margin: 2px 0 0 0; }
@@ -502,7 +504,7 @@ export default function TuitionFeesManagement({
             .total-row td { font-weight: bold; background: #f1f5f9; }
             .paid-row td { font-weight: bold; color: #047857; background: #ecfdf5; }
             .due-row td { font-weight: bold; color: #b91c1c; background: #fef2f2; }
-            .footer-sign { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 8px; }
+            .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 8px; }
             .sign-box { text-align: center; min-width: 90px; }
             .sign-line { border-top: 1px dashed #0f172a; margin-top: 18px; padding-top: 3px; font-size: 8px; font-weight: bold; color: #475569; }
             .note { text-align: center; font-size: 7px; color: #94a3b8; font-style: italic; margin-top: 10px; }

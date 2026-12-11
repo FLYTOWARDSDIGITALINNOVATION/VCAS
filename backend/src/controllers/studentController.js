@@ -4,6 +4,83 @@ const xlsx = require('xlsx');
 const ExcelJS = require('exceljs');
 const AdmZip = require('adm-zip');
 const mongoose = require('mongoose');
+const {
+  parseFeeWorkbookBuffer,
+  matchFeeRowsToStudents
+} = require('../utils/feeExcelParser');
+
+const toPositiveNumber = (val) => {
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+};
+
+// Keep tuition (e.g. 27k / 28k) isolated from exam, transport, and misc fees so
+// paying other fee heads never subtracts from the student's tuition balance.
+const reconcileStudentFees = (studentObj) => {
+  if (!studentObj || typeof studentObj !== 'object') return studentObj;
+  const breakdown = studentObj.feeBreakdown;
+  if (!breakdown || typeof breakdown !== 'object') return studentObj;
+
+  const tPaid = toPositiveNumber(breakdown.tuition?.paid);
+  const ePaid = toPositiveNumber(breakdown.exam?.paid);
+  const trPaid = toPositiveNumber(breakdown.transport?.paid);
+  const mPaid = toPositiveNumber(breakdown.misc?.paid);
+
+  const eTotal = ePaid > 0 ? Math.max(toPositiveNumber(breakdown.exam?.total), ePaid) : 0;
+  const trRawTotal = toPositiveNumber(breakdown.transport?.total);
+  const trTotal = (trPaid > 0 || breakdown.transport?.assigned)
+    ? Math.max(trRawTotal, trPaid)
+    : 0;
+  const mTotal = mPaid > 0 ? Math.max(toPositiveNumber(breakdown.misc?.total), mPaid) : 0;
+  const otherTotal = eTotal + trTotal + mTotal;
+  const sectionPaid = tPaid + ePaid + trPaid + mPaid;
+
+  const rawTTot = toPositiveNumber(breakdown.tuition?.total);
+  const storedTotal = toPositiveNumber(studentObj.totalFee);
+  let tTotal = rawTTot;
+  if (tTotal <= 0 && !studentObj.manualTotalEdit && otherTotal > 0 && (storedTotal === 27000 || storedTotal === 28000)) {
+    tTotal = storedTotal;
+  }
+  tTotal = Math.max(tTotal, tPaid);
+
+  const hasSectionData = sectionPaid > 0 || otherTotal > 0 || tTotal > 0 || Boolean(studentObj.manualTotalEdit);
+  if (!hasSectionData) return studentObj;
+
+  studentObj.feeBreakdown = {
+    ...breakdown,
+    tuition: { total: tTotal, paid: tPaid, pending: Math.max(0, tTotal - tPaid) },
+    exam: { total: eTotal, paid: ePaid, pending: Math.max(0, eTotal - ePaid) },
+    transport: {
+      ...(breakdown.transport || {}),
+      total: trTotal,
+      paid: trPaid,
+      pending: Math.max(0, trTotal - trPaid),
+      assigned: Boolean(breakdown.transport?.assigned || trTotal > 0 || trPaid > 0)
+    },
+    misc: {
+      ...(breakdown.misc || {}),
+      total: mTotal,
+      paid: mPaid,
+      pending: Math.max(0, mTotal - mPaid)
+    }
+  };
+
+  if (sectionPaid > 0 || otherTotal > 0) {
+    const combinedTotal = tTotal + otherTotal;
+    const isStaleAnnualTotalOnly = Boolean(studentObj.manualTotalEdit) &&
+      tTotal > 0 &&
+      storedTotal === tTotal &&
+      otherTotal > 0;
+    const resolvedTotal = (!studentObj.manualTotalEdit || isStaleAnnualTotalOnly)
+      ? Math.max(combinedTotal, sectionPaid)
+      : Math.max(storedTotal, sectionPaid);
+    studentObj.totalFee = resolvedTotal;
+    studentObj.paidFee = sectionPaid;
+    studentObj.pendingFee = Math.max(0, resolvedTotal - sectionPaid);
+  }
+
+  return studentObj;
+};
 
 // The paid status must always reflect money that was actually collected.
 // A student with no recorded payment is Pending, a student with a payment
@@ -102,6 +179,7 @@ exports.getAllStudents = async (req, res) => {
 
       enrichedStudents = students.map(s => {
         const obj = s.toObject ? s.toObject() : { ...s };
+        reconcileStudentFees(obj);
         obj.feeStatus = resolveFeeStatus(obj.feeStatus, obj.paidFee, obj.totalFee, obj.pendingFee);
         const roll = (obj.rollNo || '').trim().toUpperCase();
         if (attMap.has(roll)) {
@@ -152,6 +230,7 @@ exports.getStudentById = async (req, res) => {
     }
 
     const obj = student.toObject ? student.toObject() : { ...student };
+    reconcileStudentFees(obj);
     obj.feeStatus = resolveFeeStatus(obj.feeStatus, obj.paidFee, obj.totalFee, obj.pendingFee);
     const roll = (obj.rollNo || '').trim().toUpperCase();
     try {
@@ -442,6 +521,22 @@ exports.updateStudent = async (req, res) => {
     if (updates.feeBreakdown !== undefined) {
       student.feeBreakdown = updates.feeBreakdown;
       student.markModified('feeBreakdown');
+    }
+    if (updates.totalFee !== undefined || updates.paidFee !== undefined || updates.pendingFee !== undefined || updates.feeBreakdown !== undefined) {
+      const reconciled = reconcileStudentFees({
+        totalFee: student.totalFee,
+        paidFee: student.paidFee,
+        pendingFee: student.pendingFee,
+        manualTotalEdit: student.manualTotalEdit,
+        feeBreakdown: student.feeBreakdown
+      });
+      student.totalFee = Number(reconciled.totalFee) || 0;
+      student.paidFee = Number(reconciled.paidFee) || 0;
+      student.pendingFee = Number(reconciled.pendingFee) || 0;
+      if (reconciled.feeBreakdown) {
+        student.feeBreakdown = reconciled.feeBreakdown;
+        student.markModified('feeBreakdown');
+      }
     }
     if (updates.allMiscItems !== undefined) {
       student.allMiscItems = updates.allMiscItems;
@@ -1726,6 +1821,517 @@ exports.getSemesterInfo = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// ─── Bulk Fee Import (Multi-sheet / Multi-file Excel & CSV) ──────────────────
+
+function extractUploadedFiles(req) {
+  const files = [];
+  if (Array.isArray(req.files) && req.files.length > 0) {
+    files.push(...req.files);
+  } else if (req.file && req.file.buffer) {
+    files.push(req.file);
+  }
+  return files.filter(f => f && f.buffer);
+}
+
+function buildStudentFeeUpdatePayload(parsed, existingStudent = null) {
+  const existingBreakdown = existingStudent?.feeBreakdown || {};
+  const existingExam = existingBreakdown.exam || { total: 0, paid: 0, pending: 0 };
+  const existingMisc = existingBreakdown.misc || { total: 0, paid: 0, pending: 0, name: 'Miscellaneous Fees', items: [] };
+
+  const examPaid = parsed.examPaid > 0 ? parsed.examPaid : toPositiveNumber(existingExam.paid);
+  const examTotal = parsed.examTotal > 0 ? Math.max(parsed.examTotal, examPaid) : (examPaid > 0 ? Math.max(toPositiveNumber(existingExam.total), examPaid) : 0);
+
+  const miscPaid = parsed.miscPaid > 0 ? parsed.miscPaid : toPositiveNumber(existingMisc.paid);
+  const miscTotal = parsed.miscTotal > 0 ? Math.max(parsed.miscTotal, miscPaid) : (miscPaid > 0 ? Math.max(toPositiveNumber(existingMisc.total), miscPaid) : 0);
+
+  const tuitionTotal = Math.max(0, Number(parsed.tuitionTotal) || 0);
+  const tuitionPaid = Math.max(0, Number(parsed.tuitionPaid) || 0);
+  const tuitionPending = Math.max(0, tuitionTotal - tuitionPaid);
+
+  const transportTotal = Math.max(0, Number(parsed.transportTotal) || 0);
+  const transportPaid = Math.max(0, Number(parsed.transportPaid) || 0);
+  const transportPending = Math.max(0, transportTotal - transportPaid);
+  const transportAssigned = Boolean(parsed.transportAssigned || transportTotal > 0 || transportPaid > 0);
+
+  const feeBreakdown = {
+    tuition: {
+      total: tuitionTotal,
+      paid: tuitionPaid,
+      pending: tuitionPending
+    },
+    exam: {
+      total: examTotal,
+      paid: examPaid,
+      pending: Math.max(0, examTotal - examPaid)
+    },
+    transport: {
+      total: transportTotal,
+      paid: transportPaid,
+      pending: transportPending,
+      assigned: transportAssigned
+    },
+    misc: {
+      ...existingMisc,
+      total: miscTotal,
+      paid: miscPaid,
+      pending: Math.max(0, miscTotal - miscPaid),
+      name: existingMisc.name || 'Miscellaneous Fees',
+      items: Array.isArray(existingStudent?.allMiscItems) && existingStudent.allMiscItems.length > 0
+        ? existingStudent.allMiscItems
+        : (Array.isArray(existingMisc.items) ? existingMisc.items : [])
+    }
+  };
+
+  const totalFee = tuitionTotal + examTotal + transportTotal + miscTotal;
+  const paidFee = tuitionPaid + examPaid + transportPaid + miscPaid;
+  const pendingFee = Math.max(0, totalFee - paidFee);
+  const feeStatus = resolveFeeStatus('', paidFee, totalFee, pendingFee);
+  const hasScholarship = Number(parsed.scholarshipAmount || 0) > 0;
+  const feeType = tuitionPaid > 0 || tuitionTotal > 0
+    ? 'Tuition Fees'
+    : (transportPaid > 0 || transportTotal > 0 ? 'Transport Fees' : 'Tuition Fees');
+
+  const updateFields = {
+    feeBreakdown,
+    totalFee,
+    paidFee,
+    pendingFee,
+    feeStatus,
+    manualTotalEdit: hasScholarship || tuitionTotal === 0,
+    feeType,
+    baseAmount: tuitionTotal,
+    originalTuitionFee: Number(parsed.originalTuitionFee) || tuitionTotal,
+    scholarshipMarks: Number(parsed.scholarshipMarks) || 0,
+    scholarshipOthers: Number(parsed.scholarshipOthers) || 0,
+    scholarshipAmount: Number(parsed.scholarshipAmount) || 0,
+    hscMarks: parsed.hscMarks || existingStudent?.hscMarks || '',
+    receiptNo: parsed.receiptNo || existingStudent?.receiptNo || '',
+    lastPaymentDate: parsed.lastPaymentDate || existingStudent?.lastPaymentDate || '',
+    paymentMode: parsed.paymentMode || existingStudent?.paymentMode || (paidFee > 0 ? 'Cash' : ''),
+    feeDetails: parsed.feeDetails || existingStudent?.feeDetails || null
+  };
+
+  if (parsed.hscMarks && !existingStudent?.twelfthMarks) {
+    updateFields.twelfthMarks = String(parsed.hscMarks);
+  }
+
+  return updateFields;
+}
+
+async function applyFeeImportAssignments(assignments, { createMissing = true, existingStudents } = {}) {
+  const bulkOps = [];
+  const pendingCreates = [];
+  let updatedCount = 0;
+  let createdCount = 0;
+  let skippedCount = 0;
+  const errors = [];
+  const results = new Array(assignments.length);
+
+  const existingDocs = existingStudents || await Student.find({}, 'regNo studentId admNo').lean();
+  const usedRegNos = new Set();
+  const usedAdmNos = new Set();
+  existingDocs.forEach(s => {
+    if (s.regNo) usedRegNos.add(String(s.regNo).toUpperCase());
+    if (s.studentId) usedRegNos.add(String(s.studentId).toUpperCase());
+    if (s.admNo) usedAdmNos.add(String(s.admNo).toUpperCase());
+  });
+  let regCounter = existingDocs.length + 1;
+  let admCounter = existingDocs.length + 1;
+
+  for (let i = 0; i < assignments.length; i++) {
+    const { parsed, student, matchType, score } = assignments[i];
+    try {
+      const updateFields = buildStudentFeeUpdatePayload(parsed, student);
+
+      if (student && student._id) {
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: student._id },
+            update: { $set: updateFields }
+          }
+        });
+        updatedCount++;
+        results[i] = {
+          name: parsed.name,
+          matchedName: student.name,
+          rollNo: student.rollNo || student.regNo || '',
+          department: student.department || parsed.department,
+          year: student.year || parsed.year,
+          matchType,
+          score,
+          action: 'updated',
+          totalFee: updateFields.totalFee,
+          paidFee: updateFields.paidFee,
+          pendingFee: updateFields.pendingFee,
+          feeStatus: updateFields.feeStatus
+        };
+      } else if (createMissing) {
+        let finalRegNo = parsed.regNo || '';
+        if (!finalRegNo) {
+          let candidate = `FEE2026${String(regCounter).padStart(3, '0')}`;
+          while (usedRegNos.has(candidate.toUpperCase())) {
+            regCounter++;
+            candidate = `FEE2026${String(regCounter).padStart(3, '0')}`;
+          }
+          finalRegNo = candidate;
+        }
+        usedRegNos.add(finalRegNo.toUpperCase());
+
+        let finalAdmNo = `ADM${String(admCounter).padStart(4, '0')}`;
+        while (usedAdmNos.has(finalAdmNo.toUpperCase())) {
+          admCounter++;
+          finalAdmNo = `ADM${String(admCounter).padStart(4, '0')}`;
+        }
+        usedAdmNos.add(finalAdmNo.toUpperCase());
+
+        const newDoc = new Student({
+          name: parsed.name,
+          regNo: finalRegNo,
+          studentId: finalRegNo,
+          admNo: finalAdmNo,
+          rollNo: parsed.rollNo || '',
+          loginId: finalRegNo,
+          password: `${finalRegNo.toLowerCase()}@2026`,
+          department: parsed.department || 'General',
+          course: parsed.course || 'UG',
+          year: parsed.year || '1st Year',
+          sem: parsed.sem || '1st Sem',
+          batch: parsed.batch || '2026-2029',
+          academicYear: parsed.academicYear || '2026-2027',
+          status: 'Active',
+          ...updateFields
+        });
+        pendingCreates.push({ doc: newDoc, parsed, updateFields, index: i });
+      } else {
+        skippedCount++;
+        results[i] = {
+          name: parsed.name,
+          matchedName: '',
+          rollNo: '',
+          department: parsed.department,
+          year: parsed.year,
+          matchType: 'unmatched',
+          score: 0,
+          action: 'skipped',
+          totalFee: updateFields.totalFee,
+          paidFee: updateFields.paidFee,
+          pendingFee: updateFields.pendingFee,
+          feeStatus: updateFields.feeStatus
+        };
+      }
+    } catch (err) {
+      errors.push({ row: parsed.sourceRow || i + 1, name: parsed.name, error: err.message });
+    }
+  }
+
+  const createBatchSize = 200;
+  const markCreated = ({ doc, parsed, updateFields, index }) => {
+    createdCount++;
+    results[index] = {
+      name: parsed.name,
+      matchedName: doc.name,
+      rollNo: doc.regNo,
+      department: doc.department,
+      year: doc.year,
+      matchType: 'created',
+      score: 0,
+      action: 'created',
+      totalFee: updateFields.totalFee,
+      paidFee: updateFields.paidFee,
+      pendingFee: updateFields.pendingFee,
+      feeStatus: updateFields.feeStatus
+    };
+  };
+
+  // Insert new records in chunks (one round trip per chunk) instead of saving
+  // document by document; per-row saves get very slow against a remote DB.
+  for (let start = 0; start < pendingCreates.length; start += createBatchSize) {
+    const batch = pendingCreates.slice(start, start + createBatchSize);
+    try {
+      await Student.insertMany(batch.map(item => item.doc), { ordered: false });
+      batch.forEach(markCreated);
+    } catch (err) {
+      const writeErrors = Array.isArray(err?.writeErrors) ? err.writeErrors : [];
+      const failedIndexes = new Set();
+      writeErrors.forEach(we => {
+        const idx = typeof we?.index === 'number' ? we.index : we?.err?.index;
+        if (typeof idx === 'number') failedIndexes.add(idx);
+      });
+
+      if (failedIndexes.size > 0 && failedIndexes.size < batch.length) {
+        // ordered:false inserts the valid documents; report only the failures.
+        batch.forEach((item, i) => {
+          if (!failedIndexes.has(i)) {
+            markCreated(item);
+            return;
+          }
+          const we = writeErrors.find(w => (w.index ?? w.err?.index) === i);
+          errors.push({
+            row: item.parsed.sourceRow || item.index + 1,
+            name: item.parsed.name,
+            error: we?.err?.errmsg || we?.errmsg || we?.message || 'Insert failed'
+          });
+        });
+      } else {
+        // Unknown failure (e.g. connection drop): retry per document so valid
+        // rows are still imported and each failure is reported individually.
+        const batchErrors = await Promise.all(batch.map(async item => {
+          try {
+            await item.doc.save();
+            markCreated(item);
+            return null;
+          } catch (saveErr) {
+            return {
+              row: item.parsed.sourceRow || item.index + 1,
+              name: item.parsed.name,
+              error: saveErr.message
+            };
+          }
+        }));
+        errors.push(...batchErrors.filter(Boolean));
+      }
+    }
+  }
+
+  if (bulkOps.length > 0) {
+    await Student.bulkWrite(bulkOps, { ordered: false });
+  }
+
+  return {
+    totalRows: assignments.length,
+    updatedCount,
+    createdCount,
+    skippedCount,
+    errorsCount: errors.length,
+    errors,
+    results: results.filter(Boolean)
+  };
+}
+
+// @desc   Preview parsed Excel/CSV fee rows & DB matches without saving
+// @route  POST /api/students/fees/preview-excel
+exports.previewExcelFees = async (req, res) => {
+  try {
+    const files = extractUploadedFiles(req);
+    if (files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please upload at least one Excel (.xlsx, .xls) or CSV (.csv) file.'
+      });
+    }
+
+    let parsedRows = [];
+    for (const f of files) {
+      const rows = parseFeeWorkbookBuffer(f.buffer, f.originalname || 'file.xlsx');
+      parsedRows.push(...rows);
+    }
+
+    if (parsedRows.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No student fee rows could be detected in the uploaded file(s).'
+      });
+    }
+
+    const dbStudents = await Student.find(
+      {},
+      'name regNo studentId rollNo admNo department course year sem batch academicYear feeBreakdown allMiscItems hscMarks twelfthMarks receiptNo lastPaymentDate paymentMode'
+    ).lean();
+
+    const assignments = matchFeeRowsToStudents(parsedRows, dbStudents);
+
+    let matchedCount = 0;
+    let unmatchedCount = 0;
+    let totalTuitionPaid = 0;
+    let totalTransportPaid = 0;
+    let totalPending = 0;
+
+    const previewRows = assignments.map((item, idx) => {
+      const { parsed, student, matchType, score } = item;
+      if (student) matchedCount++;
+      else unmatchedCount++;
+
+      totalTuitionPaid += parsed.tuitionPaid || 0;
+      totalTransportPaid += parsed.transportPaid || 0;
+      totalPending += (parsed.tuitionPending || 0) + (parsed.transportPending || 0);
+
+      return {
+        index: idx + 1,
+        source: parsed.source,
+        sourceRow: parsed.sourceRow,
+        name: parsed.name,
+        deptRaw: parsed.deptRaw,
+        department: parsed.department,
+        year: parsed.year,
+        yearNum: parsed.yearNum,
+        hscMarks: parsed.hscMarks,
+        originalTuitionFee: parsed.originalTuitionFee,
+        scholarshipMarks: parsed.scholarshipMarks,
+        scholarshipOthers: parsed.scholarshipOthers,
+        scholarshipAmount: parsed.scholarshipAmount,
+        tuitionTotal: parsed.tuitionTotal,
+        tuitionPaid: parsed.tuitionPaid,
+        tuitionPending: parsed.tuitionPending,
+        transportTotal: parsed.transportTotal,
+        transportPaid: parsed.transportPaid,
+        transportPending: parsed.transportPending,
+        receiptNo: parsed.receiptNo,
+        lastPaymentDate: parsed.lastPaymentDate,
+        matchType,
+        score,
+        matchedStudent: student
+          ? {
+              _id: String(student._id),
+              name: student.name,
+              rollNo: student.rollNo || student.regNo || student.studentId || '',
+              regNo: student.regNo || '',
+              department: student.department || '',
+              year: student.year || ''
+            }
+          : null
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        filesCount: files.length,
+        totalRows: previewRows.length,
+        matchedCount,
+        unmatchedCount,
+        importRows: assignments.map(({ parsed, student, matchType, score }) => ({
+          parsed,
+          studentId: student ? String(student._id) : null,
+          matchType,
+          score
+        })),
+        summary: {
+          totalTuitionPaid,
+          totalTransportPaid,
+          totalPending
+        },
+        rows: previewRows
+      }
+    });
+  } catch (err) {
+    console.error('previewExcelFees error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to parse fee files.' });
+  }
+};
+
+// @desc   Import fee Excel/CSV files (single, multi-sheet, or folder of files) into MongoDB
+// @route  POST /api/students/fees/upload-excel
+exports.uploadExcelFees = async (req, res) => {
+  try {
+    const files = extractUploadedFiles(req);
+    if (files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please upload at least one Excel (.xlsx, .xls) or CSV (.csv) file.'
+      });
+    }
+
+    let parsedRows = [];
+    for (const f of files) {
+      const rows = parseFeeWorkbookBuffer(f.buffer, f.originalname || 'file.xlsx');
+      parsedRows.push(...rows);
+    }
+
+    if (parsedRows.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No student fee rows found in the uploaded file(s).'
+      });
+    }
+
+    const createMissing = req.body?.createMissing === undefined
+      ? true
+      : String(req.body.createMissing).toLowerCase() !== 'false';
+
+    const dbStudents = await Student.find(
+      {},
+      'name regNo studentId rollNo admNo department course year sem batch academicYear feeBreakdown allMiscItems hscMarks twelfthMarks receiptNo lastPaymentDate paymentMode'
+    ).lean();
+
+    const assignments = matchFeeRowsToStudents(parsedRows, dbStudents);
+    const result = await applyFeeImportAssignments(assignments, {
+      createMissing,
+      existingStudents: dbStudents
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Fees imported: ${result.updatedCount} students updated, ${result.createdCount} new entries created, ${result.skippedCount} skipped, ${result.errorsCount} errors.`,
+      data: result
+    });
+  } catch (err) {
+    console.error('uploadExcelFees error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to import fees.' });
+  }
+};
+
+// @desc   Bulk import fee JSON rows
+// @route  POST /api/students/fees/bulk
+exports.bulkImportFees = async (req, res) => {
+  try {
+    const { rows, assignments: previewAssignments, createMissing = true } = req.body || {};
+    const hasPreviewAssignments = Array.isArray(previewAssignments);
+    if ((!hasPreviewAssignments && (!Array.isArray(rows) || rows.length === 0)) ||
+        (hasPreviewAssignments && previewAssignments.length === 0)) {
+      return res.status(400).json({ success: false, message: 'No fee rows provided.' });
+    }
+
+    const dbStudents = await Student.find(
+      {},
+      'name regNo studentId rollNo admNo department course year sem batch academicYear feeBreakdown allMiscItems hscMarks twelfthMarks receiptNo lastPaymentDate paymentMode'
+    ).lean();
+
+    let assignments;
+    if (hasPreviewAssignments) {
+      const studentsById = new Map(dbStudents.map(student => [String(student._id), student]));
+      const invalidRow = previewAssignments.find(item =>
+        !item?.parsed || typeof item.parsed.name !== 'string' || !item.parsed.name.trim()
+      );
+      if (invalidRow) {
+        return res.status(400).json({ success: false, message: 'Invalid fee import preview data.' });
+      }
+
+      const missingStudent = previewAssignments.find(item =>
+        item.studentId && !studentsById.has(String(item.studentId))
+      );
+      if (missingStudent) {
+        return res.status(409).json({
+          success: false,
+          message: 'Student records changed after preview. Please select the file again before importing.'
+        });
+      }
+
+      assignments = previewAssignments.map(item => ({
+        parsed: item.parsed,
+        student: item.studentId ? studentsById.get(String(item.studentId)) : null,
+        matchType: item.matchType || 'unmatched',
+        score: Number(item.score) || 0
+      }));
+    } else {
+      assignments = matchFeeRowsToStudents(rows, dbStudents);
+    }
+
+    const result = await applyFeeImportAssignments(assignments, {
+      createMissing: String(createMissing).toLowerCase() !== 'false',
+      existingStudents: dbStudents
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Bulk fees imported: ${result.updatedCount} updated, ${result.createdCount} created.`,
+      data: result
+    });
+  } catch (err) {
+    console.error('bulkImportFees error:', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to bulk import fees.' });
   }
 };
 

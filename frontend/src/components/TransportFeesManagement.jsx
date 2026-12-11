@@ -162,7 +162,8 @@ export default function TransportFeesManagement({
 
   // Filter transport fee records to list added students
   const transportRecords = (recordsList || []).filter(r =>
-    matchesFeeSection(r, 'transport') && getSectionFeeAmounts(r, 'transport').paid > 0
+    matchesFeeSection(r, 'transport') &&
+    (getSectionFeeAmounts(r, 'transport').paid > 0 || getSectionFeeAmounts(r, 'transport').total > 0)
   );
 
   // Filtered student options based on search query
@@ -280,8 +281,10 @@ export default function TransportFeesManagement({
           <title>Transport Fee Bill - ${studentName} (${rollNo})</title>
           <style>
             @page { size: A6 portrait; margin: 6mm; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 8px; }
-            .receipt-box { border: 1.5px solid #0f172a; border-radius: 10px; padding: 12px; max-width: 100%; margin: 0 auto; }
+            * { box-sizing: border-box; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
+            .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
+            @media print { body { padding: 0; } .receipt-box { max-width: 100%; } }
             .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
             .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
             .college-sub { font-size: 8px; font-weight: 700; color: #475569; margin: 2px 0 0 0; }
@@ -295,7 +298,7 @@ export default function TransportFeesManagement({
             .total-row td { font-weight: bold; background: #f1f5f9; }
             .paid-row td { font-weight: bold; color: #047857; background: #ecfdf5; }
             .due-row td { font-weight: bold; color: #b91c1c; background: #fef2f2; }
-            .footer-sign { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 8px; }
+            .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 8px; }
             .sign-box { text-align: center; min-width: 90px; }
             .sign-line { border-top: 1px dashed #0f172a; margin-top: 18px; padding-top: 3px; font-size: 8px; font-weight: bold; color: #475569; }
             .note { text-align: center; font-size: 7px; color: #94a3b8; font-style: italic; margin-top: 10px; }
@@ -920,12 +923,12 @@ export default function TransportFeesManagement({
               <tbody className="divide-y divide-slate-100 font-medium">
                 {searchedTransportRecords.map((r, i) => {
                   const sectionKey = 'transport';
-                  const sectionBreakdown = r.feeBreakdown?.[sectionKey] || {};
+                  const sectionAmounts = getSectionFeeAmounts(r, sectionKey);
                   const fineVal = Number(r.fine) || 0;
-                  const totalVal = Number(sectionBreakdown.total ?? r.totalFee ?? ((Number(r.paidFee) || 0) + (Number(r.pendingFee) || 0)) ?? 0);
-                  const paidVal = getSectionFeeAmounts(r, sectionKey).paid;
+                  const totalVal = sectionAmounts.total > 0 ? sectionAmounts.total : sectionAmounts.paid;
+                  const paidVal = sectionAmounts.paid;
                   const pendVal = Math.max(0, totalVal - paidVal);
-                  const baseVal = r.baseAmount !== undefined ? Number(r.baseAmount) : Math.max(0, totalVal - fineVal);
+                  const baseVal = totalVal > 0 ? Math.max(0, totalVal - fineVal) : (Number(r.baseAmount) || 0);
 
                   return (
                     <tr key={i} className="hover:bg-emerald-50/40 transition-colors">

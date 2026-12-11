@@ -118,9 +118,14 @@ export function getSectionFeeAmounts(record = {}, sectionKey = 'tuition') {
   if (total <= 0 && targetKey === sectionKey) {
     // Only the tuition head may fall back to the record-level annual fee; for
     // other heads the record total covers every section and would be wrong.
-    total = targetKey === 'tuition'
-      ? Math.max(toAmount(normalized.totalFee), paid)
-      : paid;
+    if (targetKey === 'tuition') {
+      const otherTotals = FEE_SECTION_KEYS
+        .filter((key) => key !== 'tuition')
+        .reduce((sum, key) => sum + toAmount(breakdown[key]?.total), 0);
+      total = Math.max(Math.max(0, toAmount(normalized.totalFee) - otherTotals), paid);
+    } else {
+      total = paid;
+    }
   }
   if (total < paid) total = paid;
 
@@ -153,9 +158,14 @@ export function normalizeFeeBreakdownPayment(record = {}) {
   if (total <= 0) {
     // Tuition can inherit the record-level annual fee; other heads must not,
     // because that total spans all fee sections.
-    total = targetKey === 'tuition'
-      ? Math.max(toAmount(record.totalFee), paid)
-      : paid;
+    if (targetKey === 'tuition') {
+      const otherTotals = FEE_SECTION_KEYS
+        .filter((key) => key !== 'tuition')
+        .reduce((sum, key) => sum + toAmount(breakdown[key]?.total), 0);
+      total = Math.max(Math.max(0, toAmount(record.totalFee) - otherTotals), paid);
+    } else {
+      total = paid;
+    }
   }
   if (total < paid) total = paid;
 
@@ -168,6 +178,116 @@ export function normalizeFeeBreakdownPayment(record = {}) {
         total,
         paid,
         pending: Math.max(0, total - paid)
+      }
+    }
+  };
+}
+
+const LEGACY_INFLATED_TOTALS = new Set([25000, 35000, 34050, 34850]);
+
+// Compute consistent totals across all fee heads.
+// Annual tuition (e.g. ₹28,000 for CS/AI/CFS, ₹27,000 for B.Com/BBA) belongs
+// solely to the tuition head: payments for exam, transport, or miscellaneous
+// fees add to their own heads and NEVER reduce the tuition balance due.
+export function computeStudentFeeSummary(record = {}, fixedAnnualFee = 0) {
+  const breakdown = record?.feeBreakdown || {};
+  const miscCleared = Boolean(
+    breakdown.misc &&
+    Number(breakdown.misc.paid || 0) === 0 &&
+    Number(breakdown.misc.total || 0) === 0
+  );
+
+  let tuitionPaid = toAmount(breakdown.tuition?.paid);
+  let examPaid = toAmount(breakdown.exam?.paid);
+  let transportPaid = toAmount(breakdown.transport?.paid);
+  let miscPaid = miscCleared ? 0 : toAmount(breakdown.misc?.paid);
+
+  const sectionPaid = tuitionPaid + examPaid + transportPaid + miscPaid;
+  const recordPaid = toAmount(record?.paidFee ?? record?.paidAmount);
+
+  // If payments were recorded at the record level with no breakdown yet,
+  // route them to the matching fee head so non-tuition payments don't reduce tuition.
+  if (sectionPaid === 0 && recordPaid > 0) {
+    const targetKey = getFeeSectionKeyFromType(record?.feeType || record?.feeCategory) || 'tuition';
+    if (targetKey === 'exam') examPaid = recordPaid;
+    else if (targetKey === 'transport') transportPaid = recordPaid;
+    else if (targetKey === 'misc') miscPaid = recordPaid;
+    else tuitionPaid = recordPaid;
+  }
+
+  const annualTuitionFee = toAmount(fixedAnnualFee);
+  const rawTuitionTotal = toAmount(breakdown.tuition?.total);
+  const hasScholarship = toAmount(record?.scholarshipAmount) > 0;
+  const isFullScholarship = hasScholarship &&
+    toAmount(record?.originalTuitionFee || annualTuitionFee) > 0 &&
+    toAmount(record?.scholarshipAmount) >= toAmount(record?.originalTuitionFee || annualTuitionFee);
+
+  let tuitionTotal;
+  if (isFullScholarship) {
+    tuitionTotal = tuitionPaid;
+  } else if ((record?.manualTotalEdit || hasScholarship) && rawTuitionTotal > 0) {
+    tuitionTotal = rawTuitionTotal;
+  } else {
+    tuitionTotal = (!record?.manualTotalEdit && (rawTuitionTotal <= 0 || LEGACY_INFLATED_TOTALS.has(rawTuitionTotal)))
+      ? annualTuitionFee
+      : (rawTuitionTotal > 0 ? rawTuitionTotal : annualTuitionFee);
+  }
+
+  if (!record?.manualTotalEdit && !hasScholarship && annualTuitionFee > 0 && tuitionTotal > annualTuitionFee && tuitionPaid <= annualTuitionFee) {
+    tuitionTotal = annualTuitionFee;
+  }
+  tuitionTotal = Math.max(tuitionTotal, tuitionPaid);
+
+  const examTotal = examPaid > 0 ? Math.max(toAmount(breakdown.exam?.total), examPaid) : 0;
+  const transportAssigned = Boolean(breakdown.transport?.assigned);
+  const transportTotal = (transportPaid > 0 || transportAssigned)
+    ? Math.max(toAmount(breakdown.transport?.total), transportPaid)
+    : 0;
+  const miscTotal = (!miscCleared && miscPaid > 0) ? Math.max(toAmount(breakdown.misc?.total), miscPaid) : 0;
+
+  const tuitionPending = Math.max(0, tuitionTotal - tuitionPaid);
+  const examPending = Math.max(0, examTotal - examPaid);
+  const transportPending = Math.max(0, transportTotal - transportPaid);
+  const miscPending = Math.max(0, miscTotal - miscPaid);
+
+  const combinedPaid = tuitionPaid + examPaid + transportPaid + miscPaid;
+  const paid = (record?.manualPaidEdit && recordPaid !== combinedPaid) ? recordPaid : combinedPaid;
+  const combinedTotal = tuitionTotal + examTotal + transportTotal + miscTotal;
+
+  // Respect explicit manual total overrides when they weren't just the old
+  // inline-edit bug locking totalFee at annualTuitionFee despite other fees.
+  const rawRecordTotal = toAmount(record?.totalFee);
+  const otherTotal = examTotal + transportTotal + miscTotal;
+  const useManualTotal = Boolean(record?.manualTotalEdit) &&
+    rawRecordTotal > 0 &&
+    !(annualTuitionFee > 0 && rawRecordTotal === annualTuitionFee && otherTotal > 0);
+
+  const total = Math.max(useManualTotal ? rawRecordTotal : combinedTotal, paid);
+  const pending = Math.max(0, total - paid);
+  const rawStatus = String(record?.status || record?.feeStatus || '').trim();
+  const status = (total > 0 && pending === 0 && paid > 0)
+    ? 'Paid'
+    : (paid > 0 ? 'Partial' : (rawStatus && rawStatus !== 'Paid' && rawStatus !== 'Partial' ? rawStatus : 'Pending'));
+
+  return {
+    total,
+    paid,
+    pending,
+    status,
+    breakdown: {
+      tuition: { total: tuitionTotal, paid: tuitionPaid, pending: tuitionPending },
+      exam: { total: examTotal, paid: examPaid, pending: examPending },
+      transport: {
+        total: transportTotal,
+        paid: transportPaid,
+        pending: transportPending,
+        assigned: Boolean(transportAssigned || transportTotal > 0 || transportPaid > 0)
+      },
+      misc: {
+        ...(breakdown.misc || {}),
+        total: miscTotal,
+        paid: miscPaid,
+        pending: miscPending
       }
     }
   };
