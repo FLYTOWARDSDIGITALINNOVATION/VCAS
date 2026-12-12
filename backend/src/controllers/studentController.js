@@ -396,34 +396,109 @@ exports.createStudent = async (req, res) => {
   }
 };
 
+// Helper to locate a student by MongoDB _id or any student identifier
+const findStudentByIdentifier = async (id) => {
+  if (id && String(id).match(/^[0-9a-fA-F]{24}$/)) {
+    const byId = await Student.findById(id);
+    if (byId) return byId;
+  }
+  const trimmedId = String(id || '').trim();
+  if (!trimmedId) return null;
+  const escaped = trimmedId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Student.findOne({
+    $or: [
+      { regNo: trimmedId },
+      { regNo: trimmedId.toUpperCase() },
+      { studentId: trimmedId },
+      { studentId: trimmedId.toUpperCase() },
+      { admNo: trimmedId },
+      { admNo: trimmedId.toUpperCase() },
+      { rollNo: trimmedId },
+      { rollNo: trimmedId.toUpperCase() },
+      { name: trimmedId },
+      { name: new RegExp(`^${escaped}$`, 'i') }
+    ]
+  });
+};
+
+// Normalize and upsert a section line item cleanly on the server
+const normalizeSectionItemsServer = (items) => {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter(Boolean)
+    .map(item => {
+      const assessed = toPositiveNumber(item.amount ?? item.total);
+      const paid = toPositiveNumber(item.paid);
+      const amount = assessed > 0 ? assessed : paid;
+      const status = paid > 0 && paid >= amount ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
+      return {
+        ...item,
+        feeType: String(item.feeType || item.name || 'Fee Component').trim() || 'Fee Component',
+        amount,
+        paid,
+        balance: Math.max(0, amount - paid),
+        status
+      };
+    });
+};
+
+const upsertSectionItemServer = (items, payment = {}) => {
+  const list = normalizeSectionItemsServer(items);
+  const feeType = String(payment.feeType || 'Fee Component').trim() || 'Fee Component';
+  const incomingTotal = toPositiveNumber(payment.total ?? payment.amount);
+  const incomingPaid = toPositiveNumber(payment.paid);
+  const date = payment.date || '';
+  const dueDate = payment.dueDate || '';
+  const paidAt = payment.paidAt || '';
+  const receiptNo = payment.receiptNo || '';
+
+  const index = list.findIndex(
+    item => String(item.feeType || '').trim().toLowerCase() === feeType.toLowerCase()
+  );
+
+  if (index >= 0) {
+    const prev = list[index];
+    const nextPaid = toPositiveNumber(prev.paid) + incomingPaid;
+    const assessed = Math.max(toPositiveNumber(prev.amount), incomingTotal);
+    const nextAmount = assessed > 0 ? assessed : nextPaid;
+    const status = nextPaid > 0 && nextPaid >= nextAmount ? 'Paid' : (nextPaid > 0 ? 'Partial' : 'Pending');
+    list[index] = {
+      ...prev,
+      feeType,
+      amount: nextAmount,
+      paid: nextPaid,
+      balance: Math.max(0, nextAmount - nextPaid),
+      status,
+      date: date || prev.date || '',
+      dueDate: dueDate || prev.dueDate || '',
+      paidAt: paidAt || prev.paidAt || '',
+      receiptNo: receiptNo || prev.receiptNo || ''
+    };
+    return list;
+  }
+
+  const amount = incomingTotal > 0 ? incomingTotal : incomingPaid;
+  const status = incomingPaid > 0 && incomingPaid >= amount ? 'Paid' : (incomingPaid > 0 ? 'Partial' : 'Pending');
+  list.push({
+    feeType,
+    amount,
+    paid: incomingPaid,
+    balance: Math.max(0, amount - incomingPaid),
+    status,
+    date,
+    dueDate,
+    paidAt,
+    receiptNo
+  });
+  return list;
+};
+
 // @desc   Update student
 // @route  PUT /api/students/:id
 exports.updateStudent = async (req, res) => {
   try {
     const { id } = req.params;
-    let student = null;
-
-    if (id && id.match(/^[0-9a-fA-F]{24}$/)) {
-      student = await Student.findById(id);
-    }
-
-    if (!student) {
-      const trimmedId = (id || '').trim();
-      student = await Student.findOne({
-        $or: [
-          { regNo: trimmedId },
-          { regNo: trimmedId.toUpperCase() },
-          { studentId: trimmedId },
-          { studentId: trimmedId.toUpperCase() },
-          { admNo: trimmedId },
-          { admNo: trimmedId.toUpperCase() },
-          { rollNo: trimmedId },
-          { rollNo: trimmedId.toUpperCase() },
-          { name: trimmedId },
-          { name: new RegExp(`^${trimmedId}$`, 'i') }
-        ]
-      });
-    }
+    const student = await findStudentByIdentifier(id);
 
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student record not found.' });
@@ -617,10 +692,12 @@ exports.updateStudent = async (req, res) => {
     if (updates.emergencyContact) student.emergencyContact = updates.emergencyContact;
 
     const updateFields = {};
-    student.modifiedPaths().forEach(path => {
-      if (path !== '_id' && path !== '__v') {
-        updateFields[path] = student.get(path);
-      }
+    const modified = student.modifiedPaths();
+    const hasTopLevelBreakdown = modified.includes('feeBreakdown');
+    modified.forEach(path => {
+      if (path === '_id' || path === '__v') return;
+      if (hasTopLevelBreakdown && path.startsWith('feeBreakdown.')) return;
+      updateFields[path] = student.get(path);
     });
 
     const updated = Object.keys(updateFields).length > 0
@@ -649,6 +726,256 @@ exports.updateStudent = async (req, res) => {
       });
     }
     res.status(500).json({ success: false, message: error.message || 'Server error while updating student.' });
+  }
+};
+
+// @desc   Atomically record a fee payment onto the latest student record in MongoDB
+// @route  POST /api/students/:id/fee-payment
+exports.recordFeePayment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const student = await findStudentByIdentifier(id);
+
+    if (!student) {
+      return res.status(404).json({ success: false, message: 'Student record not found.' });
+    }
+
+    const body = req.body || {};
+    const rawFeeType = String(body.feeType || 'Tuition Fees').trim() || 'Tuition Fees';
+    const rawKey = String(body.feeKey || '').trim().toLowerCase();
+    const feeKey = ['tuition', 'exam', 'transport', 'misc'].includes(rawKey)
+      ? rawKey
+      : (rawFeeType.toLowerCase().includes('exam')
+        ? 'exam'
+        : rawFeeType.toLowerCase().includes('transport')
+          ? 'transport'
+          : rawFeeType.toLowerCase().includes('misc')
+            ? 'misc'
+            : 'tuition');
+
+    const assessedAmount = toPositiveNumber(body.assessedAmount ?? body.totalAmount);
+    const paidAmount = toPositiveNumber(body.paidAmount);
+    const payDate = String(body.payDate || body.paymentDate || new Date().toISOString().split('T')[0]).trim();
+    const paidAt = String(body.paidAt || new Date().toISOString()).trim();
+    const dueDate = String(body.dueDate || '').trim();
+    const receiptNo = String(body.receiptNo || '').trim();
+    const referenceNo = String(body.referenceNo || '').trim();
+    const paymentMode = String(body.paymentMode || student.paymentMode || 'Online / UPI').trim();
+    const fixedAnnualFee = toPositiveNumber(body.fixedAnnualFee);
+
+    const sectionDefaultLabel = feeKey === 'exam'
+      ? 'Exam Fees'
+      : feeKey === 'transport'
+        ? 'Transport Fees'
+        : feeKey === 'misc'
+          ? 'Miscellaneous Fees'
+          : 'Tuition Fees';
+    const componentName = String(body.componentName || sectionDefaultLabel).trim() || sectionDefaultLabel;
+
+    const existingObj = student.toObject ? student.toObject() : { ...student };
+    reconcileStudentFees(existingObj);
+    const prevBreakdown = existingObj.feeBreakdown || {};
+
+    const nextBreakdown = {
+      tuition: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.tuition || {}) },
+      exam: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.exam || {}) },
+      transport: { total: 0, paid: 0, pending: 0, ...(prevBreakdown.transport || {}) },
+      misc: { total: 0, paid: 0, pending: 0, name: 'Miscellaneous Fees', ...(prevBreakdown.misc || {}) }
+    };
+
+    let nextAllMiscItems = Array.isArray(existingObj.allMiscItems) && existingObj.allMiscItems.length > 0
+      ? [...existingObj.allMiscItems]
+      : (Array.isArray(prevBreakdown.misc?.items) ? [...prevBreakdown.misc.items] : []);
+
+    if (feeKey === 'misc') {
+      const prevMiscItems = normalizeSectionItemsServer(nextAllMiscItems);
+      const prevItemsPaid = prevMiscItems.reduce((s, it) => s + toPositiveNumber(it.paid), 0);
+      const prevMiscPaid = toPositiveNumber(prevBreakdown.misc?.paid);
+      if (prevMiscPaid > prevItemsPaid) {
+        const diffPaid = prevMiscPaid - prevItemsPaid;
+        const prevName = prevBreakdown.misc?.name || 'Other Miscellaneous Fees';
+        prevMiscItems.push({
+          feeType: prevName.toLowerCase() !== componentName.toLowerCase() ? prevName : 'Other Miscellaneous Fees',
+          amount: diffPaid,
+          paid: diffPaid,
+          balance: 0,
+          status: 'Paid'
+        });
+      }
+      nextAllMiscItems = upsertSectionItemServer(prevMiscItems, {
+        feeType: componentName,
+        total: assessedAmount || paidAmount,
+        paid: paidAmount,
+        date: payDate,
+        dueDate,
+        paidAt,
+        receiptNo
+      });
+      const miscItemTotal = nextAllMiscItems.reduce((s, it) => s + toPositiveNumber(it.amount ?? it.total ?? it.paid), 0);
+      const miscItemPaid = nextAllMiscItems.reduce((s, it) => s + toPositiveNumber(it.paid), 0);
+      const resolvedMiscTotal = Math.max(miscItemTotal, miscItemPaid);
+      nextBreakdown.misc = {
+        ...nextBreakdown.misc,
+        total: resolvedMiscTotal,
+        paid: miscItemPaid,
+        pending: Math.max(0, resolvedMiscTotal - miscItemPaid),
+        name: componentName,
+        items: nextAllMiscItems,
+        lastPaymentDate: payDate
+      };
+    } else {
+      const prevSection = nextBreakdown[feeKey] || {};
+      const prevTotal = toPositiveNumber(prevSection.total);
+      const prevPaid = toPositiveNumber(prevSection.paid);
+
+      let seeded;
+      if (feeKey === 'tuition') {
+        seeded = normalizeSectionItemsServer(prevSection.items).filter(item => {
+          const name = String(item?.feeType || item?.name || '').trim();
+          const paid = toPositiveNumber(item?.paid);
+          const currentAmount = toPositiveNumber(item?.amount ?? item?.total);
+          const isAnnualPlaceholder = paid <= 0 &&
+            fixedAnnualFee > 0 &&
+            currentAmount >= fixedAnnualFee &&
+            /^(tuition|tuition fees?|course fees?|annual fees?)$/i.test(name);
+          return !isAnnualPlaceholder;
+        });
+        const itemizedPaid = seeded.reduce((sum, item) => sum + toPositiveNumber(item.paid), 0);
+        const unitemizedPaid = Math.max(0, prevPaid - itemizedPaid);
+        if (unitemizedPaid > 0) {
+          seeded = upsertSectionItemServer(seeded, {
+            feeType: 'Previously recorded tuition payments',
+            total: unitemizedPaid,
+            paid: unitemizedPaid
+          });
+        }
+      } else {
+        seeded = normalizeSectionItemsServer(prevSection.items);
+        if (seeded.length === 0 && (prevTotal > 0 || prevPaid > 0)) {
+          const openingTotal = Math.max(prevTotal, prevPaid);
+          seeded = [{
+            feeType: String(prevSection.name || sectionDefaultLabel).trim() || sectionDefaultLabel,
+            amount: openingTotal,
+            paid: prevPaid,
+            balance: Math.max(0, openingTotal - prevPaid),
+            status: prevPaid > 0 && prevPaid >= openingTotal ? 'Paid' : (prevPaid > 0 ? 'Partial' : 'Pending')
+          }];
+        }
+      }
+
+      const updatedItems = upsertSectionItemServer(seeded, {
+        feeType: componentName,
+        total: assessedAmount,
+        paid: paidAmount,
+        date: payDate,
+        dueDate: dueDate || prevSection.dueDate || (feeKey === 'tuition' ? existingObj.dueDate || '' : ''),
+        paidAt,
+        receiptNo
+      });
+
+      const itemsTotal = updatedItems.reduce((s, it) => s + toPositiveNumber(it.amount), 0);
+      const itemsPaid = updatedItems.reduce((s, it) => s + toPositiveNumber(it.paid), 0);
+      const nextPaid = Math.max(prevPaid + paidAmount, itemsPaid);
+      const nextTotal = feeKey === 'tuition'
+        ? Math.max(prevTotal, fixedAnnualFee, assessedAmount, itemsTotal, nextPaid)
+        : Math.max(prevTotal, assessedAmount, itemsTotal, nextPaid);
+
+      nextBreakdown[feeKey] = {
+        ...prevSection,
+        total: nextTotal,
+        paid: nextPaid,
+        pending: Math.max(0, nextTotal - nextPaid),
+        name: feeKey === 'tuition' ? 'Tuition Fees' : componentName,
+        items: updatedItems,
+        lastPaymentDate: payDate,
+        ...(dueDate ? { dueDate } : {})
+      };
+    }
+
+    const reconciled = reconcileStudentFees({
+      totalFee: existingObj.totalFee,
+      paidFee: existingObj.paidFee,
+      pendingFee: existingObj.pendingFee,
+      manualTotalEdit: false,
+      feeBreakdown: nextBreakdown
+    });
+
+    const nextHistory = Array.isArray(existingObj.paymentHistory) ? [...existingObj.paymentHistory] : [];
+    if (paidAmount > 0) {
+      nextHistory.push({
+        amount: paidAmount,
+        date: payDate,
+        paidAt,
+        feeKey,
+        feeType: componentName || rawFeeType,
+        paymentMode,
+        receiptNo,
+        referenceNo
+      });
+    }
+
+    const finalTotalFee = toPositiveNumber(reconciled.totalFee);
+    const finalPaidFee = toPositiveNumber(reconciled.paidFee);
+    const finalPendingFee = Math.max(0, finalTotalFee - finalPaidFee);
+    const finalFeeStatus = resolveFeeStatus('', finalPaidFee, finalTotalFee, finalPendingFee);
+
+    const updateFields = {
+      feeBreakdown: reconciled.feeBreakdown,
+      allMiscItems: nextAllMiscItems,
+      paymentHistory: nextHistory,
+      totalFee: finalTotalFee,
+      paidFee: finalPaidFee,
+      pendingFee: finalPendingFee,
+      manualTotalEdit: false,
+      feeStatus: finalFeeStatus,
+      feeType: rawFeeType,
+      lastPaymentDate: payDate,
+      paymentMode
+    };
+
+    if (receiptNo) updateFields.receiptNo = receiptNo;
+    if (referenceNo) updateFields.referenceNo = referenceNo;
+    if (dueDate) updateFields.dueDate = dueDate;
+    if (body.department) updateFields.department = String(body.department).trim();
+    if (body.course) updateFields.course = String(body.course).trim();
+    if (body.year) updateFields.year = String(body.year).trim();
+    if (body.batch) updateFields.batch = String(body.batch).replace('–', '-').trim();
+    if (body.academicYear) updateFields.academicYear = String(body.academicYear).trim();
+    if (feeKey === 'tuition') {
+      if (body.baseAmount !== undefined) updateFields.baseAmount = Number(body.baseAmount) || 0;
+      if (body.uniformFee !== undefined) updateFields.uniformFee = Number(body.uniformFee) || 0;
+      if (body.bookFee !== undefined) updateFields.bookFee = Number(body.bookFee) || 0;
+      if (body.fine !== undefined) updateFields.fine = Number(body.fine) || 0;
+    }
+    if (feeKey === 'transport') {
+      if (body.routeStop !== undefined) updateFields.routeStop = String(body.routeStop || '');
+      if (body.vehicleNo !== undefined) updateFields.vehicleNo = String(body.vehicleNo || '');
+      if (body.driverName !== undefined) updateFields.driverName = String(body.driverName || '');
+      if (body.dailyPetrol !== undefined) updateFields.dailyPetrol = String(body.dailyPetrol || '');
+      if (body.mileage !== undefined) updateFields.mileage = String(body.mileage || '');
+    }
+
+    const updated = await Student.findOneAndUpdate(
+      { _id: student._id },
+      { $set: updateFields },
+      { new: true, runValidators: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Student record not found.' });
+    }
+
+    const responseObj = updated.toObject ? updated.toObject() : { ...updated };
+    reconcileStudentFees(responseObj);
+    responseObj.feeStatus = resolveFeeStatus(responseObj.feeStatus, responseObj.paidFee, responseObj.totalFee, responseObj.pendingFee);
+
+    return res.status(200).json({
+      success: true,
+      message: `Fee payment recorded for "${responseObj.name}".`,
+      data: responseObj
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || 'Server error while recording fee payment.' });
   }
 };
 

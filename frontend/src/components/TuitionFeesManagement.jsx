@@ -4,7 +4,7 @@ import { getCollegeLogoHtml } from './CollegeLogo';
 import { getDepartmentFixedFee, getClusterSemFee, normalizeDepartmentCodeKey, UG_FEE_STRUCTURE, SCHOLARSHIP_SLABS } from './FeeStructureView';
 import { FileText, Save, Info, Award, Building2, CheckCircle2, Sparkles, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
-import { findFeeComponent, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 import FeeComponentsManager from './FeeComponentsManager';
 
 export default function TuitionFeesManagement({
@@ -370,6 +370,14 @@ export default function TuitionFeesManagement({
       );
       const configuredComponent = findFeeComponent(feeComponents, feeComponent);
       const totalPayable = configuredComponent ? Number(configuredComponent.amount) || 0 : calcAmt;
+      const resolvedComponentName = configuredComponent?.feeType ||
+        (feeComponent === 'Reg'
+          ? 'Registration Fee'
+          : feeComponent === 'FullYear'
+            ? 'Full Academic Year'
+            : (String(feeComponent).startsWith('Sem')
+              ? `Semester ${Number(String(feeComponent).replace('Sem', ''))} Fee`
+              : feeComponent));
       const studentBatch = (found.batch || getStudentBatch(found) || found.academicYear || availableBatches[0] || '').trim();
 
       setEntryFormData(prev => {
@@ -389,7 +397,7 @@ export default function TuitionFeesManagement({
           year: studentYear,
           academicYear: found.academicYear || prev.academicYear || '2025 - 2026',
           amount: String(totalPayable),
-          tuitionFeeName: configuredComponent?.feeType || prev.tuitionFeeName,
+          tuitionFeeName: resolvedComponentName || prev.tuitionFeeName,
           totalAmount: String(totalPayableWithExtras),
           paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? String(prev.paidAmount) : '0',
           balance: String(Math.max(0, totalPayableWithExtras - paid))
@@ -550,28 +558,40 @@ export default function TuitionFeesManagement({
     const tuitionCategory = safeText(tuitionSection.name, 'Tuition Fees');
     // Print only the fee components that were actually collected, each labelled
     // with its own name and the head name as a subtitle (same as misc receipts).
-    const paidTuitionItems = (Array.isArray(tuitionSection.items) ? tuitionSection.items : [])
+    const paidTuitionItems = getSectionItems(r, 'tuition')
       .filter(item => item && Number(item.paid || 0) > 0);
+    const itemizedPaidTotal = paidTuitionItems.reduce((sum, item) => sum + Number(item.paid || 0), 0);
+    const unitemizedPaid = Math.max(0, paidFee - itemizedPaidTotal);
     const breakdownRows = paidTuitionItems.length > 0
-      ? paidTuitionItems.map(item => {
-        const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
-        const rowPaid = Number(item.paid || 0);
-        return {
-          label: safeText(item.feeType || item.name, tuitionCategory),
-          section: 'Tuition Fees',
-          total: rowTotal,
-          paid: rowPaid,
-          pending: Math.max(0, rowTotal - rowPaid),
-          dueDate: item.dueDate || r.dueDate || '—'
-        };
-      })
+      ? [
+          ...paidTuitionItems.map(item => {
+            const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
+            const rowPaid = Number(item.paid || 0);
+            return {
+              label: safeText(item.feeType || item.name, tuitionCategory),
+              section: 'Tuition Fees',
+              total: rowTotal,
+              paid: rowPaid,
+              pending: Math.max(0, rowTotal - rowPaid),
+              dueDate: item.dueDate || tuitionSection.dueDate || r.dueDate || '—'
+            };
+          }),
+          ...(unitemizedPaid > 0 ? [{
+            label: 'Tuition Fees (additional recorded payment)',
+            section: 'Tuition Fees',
+            total: unitemizedPaid,
+            paid: unitemizedPaid,
+            pending: 0,
+            dueDate: tuitionSection.dueDate || r.dueDate || '—'
+          }] : [])
+        ]
       : [{
         label: tuitionCategory,
         section: '',
         total: totalFee,
         paid: paidFee,
         pending: pendingFee,
-        dueDate: r.dueDate || '—'
+        dueDate: tuitionSection.dueDate || r.dueDate || '—'
       }];
 
     printWin.document.write(`

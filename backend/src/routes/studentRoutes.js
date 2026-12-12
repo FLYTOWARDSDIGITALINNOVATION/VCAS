@@ -13,6 +13,7 @@ const {
   getStudentById,
   createStudent,
   updateStudent,
+  recordFeePayment,
   deleteStudent,
   bulkDeleteStudents,
   getStudentCredentials,
@@ -55,6 +56,9 @@ router.route('/:id/credentials')
 
 router.route('/:id/semester-info')
   .get(getSemesterInfo);
+
+router.route('/:id/fee-payment')
+  .post(recordFeePayment);
 
 router.route('/:id')
   .get(getStudentById)

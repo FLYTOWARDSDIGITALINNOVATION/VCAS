@@ -136,6 +136,8 @@ export function upsertSectionItem(items, payment = {}) {
   const incomingTotal = toNumber(payment.total ?? payment.amount);
   const incomingPaid = toNumber(payment.paid);
   const date = payment.date || '';
+  const dueDate = payment.dueDate || '';
+  const paidAt = payment.paidAt || '';
   const receiptNo = payment.receiptNo || '';
 
   const index = list.findIndex(
@@ -158,6 +160,8 @@ export function upsertSectionItem(items, payment = {}) {
       balance: Math.max(0, nextAmount - nextPaid),
       status: computeItemStatus(nextAmount, nextPaid),
       date: date || prev.date || '',
+      dueDate: dueDate || prev.dueDate || '',
+      paidAt: paidAt || prev.paidAt || '',
       receiptNo: receiptNo || prev.receiptNo || ''
     };
     return list;
@@ -171,6 +175,8 @@ export function upsertSectionItem(items, payment = {}) {
     balance: Math.max(0, amount - incomingPaid),
     status: computeItemStatus(amount, incomingPaid),
     date,
+    dueDate,
+    paidAt,
     receiptNo
   });
   return list;
