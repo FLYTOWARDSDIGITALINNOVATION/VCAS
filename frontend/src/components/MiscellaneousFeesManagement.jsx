@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
+import { isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 
 const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
@@ -33,12 +34,24 @@ const DEFAULT_MISC_FEES = [
   { feeType: 'Sports & Culturals Fees', amount: 1500 },
   { feeType: 'Special Amenities Fees', amount: 1200 },
   { feeType: 'ID Card / Badge Fees', amount: 300 },
+  { feeType: 'Uniform Fees', amount: 0 },
+  { feeType: 'Book Fees', amount: 0 },
   { feeType: 'Registration / Admission Fees', amount: 2000 },
   { feeType: 'Certificate / Verification Fees', amount: 500 },
   { feeType: 'Seminar & Workshop Fees', amount: 800 },
   { feeType: 'Hostel Maintenance Fees', amount: 5000 },
   { feeType: 'Other / Custom Fees', amount: 1000 }
 ];
+
+const mergeRequiredMiscFees = (fees) => {
+  const merged = [...fees];
+  DEFAULT_MISC_FEES.forEach(defaultFee => {
+    if (!merged.some(fee => fee.feeType?.trim().toLowerCase() === defaultFee.feeType.toLowerCase())) {
+      merged.push(defaultFee);
+    }
+  });
+  return merged;
+};
 
 export const getAllFeeItems = (record, feeStructure = DEFAULT_MISC_FEES) => {
   if (!record) return [];
@@ -256,7 +269,7 @@ export default function MiscellaneousFeesManagement({
       const res = await fetch(`${API_BASE}/fee-structure/miscellaneous-fees`);
       const json = await res.json();
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        setMiscFeeStructure(json.data);
+        setMiscFeeStructure(mergeRequiredMiscFees(json.data));
       }
     } catch (err) {
       console.warn('Could not fetch miscellaneous fees structure:', err);
@@ -684,7 +697,7 @@ export default function MiscellaneousFeesManagement({
     }
 
     const studentName = r.name || 'Student';
-    const rollNo = r.rollNo || r.id || 'N/A';
+    const rollNo = r.regNo || r.registerNo || r.studentId || r.admNo || r.rollNo || r.id || 'N/A';
     const dept = r.department || r.course || 'UG Program';
     const feeItems = getMiscFeeItems(r, miscFeeStructure);
 
@@ -705,7 +718,7 @@ export default function MiscellaneousFeesManagement({
         <head>
           <title>Fee Bill Receipt - ${studentName} (${rollNo})</title>
           <style>
-            @page { size: A6 portrait; margin: 6mm; }
+            @page { size: 105mm 148mm; margin: 6mm; }
             * { box-sizing: border-box; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
             .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
@@ -741,7 +754,7 @@ export default function MiscellaneousFeesManagement({
               ${txnRef ? `<div class="meta-item"><span>Transaction Ref:</span> <strong>${txnRef}</strong></div>` : ''}
               <div class="meta-item"><span>Payment Date:</span> <strong>${payDate}</strong></div>
               <div class="meta-item"><span>Student Name:</span> <strong>${studentName}</strong></div>
-              <div class="meta-item"><span>Roll / ID No:</span> <strong>${rollNo}</strong></div>
+              <div class="meta-item"><span>Reg No:</span> <strong>${rollNo}</strong></div>
               <div class="meta-item"><span>Department:</span> <strong>${dept}</strong></div>
             </div>
             <table>
@@ -749,36 +762,43 @@ export default function MiscellaneousFeesManagement({
                 <tr>
                   <th style="width: 8%;">#</th>
                   <th>Miscellaneous Fee Particulars</th>
-                  <th style="text-align: right; width: 22%;">Assessed (₹)</th>
-                  <th style="text-align: right; width: 22%;">Paid (₹)</th>
-                  <th style="text-align: center; width: 14%;">Status</th>
+                  <th>Due Date</th>
+                  <th style="text-align: right;">Assessed (₹)</th>
+                  <th style="text-align: right;">Paid (₹)</th>
+                  <th style="text-align: right;">Pending (₹)</th>
+                  <th style="text-align: center;">Status</th>
                 </tr>
               </thead>
               <tbody>
-                ${feeItems.map((item, idx) => `
+                ${feeItems.map((item, idx) => {
+                  const itemTotal = Number(item.amount || 0);
+                  const itemPaid = (item.paid !== undefined && item.paid !== null && item.paid !== '' ? Number(item.paid) : 0);
+                  return `
                   <tr>
                     <td style="text-align: center;">${idx + 1}</td>
                     <td>
                       <strong>${item.feeType}</strong>
                       ${item.section && item.section !== item.feeType ? `<div style="font-size: 7.5px; color: #64748b;">${item.section}</div>` : ''}
                     </td>
-                    <td style="text-align: right;">₹${Number(item.amount || 0).toLocaleString('en-IN')}</td>
-                    <td style="text-align: right; font-weight: bold; color: #047857;">₹${(item.paid !== undefined && item.paid !== null && item.paid !== '' ? Number(item.paid) : 0).toLocaleString('en-IN')}</td>
+                    <td>${item.dueDate || r.dueDate || '—'}</td>
+                    <td style="text-align: right;">₹${itemTotal.toLocaleString('en-IN')}</td>
+                    <td style="text-align: right; font-weight: bold; color: #047857;">₹${itemPaid.toLocaleString('en-IN')}</td>
+                    <td style="text-align: right; color: #b91c1c;">₹${Math.max(0, itemTotal - itemPaid).toLocaleString('en-IN')}</td>
                     <td style="text-align: center; font-size: 7.5px; font-weight: bold;">${item.status}</td>
                   </tr>
-                `).join('')}
+                `}).join('')}
                 <tr class="total-row">
-                  <td colspan="2" style="text-align: right;">Total Miscellaneous Fees:</td>
-                  <td colspan="3" style="text-align: right;">₹${totalFee.toLocaleString('en-IN')}</td>
+                  <td colspan="3" style="text-align: right;">Total Miscellaneous Fees:</td>
+                  <td colspan="4" style="text-align: right;">₹${totalFee.toLocaleString('en-IN')}</td>
                 </tr>
                 <tr class="paid-row">
-                  <td colspan="2" style="text-align: right;">Total Amount Paid:</td>
-                  <td colspan="3" style="text-align: right;">₹${paidFee.toLocaleString('en-IN')}</td>
+                  <td colspan="3" style="text-align: right;">Total Amount Paid:</td>
+                  <td colspan="4" style="text-align: right;">₹${paidFee.toLocaleString('en-IN')}</td>
                 </tr>
                 ${pendingFee > 0 ? `
                 <tr class="due-row">
-                  <td colspan="2" style="text-align: right;">Balance Outstanding:</td>
-                  <td colspan="3" style="text-align: right;">₹${pendingFee.toLocaleString('en-IN')}</td>
+                  <td colspan="3" style="text-align: right;">Balance Outstanding:</td>
+                  <td colspan="4" style="text-align: right;">₹${pendingFee.toLocaleString('en-IN')}</td>
                 </tr>` : ''}
               </tbody>
             </table>
@@ -1178,6 +1198,7 @@ export default function MiscellaneousFeesManagement({
               <input
                 type="number"
                 value={entryFormData.amount || ''}
+                readOnly={!isSuperAdmin}
                 onChange={(e) => {
                   const amtVal = e.target.value;
                   const baseAmt = parseFloat(amtVal) || 0;
@@ -1193,7 +1214,7 @@ export default function MiscellaneousFeesManagement({
                     balance: String(Math.max(0, total - currentPaid))
                   }));
                 }}
-                className="w-full p-2.5 bg-emerald-50/30 border border-emerald-300 rounded-xl text-slate-900 font-black focus:border-blue-500 focus:outline-none shadow-2xs font-mono"
+                className={`w-full p-2.5 bg-emerald-50/30 border border-emerald-300 rounded-xl text-slate-900 font-black focus:border-blue-500 focus:outline-none shadow-2xs font-mono ${!isSuperAdmin ? 'cursor-not-allowed' : ''}`}
                 placeholder="e.g. 1500"
                 required
               />
@@ -1337,13 +1358,12 @@ export default function MiscellaneousFeesManagement({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5">Receipt No.</label>
+              <label className="block text-slate-700 font-bold mb-1.5">Receipt No. (optional)</label>
               <input
                 type="text"
                 value={entryFormData.receiptNo || ''}
                 onChange={(e) => setEntryFormData({ ...entryFormData, receiptNo: e.target.value })}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:border-blue-500 focus:outline-none shadow-2xs"
-                placeholder="REC-MISC-1001"
               />
             </div>
 
@@ -1391,18 +1411,19 @@ export default function MiscellaneousFeesManagement({
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-slate-100 rounded-2xl">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="max-h-[70vh] overflow-auto border border-slate-100 rounded-2xl">
+          <table className="w-full min-w-[1050px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                <th className="p-3">Student</th>
-                <th className="p-3">Roll No</th>
-                <th className="p-3">Course</th>
-                <th className="p-3">Fee Type</th>
-                <th className="p-3">Paid (₹)</th>
-                <th className="p-3">Total (₹)</th>
-                <th className="p-3">Status</th>
-                <th className="p-3 text-center">Actions</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Student</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Roll No</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Course</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Fee Type</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Paid (₹)</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Total (₹)</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Due Date</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Status</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
@@ -1417,6 +1438,7 @@ export default function MiscellaneousFeesManagement({
                       : (mData.items && mData.items.length > 0 ? mData.items : []),
                     miscFeeStructure
                   );
+                  const displayedItems = normalizedItems.filter(item => !isHiddenFeeTableItem(item));
                   const itemTotals = normalizedItems.length > 0 ? sumMiscFeeItems(normalizedItems) : null;
                   const resolvedMiscAmounts = getSectionFeeAmounts(r, 'misc');
                   let total = itemTotals
@@ -1444,9 +1466,9 @@ export default function MiscellaneousFeesManagement({
                       <td className="p-3 text-slate-600">{r.rollNo || r.id}</td>
                       <td className="p-3 text-slate-600">{r.course}</td>
                       <td className="p-3 font-bold text-cyan-700">
-                        {normalizedItems.length > 0 ? (
+                        {displayedItems.length > 0 ? (
                           <div className="space-y-1">
-                            {normalizedItems.map((it, i) => {
+                            {displayedItems.map((it, i) => {
                               const itemPaid = Number(it.paid !== undefined && it.paid !== null && it.paid !== '' ? it.paid : 0);
                               const itemAmt = Number(it.amount ?? it.total ?? itemPaid);
                               return (
@@ -1466,6 +1488,7 @@ export default function MiscellaneousFeesManagement({
                       </td>
                       <td className="p-3 font-bold text-emerald-600">₹{paid.toLocaleString('en-IN')}</td>
                       <td className="p-3 font-bold text-slate-800">₹{total.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-slate-500">{r.dueDate || '—'}</td>
                       <td className="p-3">
                         {(() => {
                           const miscStatus = (paid >= total && total > 0) ? 'Paid' : (paid > 0 ? 'Partial' : 'Pending');
@@ -1526,7 +1549,7 @@ export default function MiscellaneousFeesManagement({
                 })
               ) : (
                 <tr>
-                  <td colSpan="8" className="p-6 text-center text-slate-400">
+                  <td colSpan="9" className="p-6 text-center text-slate-400">
                     No miscellaneous fee records found.
                   </td>
                 </tr>
@@ -1568,6 +1591,7 @@ export default function MiscellaneousFeesManagement({
               {viewRecord.receiptNo && (
                 <div><span className="text-slate-500 font-medium">Receipt No: </span><span className="font-bold text-slate-800">{viewRecord.receiptNo}</span></div>
               )}
+              <div><span className="text-slate-500 font-medium">Due Date: </span><span className="font-bold text-slate-800">{viewRecord.dueDate || '—'}</span></div>
               <div><span className="text-slate-500 font-medium">Date: </span><span className="font-bold text-slate-800">{viewRecord.lastPaymentDate || viewRecord.paymentDate || '—'}</span></div>
             </div>
 
@@ -1577,7 +1601,7 @@ export default function MiscellaneousFeesManagement({
               <div className="rounded-2xl border border-slate-200 overflow-hidden">
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-800 text-white">
+                    <tr className="sticky top-0 z-10 bg-slate-800 text-white">
                       <th className="px-4 py-2.5 text-left font-bold w-8">#</th>
                       <th className="px-4 py-2.5 text-left font-bold">Miscellaneous Fee / Description</th>
                       <th className="px-4 py-2.5 text-right font-bold">Amount (₹)</th>

@@ -35,8 +35,16 @@ import ExcelFeeUploadModal from './ExcelFeeUploadModal';
 import FeeStructureView, { getDepartmentFixedFee } from './FeeStructureView';
 import { Building2 } from 'lucide-react';
 import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
-import { getStudentBatch, computeStudentFeeSummary } from '../utils/studentFeeUtils';
+import { getStudentBatch, getSectionFeeAmounts, computeStudentFeeSummary } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
+import {
+  FEE_COMPONENT_CONFIG,
+  seedSectionItems,
+  upsertSectionItem,
+  normalizeSectionItems,
+  sumSectionItems,
+  getSectionItems
+} from '../utils/feeComponentUtils';
 
 export default function FeeManagement({ defaultFeeType = 'All', user }) {
   // Mode state: 'list' or 'form'
@@ -81,6 +89,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     academicYear: '2025 - 2026',
     feeType: 'Exam Fees',
     miscFeeName: 'Lab Fees',
+    examFeeName: '',
+    transportFeeName: '',
+    tuitionFeeName: '',
     routeStop: '',
     vehicleNo: '',
     driverName: '',
@@ -336,6 +347,29 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           );
           const mPaid = dbMiscCleared ? 0 : Number(dbBreakdown.misc?.paid || 0);
 
+          // Tuition payments are stored as one line item per component
+          // (Registration Fee, Semester 1 Fee, ...). Drop the placeholder item
+          // that older builds seeded with the whole annual fee (it duplicated
+          // every real component) but keep the component amounts exactly as
+          // they were recorded from the fee structure.
+          const rawTuitionItems = Array.isArray(dbBreakdown.tuition?.items)
+            ? dbBreakdown.tuition.items.filter(Boolean)
+            : [];
+          const tuitionItems = rawTuitionItems.filter(item => {
+            const name = String(item?.feeType || item?.name || '').trim();
+            const paid = Math.max(0, Number(item?.paid || 0));
+            const currentAmount = Math.max(0, Number(item?.amount ?? item?.total ?? 0));
+            const isAnnualPlaceholder = paid <= 0 &&
+              currentAmount >= fixedAnnualFee &&
+              /^(tuition|tuition fees?|course fees?|annual fees?)$/i.test(name);
+            return !isAnnualPlaceholder;
+          });
+          const rawTuitionName = String(dbBreakdown.tuition?.name || '').trim();
+          const tuitionSectionName = !rawTuitionName ||
+            /^(registration|semester\s*\d+|full\s*(academic\s*)?year|tuition|tuition fees?)\b/i.test(rawTuitionName)
+            ? 'Tuition Fees'
+            : rawTuitionName;
+
           const hasScholarship = Number(st.scholarshipAmount || 0) > 0 || Boolean(st.manualTotalEdit);
           const isFullScholarship = Number(st.scholarshipAmount || 0) > 0 &&
             Number(st.originalTuitionFee || fixedAnnualFee) > 0 &&
@@ -359,16 +393,21 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               ...st,
               feeBreakdown: {
                 tuition: {
+                  ...(dbBreakdown.tuition || {}),
                   total: tTot,
                   paid: tPaid,
-                  pending: Math.max(0, tTot - tPaid)
+                  pending: Math.max(0, tTot - tPaid),
+                  name: tuitionSectionName,
+                  items: tuitionItems
                 },
                 exam: {
+                  ...(dbBreakdown.exam || {}),
                   total: eTot,
                   paid: ePaid,
                   pending: Math.max(0, eTot - ePaid)
                 },
                 transport: {
+                  ...(dbBreakdown.transport || {}),
                   total: trTot,
                   paid: trPaid,
                   pending: Math.max(0, trTot - trPaid),
@@ -389,6 +428,15 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           );
 
           const breakdown = summary.breakdown;
+          // A section with nothing paid cannot have paid line items. Older
+          // records kept a component (e.g. "Registration Fee ₹13,000 paid")
+          // after the paid fee was cleared, so drop those stale items instead
+          // of showing them next to a ₹0 section.
+          if (!(Number(breakdown.tuition?.paid) > 0) &&
+              Array.isArray(breakdown.tuition?.items) &&
+              breakdown.tuition.items.length > 0) {
+            breakdown.tuition = { ...breakdown.tuition, items: [] };
+          }
           const totalFee = summary.total;
           const paid = summary.paid;
           const finalPending = summary.pending;
@@ -434,6 +482,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             pendingFeeDisplay: finalPending > 0 ? `₹${Number(finalPending).toLocaleString('en-IN')}` : '₹0',
             dueDate: st.dueDate || '',
             lastPaymentDate: st.lastPaymentDate || '',
+            paymentHistory: Array.isArray(st.paymentHistory) ? st.paymentHistory : [],
             paymentMode: st.paymentMode || '',
             receiptNo: st.receiptNo || '',
             referenceNo: st.referenceNo || '',
@@ -638,6 +687,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       balance: '0',
       receiptNo: '',
       referenceNo: '',
+      examFeeName: '',
+      transportFeeName: '',
+      tuitionFeeName: '',
       miscFeeName: tabName === 'Miscellaneous Fees'
         ? (prev.miscFeeName || 'Lab Fees')
         : prev.miscFeeName
@@ -1001,19 +1053,43 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
       const nextBreakdown = {
         tuition: {
+          ...(rec.feeBreakdown?.tuition || {}),
           total: tuitionSectionTotal,
           paid: effectiveTuitionPaid,
-          pending: Math.max(0, tuitionSectionTotal - effectiveTuitionPaid)
+          pending: Math.max(0, tuitionSectionTotal - effectiveTuitionPaid),
+          // Keep tuition line items in step with the edited paid amount. Without
+          // this, an earlier component (e.g. "Registration Fee ₹13,000 paid")
+          // stayed on screen after the paid fee was cleared back to ₹0.
+          items: reconcileSectionItems(
+            rec.feeBreakdown?.tuition?.items,
+            rec.feeBreakdown?.tuition?.name || rec.tuitionFeeName || 'Tuition Fees',
+            effectiveTuitionPaid,
+            tuitionSectionTotal
+          )
         },
         exam: {
+          ...(rec.feeBreakdown?.exam || {}),
           total: examSectionTotal,
           paid: effectiveExamPaid,
-          pending: Math.max(0, examSectionTotal - effectiveExamPaid)
+          pending: Math.max(0, examSectionTotal - effectiveExamPaid),
+          items: reconcileSectionItems(
+            rec.feeBreakdown?.exam?.items,
+            rec.feeBreakdown?.exam?.name || 'Exam Fees',
+            effectiveExamPaid,
+            examSectionTotal
+          )
         },
         transport: {
+          ...(rec.feeBreakdown?.transport || {}),
           total: transportSectionTotal,
           paid: effectiveTransportPaid,
-          pending: Math.max(0, transportSectionTotal - effectiveTransportPaid)
+          pending: Math.max(0, transportSectionTotal - effectiveTransportPaid),
+          items: reconcileSectionItems(
+            rec.feeBreakdown?.transport?.items,
+            rec.feeBreakdown?.transport?.name || 'Transport Fees',
+            effectiveTransportPaid,
+            transportSectionTotal
+          )
         },
         misc: {
           total: miscSectionTotal,
@@ -1163,6 +1239,22 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
     const sourceRecord = feeRecords.find(isSameRecord) || recordToDelete;
     const sourceBreakdown = sourceRecord.feeBreakdown || {};
+    const remainingPaymentHistory = deleteAll
+      ? []
+      : (Array.isArray(sourceRecord.paymentHistory) ? sourceRecord.paymentHistory : []).filter(payment => {
+        const type = String(payment?.feeKey || payment?.feeType || '').toLowerCase();
+        const paymentFeeKey = type.includes('exam') ? 'exam'
+          : type.includes('transport') ? 'transport'
+            : type.includes('misc') ? 'misc'
+              : (type.includes('tuition') || type.includes('semester') || type.includes('registration')) ? 'tuition'
+                : '';
+        return paymentFeeKey !== feeKey;
+      });
+    const latestRemainingPayment = remainingPaymentHistory
+      .slice()
+      .sort((first, second) =>
+        (new Date(second.date || '').getTime() || 0) - (new Date(first.date || '').getTime() || 0)
+      )[0];
 
     // Clear the deleted section(s) in the stored breakdown. Other fee sections
     // must survive so their records do not disappear along with this one.
@@ -1208,10 +1300,11 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         pendingFee: nextPending,
         pendingFeeDisplay: nextPending > 0 ? `₹${nextPending.toLocaleString('en-IN')}` : '₹0',
         status: nextStatus,
-        receiptNo: '',
-        referenceNo: '',
-        paymentRef: '',
-        lastPaymentDate: '',
+        receiptNo: latestRemainingPayment?.receiptNo || '',
+        referenceNo: latestRemainingPayment?.referenceNo || '',
+        paymentRef: latestRemainingPayment?.referenceNo || '',
+        lastPaymentDate: latestRemainingPayment?.date || '',
+        paymentHistory: remainingPaymentHistory,
         feeBreakdown: nextBreakdown
       };
     });
@@ -1230,7 +1323,11 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           pending: nextPending,
           status: nextStatus,
           feeBreakdown: nextBreakdown,
-          allMiscItems: feeKey === 'all' || feeKey === 'misc' ? [] : (sourceRecord.allMiscItems || [])
+          allMiscItems: feeKey === 'all' || feeKey === 'misc' ? [] : (sourceRecord.allMiscItems || []),
+          paymentHistory: remainingPaymentHistory,
+          lastPaymentDate: latestRemainingPayment?.date || '',
+          receiptNo: latestRemainingPayment?.receiptNo || '',
+          referenceNo: latestRemainingPayment?.referenceNo || ''
         }
     );
 
@@ -1241,7 +1338,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         ? rawLookup
         : (sourceRecord.rollNo || recordToDelete.rollNo || sourceRecord.id || recordToDelete.id);
       if (studentLookupId) {
-        await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
+        const response = await fetch(`${API_BASE}/students/${encodeURIComponent(studentLookupId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1251,15 +1348,24 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paidFee: remainingPaid,
             pendingFee: nextPending,
             feeBreakdown: nextBreakdown,
+            paymentHistory: remainingPaymentHistory,
             allMiscItems: feeKey === 'all' || feeKey === 'misc' ? [] : (sourceRecord.allMiscItems || []),
             ...(deleteAll ? { baseAmount: 0 } : {}),
-            referenceNo: '',
-            lastPaymentDate: ''
+            referenceNo: latestRemainingPayment?.referenceNo || '',
+            receiptNo: latestRemainingPayment?.receiptNo || '',
+            lastPaymentDate: latestRemainingPayment?.date || ''
           })
         });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'Failed to remove the fee payment.');
+        }
       }
     } catch (err) {
-      console.warn('Notice resetting student fee in DB on record deletion:', err);
+      console.error('Failed to remove the fee payment from the database:', err);
+      await fetchStudentsForFees();
+      alert(err.message || 'Unable to remove the fee payment. Please try again.');
+      return;
     }
 
     try {
@@ -1272,8 +1378,104 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   };
 
   // Form Submission -> Persists entry to feeRecords, localStorage & MongoDB backend, then Triggers Confirmation Modal
+  // Builds the separate line items for the Exam / Transport / Tuition section.
+  // Legacy sections that only have total/paid are seeded as one opening item so
+  // a new component (e.g. Arrear) is added on top instead of replacing it.
+  const buildSectionItemsForPayment = (rec, feeKey, componentName, totalAmount, paidAmount, payDate, receiptNo) => {
+    if (!['exam', 'transport', 'tuition'].includes(feeKey)) return null;
+    const section = rec?.feeBreakdown?.[feeKey] || {};
+    const label = FEE_COMPONENT_CONFIG[feeKey]?.sectionLabel || 'Fees';
+    let seeded;
+    if (feeKey === 'tuition') {
+      // Tuition items are individual components (Registration Fee, Semester 1
+      // Fee, ...). The section total is the whole annual fee, so seeding it as
+      // an item duplicates every component and inflates the assessed total.
+      seeded = normalizeSectionItems(section?.items);
+      const itemizedPaid = seeded.reduce((sum, item) => sum + Number(item.paid || 0), 0);
+      const unitemizedPaid = Math.max(0, Number(section?.paid || 0) - itemizedPaid);
+      if (unitemizedPaid > 0) {
+        seeded = upsertSectionItem(seeded, {
+          feeType: 'Previously recorded tuition payments',
+          total: unitemizedPaid,
+          paid: unitemizedPaid
+        });
+      }
+    } else {
+      seeded = seedSectionItems(section, label);
+    }
+    return upsertSectionItem(seeded, {
+      feeType: componentName || label,
+      total: totalAmount,
+      paid: paidAmount,
+      date: payDate,
+      receiptNo
+    });
+  };
+
+  // Reconciles a section's line items with an inline-edited paid amount while
+  // keeping the component names the accountant selected.
+  const reconcileSectionItems = (rawItems, sectionName, targetPaid, sectionTotal) => {
+    const paidTarget = Math.max(0, Number(targetPaid) || 0);
+    const totalTarget = Math.max(Number(sectionTotal) || 0, paidTarget);
+    const label = sectionName || 'Fee Component';
+    const items = Array.isArray(rawItems) ? rawItems.filter(Boolean) : [];
+
+    if (paidTarget <= 0) return [];
+
+    if (items.length === 0) {
+      return [{
+        feeType: label,
+        amount: totalTarget,
+        paid: paidTarget,
+        balance: Math.max(0, totalTarget - paidTarget),
+        status: paidTarget >= totalTarget && totalTarget > 0 ? 'Paid' : 'Partial'
+      }];
+    }
+
+    const prevPaid = items.reduce((sum, it) => sum + Number(it?.paid ?? 0), 0);
+    if (Math.abs(prevPaid - paidTarget) < 0.01) return items;
+
+    if (items.length === 1) {
+      const it = items[0];
+      const baseAmount = Number(it?.amount ?? it?.total ?? 0);
+      // Never grow the assessed fee to match the collected amount.
+      const amount = baseAmount > 0 ? baseAmount : paidTarget;
+      return [{
+        ...it,
+        feeType: it?.feeType || label,
+        amount,
+        paid: paidTarget,
+        balance: Math.max(0, amount - paidTarget),
+        status: paidTarget >= amount && amount > 0 ? 'Paid' : 'Partial'
+      }];
+    }
+
+    let remaining = paidTarget;
+    return items.map((it, idx) => {
+      const cap = Number(it?.amount ?? it?.total ?? 0);
+      const isLast = idx === items.length - 1;
+      const itemPaid = remaining <= 0 ? 0 : (isLast ? remaining : Math.min(remaining, cap > 0 ? cap : remaining));
+      remaining = Math.max(0, remaining - itemPaid);
+      // Keep the component's assessed fee; do not let collected money inflate it.
+      const amount = cap > 0 ? cap : itemPaid;
+      return {
+        ...it,
+        feeType: it?.feeType || label,
+        amount,
+        paid: itemPaid,
+        balance: Math.max(0, amount - itemPaid),
+        status: itemPaid >= amount && amount > 0 ? 'Paid' : (itemPaid > 0 ? 'Partial' : 'Pending')
+      };
+    });
+  };
+
   const handleSaveEntrySubmit = async (e) => {
     e.preventDefault();
+    const activeFeeType = activeTab && ['Tuition Fees', 'Exam Fees', 'Transport Fees', 'Miscellaneous Fees'].includes(activeTab)
+      ? activeTab
+      : (entryFormData.feeType || 'Tuition Fees');
+    const feeTypeName = activeFeeType;
+    const feeKey = feeTypeName.toLowerCase().includes('exam') ? 'exam' : feeTypeName.toLowerCase().includes('transport') ? 'transport' : feeTypeName.toLowerCase().includes('misc') ? 'misc' : 'tuition';
     const baseAmount = parseFloat(entryFormData.amount || entryFormData.totalAmount) || 0;
     const uniformFee = parseFloat(entryFormData.uniformFee) || 0;
     const bookFee = parseFloat(entryFormData.bookFee) || 0;
@@ -1284,10 +1486,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       : 0; // Never auto-mark as paid: only a collected amount counts
     const pendingAmount = Math.max(0, totalAmount - paidAmount);
     const feeStatus = paidAmount > 0 && pendingAmount === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Pending');
-    const activeFeeType = activeTab && ['Tuition Fees', 'Exam Fees', 'Transport Fees', 'Miscellaneous Fees'].includes(activeTab)
-      ? activeTab
-      : (entryFormData.feeType || 'Tuition Fees');
-    const feeTypeName = activeFeeType;
     setEntryFormData(prev => ({ ...prev, feeType: feeTypeName }));
     const rollNo = (entryFormData.rollNo || '').trim();
     const studentName = (entryFormData.studentName || '').trim();
@@ -1296,8 +1494,23 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const hasRealPayment = Number(paidAmount) > 0 || Boolean((entryFormData.receiptNo || '').trim()) || Boolean((entryFormData.referenceNo || '').trim());
     const finalReceiptNo = (entryFormData.receiptNo || '').trim();
     const txnRef = (entryFormData.referenceNo || '').trim();
-    const payDate = entryFormData.paymentDate || entryFormData.dueDate || new Date().toISOString().split('T')[0];
-    const feeKey = feeTypeName.toLowerCase().includes('exam') ? 'exam' : feeTypeName.toLowerCase().includes('transport') ? 'transport' : feeTypeName.toLowerCase().includes('misc') ? 'misc' : 'tuition';
+    const payDate = entryFormData.paymentDate || new Date().toISOString().split('T')[0];
+    const sectionComponentName = feeKey === 'exam'
+      ? (entryFormData.examFeeName || 'Exam Fees')
+      : feeKey === 'transport'
+        ? (entryFormData.transportFeeName || entryFormData.routeStop || 'Transport Fees')
+        : feeKey === 'tuition'
+          ? (entryFormData.tuitionFeeName || 'Tuition Fees')
+          : '';
+    const paymentHistoryEntry = paidAmount > 0 ? {
+      amount: paidAmount,
+      date: payDate,
+      feeKey,
+      feeType: sectionComponentName || feeTypeName,
+      paymentMode: entryFormData.paymentMode || 'Online / UPI',
+      receiptNo: finalReceiptNo,
+      referenceNo: txnRef
+    } : null;
 
     if (editingFeeRecord) {
       let editedStudentRecord = null;
@@ -1359,29 +1572,55 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         const deptFeeInfo = getDepartmentFixedFee(department || course || rec.department || rec.course);
         const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
 
+        const prevBreakdown = rec.feeBreakdown || {};
+        const updatedSectionItems = buildSectionItemsForPayment(
+          rec,
+          feeKey,
+          sectionComponentName,
+          totalAmount,
+          paidAmount,
+          payDate,
+          finalReceiptNo
+        );
+        const activeSummary = updatedSectionItems ? sumSectionItems(updatedSectionItems) : null;
+
+        const buildSection = (key) => {
+          const prevSection = prevBreakdown[key] || {};
+          const prevTotal = Number(prevSection.total || 0);
+          const prevPaid = Number(prevSection.paid || 0);
+          if (feeKey !== key) {
+            return {
+              ...prevSection,
+              total: prevTotal,
+              paid: prevPaid,
+              pending: Math.max(0, prevTotal - prevPaid)
+            };
+          }
+          const nextPaid = activeSummary
+            ? Math.max(prevPaid + paidAmount, activeSummary.paid)
+            : prevPaid + paidAmount;
+          const nextTotal = key === 'tuition'
+            ? Math.max(prevTotal, fixedAnnualFee, totalAmount, activeSummary?.total || 0, nextPaid)
+            : Math.max(prevTotal, totalAmount, activeSummary?.total || 0, nextPaid);
+          return {
+            ...prevSection,
+            total: nextTotal,
+            paid: nextPaid,
+            pending: Math.max(0, nextTotal - nextPaid),
+            ...(activeSummary ? { items: updatedSectionItems, name: key === 'tuition' ? 'Tuition Fees' : sectionComponentName } : {})
+          };
+        };
+
         const nextBreakdown = {
-          tuition: {
-            total: feeKey === 'tuition'
-              ? Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, totalAmount, (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount))
-              : Math.max(Number(rec.feeBreakdown?.tuition?.total || 0), fixedAnnualFee, Number(rec.feeBreakdown?.tuition?.paid || 0)),
-            paid: feeKey === 'tuition' ? (Number(rec.feeBreakdown?.tuition?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.tuition?.paid || 0),
-            pending: 0
-          },
-          exam: {
-            total: feeKey === 'exam' ? Math.max(totalAmount, (Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.exam?.total || 0),
-            paid: feeKey === 'exam' ? (Number(rec.feeBreakdown?.exam?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.exam?.paid || 0),
-            pending: 0
-          },
-          transport: {
-            total: feeKey === 'transport' ? Math.max(totalAmount, (Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.transport?.total || 0),
-            paid: feeKey === 'transport' ? (Number(rec.feeBreakdown?.transport?.paid || 0) + paidAmount) : Number(rec.feeBreakdown?.transport?.paid || 0),
-            pending: 0
-          },
+          tuition: buildSection('tuition'),
+          exam: buildSection('exam'),
+          transport: buildSection('transport'),
           misc: {
-            total: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.amount || it.total || it.paid || 0), 0) : Math.max(totalAmount, (Number(rec.feeBreakdown?.misc?.paid || 0) + paidAmount))) : Number(rec.feeBreakdown?.misc?.total || 0),
-            paid: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.paid || 0), 0) : (Number(rec.feeBreakdown?.misc?.paid || 0) + paidAmount)) : Number(rec.feeBreakdown?.misc?.paid || 0),
+            ...(prevBreakdown.misc || {}),
+            total: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.amount || it.total || it.paid || 0), 0) : Math.max(totalAmount, (Number(prevBreakdown.misc?.paid || 0) + paidAmount))) : Number(prevBreakdown.misc?.total || 0),
+            paid: feeKey === 'misc' ? (updatedMiscItems.length > 0 ? updatedMiscItems.reduce((s, it) => s + Number(it.paid || 0), 0) : (Number(prevBreakdown.misc?.paid || 0) + paidAmount)) : Number(prevBreakdown.misc?.paid || 0),
             pending: 0,
-            name: feeKey === 'misc' ? (entryFormData.miscFeeName || 'Miscellaneous Fees') : (rec.feeBreakdown?.misc?.name || 'Miscellaneous Fees'),
+            name: feeKey === 'misc' ? (entryFormData.miscFeeName || 'Miscellaneous Fees') : (prevBreakdown.misc?.name || 'Miscellaneous Fees'),
             items: updatedMiscItems
           }
         };
@@ -1431,7 +1670,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           paymentRef: txnRef,
           referenceNo: txnRef,
           feeBreakdown: resolvedBreakdown,
-          allMiscItems: updatedMiscItems
+          allMiscItems: updatedMiscItems,
+          paymentHistory: paymentHistoryEntry
+            ? [...(Array.isArray(rec.paymentHistory) ? rec.paymentHistory : []), paymentHistoryEntry]
+            : (Array.isArray(rec.paymentHistory) ? rec.paymentHistory : [])
         };
         editedStudentRecord = updated;
         return updated;
@@ -1457,6 +1699,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               pendingFee: editedStudentRecord.pendingFee,
               feeBreakdown: editedStudentRecord.feeBreakdown,
               allMiscItems: editedStudentRecord.allMiscItems || [],
+              paymentHistory: editedStudentRecord.paymentHistory || [],
               lastPaymentDate: payDate,
               dueDate: editedStudentRecord.dueDate || '',
               paymentMode: entryFormData.paymentMode || 'Online / UPI',
@@ -1564,37 +1807,74 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         const deptFeeInfo = getDepartmentFixedFee(rec.department || entryFormData.department || rec.course || entryFormData.course);
         const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
 
-        const nextBreakdown = {
-          ...(rec.feeBreakdown || {
-            tuition: { total: fixedAnnualFee, paid: 0, pending: fixedAnnualFee },
-            exam: { total: 0, paid: 0, pending: 0 },
-            transport: { total: 0, paid: 0, pending: 0 },
-            misc: { total: 0, paid: 0, pending: 0, name: 'Miscellaneous Fees' }
-          })
+        const prevBreakdown = rec.feeBreakdown || {
+          tuition: { total: fixedAnnualFee, paid: 0, pending: fixedAnnualFee },
+          exam: { total: 0, paid: 0, pending: 0 },
+          transport: { total: 0, paid: 0, pending: 0 },
+          misc: { total: 0, paid: 0, pending: 0, name: 'Miscellaneous Fees' }
         };
-        const currentType = nextBreakdown[feeKey] || { total: 0, paid: 0, pending: 0 };
+        const updatedSectionItems = buildSectionItemsForPayment(
+          rec,
+          feeKey,
+          sectionComponentName,
+          totalAmount,
+          paidAmount,
+          payDate,
+          finalReceiptNo
+        );
+        const activeSummary = updatedSectionItems ? sumSectionItems(updatedSectionItems) : null;
+
+        const buildSection = (key) => {
+          const prevSection = prevBreakdown[key] || {};
+          const prevTotal = Number(prevSection.total || 0);
+          const prevPaid = Number(prevSection.paid || 0);
+          if (feeKey !== key) {
+            return {
+              ...prevSection,
+              total: prevTotal,
+              paid: prevPaid,
+              pending: Math.max(0, prevTotal - prevPaid)
+            };
+          }
+          const nextPaid = activeSummary
+            ? Math.max(prevPaid + paidAmount, activeSummary.paid)
+            : prevPaid + paidAmount;
+          const nextTotal = key === 'tuition'
+            ? Math.max(prevTotal, fixedAnnualFee, totalAmount, activeSummary?.total || 0, nextPaid)
+            : Math.max(prevTotal, totalAmount, activeSummary?.total || 0, nextPaid);
+          return {
+            ...prevSection,
+            total: nextTotal,
+            paid: nextPaid,
+            pending: Math.max(0, nextTotal - nextPaid),
+            ...(activeSummary ? { items: updatedSectionItems, name: key === 'tuition' ? 'Tuition Fees' : sectionComponentName } : {})
+          };
+        };
+
+        const nextBreakdown = {
+          tuition: buildSection('tuition'),
+          exam: buildSection('exam'),
+          transport: buildSection('transport'),
+          misc: buildSection('misc')
+        };
+
         if (feeKey === 'misc' && updatedMiscItems.length > 0) {
           const miscItemTotal = updatedMiscItems.reduce((s, it) => s + Number(it.amount ?? it.total ?? it.paid ?? 0), 0);
           const miscItemPaid = updatedMiscItems.reduce((s, it) => s + Number(it.paid ?? 0), 0);
           const resolvedMiscTotal = Math.max(miscItemTotal, miscItemPaid);
           nextBreakdown.misc = {
+            ...nextBreakdown.misc,
             total: resolvedMiscTotal,
             paid: miscItemPaid,
             pending: Math.max(0, resolvedMiscTotal - miscItemPaid),
-            name: entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees',
+            name: entryFormData.miscFeeName || prevBreakdown.misc?.name || 'Miscellaneous Fees',
             items: updatedMiscItems
           };
-        } else {
-          const newTypePaid = Number(currentType.paid || 0) + Number(paidAmount || 0);
-          const newTypeTotal = feeKey === 'tuition'
-            ? Math.max(Number(currentType.total || 0), fixedAnnualFee, Number(totalAmount || 0), newTypePaid)
-            : Math.max(Number(currentType.total || 0), Number(totalAmount || 0), newTypePaid);
-          nextBreakdown[feeKey] = {
-            total: newTypeTotal,
-            paid: newTypePaid,
-            pending: Math.max(0, newTypeTotal - newTypePaid),
-            name: feeKey === 'misc' ? (entryFormData.miscFeeName || currentType.name || 'Miscellaneous Fees') : currentType.name,
-            items: feeKey === 'misc' ? updatedMiscItems : (currentType.items || [])
+        } else if (feeKey === 'misc') {
+          nextBreakdown.misc = {
+            ...nextBreakdown.misc,
+            name: entryFormData.miscFeeName || prevBreakdown.misc?.name || 'Miscellaneous Fees',
+            items: updatedMiscItems
           };
         }
 
@@ -1636,7 +1916,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           paymentRef: txnRef,
           referenceNo: txnRef,
           feeBreakdown: resolvedBreakdown,
-          allMiscItems: updatedMiscItems
+          allMiscItems: updatedMiscItems,
+          paymentHistory: paymentHistoryEntry
+            ? [...(Array.isArray(rec.paymentHistory) ? rec.paymentHistory : []), paymentHistoryEntry]
+            : (Array.isArray(rec.paymentHistory) ? rec.paymentHistory : [])
         };
         matchedRecord = updated;
         return updated;
@@ -1664,6 +1947,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         date: payDate,
         receiptNo: finalReceiptNo
       }] : [];
+      const initialComponentItems = feeKey !== 'misc'
+        ? buildSectionItemsForPayment({ feeBreakdown: {} }, feeKey, sectionComponentName, totalAmount, paidAmount, payDate, finalReceiptNo) || []
+        : [];
       const newRec = {
         id: rollNo || `STU${Date.now().toString().slice(-4)}`,
         isCustomEntry: true,
@@ -1699,9 +1985,24 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         paymentRef: txnRef,
         referenceNo: txnRef,
         feeBreakdown: {
-          tuition: { total: feeKey === 'tuition' ? totalAmount : 0, paid: feeKey === 'tuition' ? paidAmount : 0, pending: feeKey === 'tuition' ? pendingAmount : 0 },
-          exam: { total: feeKey === 'exam' ? totalAmount : 0, paid: feeKey === 'exam' ? paidAmount : 0, pending: feeKey === 'exam' ? pendingAmount : 0 },
-          transport: { total: feeKey === 'transport' ? totalAmount : 0, paid: feeKey === 'transport' ? paidAmount : 0, pending: feeKey === 'transport' ? pendingAmount : 0 },
+          tuition: {
+            total: feeKey === 'tuition' ? totalAmount : 0,
+            paid: feeKey === 'tuition' ? paidAmount : 0,
+            pending: feeKey === 'tuition' ? pendingAmount : 0,
+            ...(feeKey === 'tuition' ? { name: sectionComponentName, items: initialComponentItems } : {})
+          },
+          exam: {
+            total: feeKey === 'exam' ? totalAmount : 0,
+            paid: feeKey === 'exam' ? paidAmount : 0,
+            pending: feeKey === 'exam' ? pendingAmount : 0,
+            ...(feeKey === 'exam' ? { name: sectionComponentName, items: initialComponentItems } : {})
+          },
+          transport: {
+            total: feeKey === 'transport' ? totalAmount : 0,
+            paid: feeKey === 'transport' ? paidAmount : 0,
+            pending: feeKey === 'transport' ? pendingAmount : 0,
+            ...(feeKey === 'transport' ? { name: sectionComponentName, items: initialComponentItems } : {})
+          },
           misc: { total: feeKey === 'misc' ? totalAmount : 0, paid: feeKey === 'misc' ? paidAmount : 0, pending: feeKey === 'misc' ? pendingAmount : 0, name: mItemName, items: initialMiscItems }
         },
         allMiscItems: initialMiscItems
@@ -1817,6 +2118,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             pendingFee: persistedPendingAmount,
             feeBreakdown: persistedSummary.breakdown,
             allMiscItems: (matchedRecord || finalRecords[0])?.allMiscItems || [],
+            paymentHistory: (matchedRecord || finalRecords[0])?.paymentHistory || [],
             lastPaymentDate: payDate,
             dueDate: matchedRecord?.dueDate ?? (entryFormData.dueDate || ''),
             paymentMode: entryFormData.paymentMode || 'Online / UPI',
@@ -1857,11 +2159,33 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       referenceNo: txnRef,
       receiptNo: finalReceiptNo,
       lastPaymentDate: payDate,
+      paymentHistory: paymentHistoryEntry ? [paymentHistoryEntry] : [],
       feeBreakdown: {
-        tuition: { total: feeKey === 'tuition' ? totalAmount : 0, paid: feeKey === 'tuition' ? paidAmount : 0, pending: feeKey === 'tuition' ? pendingAmount : 0 },
-        exam: { total: feeKey === 'exam' ? totalAmount : 0, paid: feeKey === 'exam' ? paidAmount : 0, pending: feeKey === 'exam' ? pendingAmount : 0 },
-        transport: { total: feeKey === 'transport' ? totalAmount : 0, paid: feeKey === 'transport' ? paidAmount : 0, pending: feeKey === 'transport' ? pendingAmount : 0 },
-        misc: { total: feeKey === 'misc' ? totalAmount : 0, paid: feeKey === 'misc' ? paidAmount : 0, pending: feeKey === 'misc' ? pendingAmount : 0, name: entryFormData.miscFeeName || 'Miscellaneous Fees' }
+        tuition: {
+          total: feeKey === 'tuition' ? totalAmount : 0,
+          paid: feeKey === 'tuition' ? paidAmount : 0,
+          pending: feeKey === 'tuition' ? pendingAmount : 0,
+          ...(feeKey === 'tuition' ? { name: sectionComponentName, items: initialComponentItems } : {})
+        },
+        exam: {
+          total: feeKey === 'exam' ? totalAmount : 0,
+          paid: feeKey === 'exam' ? paidAmount : 0,
+          pending: feeKey === 'exam' ? pendingAmount : 0,
+          ...(feeKey === 'exam' ? { name: sectionComponentName, items: initialComponentItems } : {})
+        },
+        transport: {
+          total: feeKey === 'transport' ? totalAmount : 0,
+          paid: feeKey === 'transport' ? paidAmount : 0,
+          pending: feeKey === 'transport' ? pendingAmount : 0,
+          ...(feeKey === 'transport' ? { name: sectionComponentName, items: initialComponentItems } : {})
+        },
+        misc: {
+          total: feeKey === 'misc' ? totalAmount : 0,
+          paid: feeKey === 'misc' ? paidAmount : 0,
+          pending: feeKey === 'misc' ? pendingAmount : 0,
+          name: entryFormData.miscFeeName || 'Miscellaneous Fees',
+          items: initialMiscItems
+        }
       }
     };
 
@@ -1889,6 +2213,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       ...emptyEntryForm,
       feeType: feeTypeName,
       miscFeeName: entryFormData.miscFeeName || 'Lab Fees',
+      tuitionFeeName: feeKey === 'tuition' ? sectionComponentName : '',
+      amount: feeKey === 'tuition' ? String(baseAmount) : '',
+      totalAmount: feeKey === 'tuition' ? String(baseAmount) : '',
       paymentDate: new Date().toISOString().split('T')[0]
     });
   };
@@ -1936,6 +2263,18 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
         const payType = payFormData.feeType || 'Tuition Fees';
         const feeKey = payType.toLowerCase().includes('exam') ? 'exam' : payType.toLowerCase().includes('transport') ? 'transport' : payType.toLowerCase().includes('misc') ? 'misc' : 'tuition';
+        const paymentHistory = [
+          ...(Array.isArray(rec.paymentHistory) ? rec.paymentHistory : []),
+          {
+            amount: amountNum,
+            date: today,
+            feeKey,
+            feeType: payType,
+            paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
+            receiptNo: finalReceiptNo,
+            referenceNo: finalRefNo
+          }
+        ];
 
         const nextBreakdown = {
           ...(rec.feeBreakdown || {
@@ -1954,7 +2293,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           ...currentType,
           total: targetTypeTotal,
           paid: newTypePaid,
-          pending: Math.max(0, targetTypeTotal - newTypePaid)
+          pending: Math.max(0, targetTypeTotal - newTypePaid),
+          lastPaymentDate: today
         };
 
         // Keep the itemised miscellaneous breakdown in sync when a generic
@@ -2008,6 +2348,39 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           };
         }
 
+        // Keep the Exam / Transport / Tuition line items in sync as well when a
+        // payment is recorded from this modal, so receipts keep showing each
+        // selected component separately.
+        if (feeKey === 'tuition' || feeKey === 'exam' || feeKey === 'transport') {
+          const label = FEE_COMPONENT_CONFIG[feeKey]?.sectionLabel || 'Fees';
+          const prevSection = rec.feeBreakdown?.[feeKey] || {};
+          const syncedItems = buildSectionItemsForPayment(
+            rec,
+            feeKey,
+            prevSection.name || label,
+            Number(currentType.total || 0),
+            amountNum,
+            today,
+            finalReceiptNo
+          ) || [];
+          const itemSummary = sumSectionItems(syncedItems);
+          const syncedPaid = Math.max(newTypePaid, itemSummary.paid);
+          const sectionTotal = Math.max(
+            Number(nextBreakdown[feeKey].total || 0),
+            Number(currentType.total || 0),
+            itemSummary.total
+          );
+          nextBreakdown[feeKey] = {
+            ...nextBreakdown[feeKey],
+            total: sectionTotal,
+            paid: syncedPaid,
+            pending: Math.max(0, sectionTotal - syncedPaid),
+            name: feeKey === 'tuition' ? 'Tuition Fees' : (prevSection.name || label),
+            items: syncedItems,
+            lastPaymentDate: today
+          };
+        }
+
         const summary = computeStudentFeeSummary(
           { ...rec, manualTotalEdit: false, feeBreakdown: nextBreakdown },
           fixedAnnualFee
@@ -2031,6 +2404,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
             department: rec.department || existingStudent?.department || '',
             feeType: payType,
+            paymentHistory,
             feeBreakdown: resolvedBreakdown
           };
           [targetStudentId, rec.id, rec.rollNo, rec.studentId, rec.regNo, rec.mongoId].filter(Boolean).forEach(k => {
@@ -2055,6 +2429,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 pendingFee: newPending,
                 feeBreakdown: resolvedBreakdown,
                 allMiscItems: nextMiscItems || rec.allMiscItems || [],
+                paymentHistory,
                 lastPaymentDate: today,
                 paymentMode: payFormData.paymentMethod || rec.paymentMode || 'UPI / Online',
                 referenceNo: finalRefNo,
@@ -2088,6 +2463,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
           pendingFeeDisplay: newPending === 0 ? '₹0' : `₹${newPending.toLocaleString('en-IN')}`,
           status: newStatus,
           feeBreakdown: resolvedBreakdown,
+          paymentHistory,
           ...(nextMiscItems ? { allMiscItems: nextMiscItems } : {})
         };
       }
@@ -2130,7 +2506,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const hasRecordedPayment = Number(studentRec.paidFee) > 0 || Number(studentRec.totalFee) > 0;
     const receiptNo = String(studentRec.receiptNo || '').trim();
     const studentName = studentRec.studentName || studentRec.name || 'Student';
-    const rollNo = studentRec.rollNo || studentRec.id || '—';
+    const rollNo = studentRec.regNo || studentRec.registerNo || studentRec.studentId || studentRec.admNo || studentRec.rollNo || studentRec.id || '—';
     const dept = studentRec.department || studentRec.course || '—';
     const batch = studentRec.batch || studentRec.academicYear || '';
     const feeCategory = studentRec.feeType || 'Fee Collection';
@@ -2145,53 +2521,34 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       fixedAnnualFee
     );
     const breakdown = summary.breakdown;
-    const tuiPaid = summary.breakdown.tuition.paid;
-    const examPaid = summary.breakdown.exam.paid;
-    const transPaid = summary.breakdown.transport.paid;
-    const miscPaid = summary.breakdown.misc.paid;
     const displayTotalFee = summary.total;
     const effectivePaidFee = summary.paid;
-    const pendingFee = summary.pending;
     const payMode = studentRec.paymentMode || 'Online / UPI';
     const txnRef = String(studentRec.paymentRef || studentRec.referenceNo || studentRec.transactionRef || '').trim();
     const payDate = studentRec.date || studentRec.lastPaymentDate || new Date().toLocaleDateString('en-IN');
-    const statusLabel = effectivePaidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : effectivePaidFee > 0 ? 'Partial / Pending' : 'Pending';
-    const miscLabel = breakdown.misc?.name || studentRec.miscFeeName || 'Miscellaneous Fees';
-
-    const breakdownRows = [
-      ['Tuition Fees', tuiPaid],
-      ['Exam Fees', examPaid],
-      ['Transport Fees', transPaid]
-    ];
-
-    const miscItems = normalizeMiscFeeItems(
-      (studentRec.allMiscItems && studentRec.allMiscItems.length > 0)
-        ? studentRec.allMiscItems
-        : (breakdown.misc?.items && breakdown.misc.items.length > 0 ? breakdown.misc.items : []),
-      miscFeeStructure
+    const receiptHeadLabels = {
+      tuition: 'Tuition Fees',
+      exam: 'Exam Fees',
+      transport: 'Transport Fees',
+      misc: 'Miscellaneous Fees'
+    };
+    const breakdownRows = getFeeBreakdownEntries(studentRec, breakdown).flatMap(section =>
+      buildItemizedReceiptRows(
+        receiptHeadLabels[section.key] || section.label,
+        section,
+        section.items,
+        { paidOnly: true }
+      )
     );
-
-    if (miscItems.length > 0) {
-      miscItems.forEach(it => {
-        breakdownRows.push([it.feeType || it.name || 'Miscellaneous Fees', Number(it.paid ?? it.amount ?? 0)]);
-      });
-    } else if (miscLabel.toLowerCase().includes('id card') || miscLabel.toLowerCase().includes('badge')) {
-      const idCardPaid = Math.min(300, miscPaid);
-      breakdownRows.push(['ID Card / Badge Fees', idCardPaid]);
-      if (miscPaid > idCardPaid) {
-        breakdownRows.push(['Other Miscellaneous Fees', miscPaid - idCardPaid]);
-      }
-    } else {
-      breakdownRows.push([miscLabel, miscPaid]);
-    }
 
     const metaItems = [
       ['Receipt No', receiptNo],
       ['Payment Date', payDate],
       ['Student Name', studentName],
-      ['Roll / Reg No', rollNo],
+      ['Reg No', rollNo],
       ['Department', dept],
       ['Academic Batch', batch],
+      ['Due Date', studentRec.dueDate],
       ['Payment Mode', payMode],
       ['Transaction Ref', txnRef]
     ].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
@@ -2202,7 +2559,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         <head>
           <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
           <style>
-            @page { size: A6 portrait; margin: 6mm; }
+            @page { size: A6 portrait; margin: 4mm; }
             * { box-sizing: border-box; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; }
             .receipt-box { box-sizing: border-box; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; position: relative; display: flex; flex-direction: column; }
@@ -2219,14 +2576,27 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             td { padding: 4px 5px; border: 1px solid #e2e8f0; color: #0f172a; }
             .total-row td { font-weight: 800; background: #f1f5f9; }
             .paid-row td { font-weight: 800; color: #047857; background: #ecfdf5; }
-            .due-row td { font-weight: 800; color: #b91c1c; background: #fef2f2; }
             .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; }
             .sign-box { text-align: center; min-width: 85px; }
             .sign-line { border-top: 1px dashed #0f172a; margin-top: 16px; padding-top: 3px; font-size: 7.5px; font-weight: 700; color: #475569; }
             .note { font-size: 7px; color: #94a3b8; text-align: center; margin-top: 8px; font-style: italic; }
             @media print {
-              body { padding: 0; }
-              .receipt-box { max-width: 100%; border: 1.5px solid #000; }
+              html, body {
+                width: 105mm;
+                height: 148mm;
+                margin: 0;
+                padding: 0;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+              }
+              .receipt-box {
+                width: 100%;
+                max-width: 100%;
+                box-sizing: border-box;
+                page-break-inside: avoid;
+                font-size: 9px;
+                border: 1.5px solid #000;
+              }
             }
           </style>
         </head>
@@ -2248,28 +2618,41 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 <tr>
                   <th style="width: 10%;">S.No</th>
                   <th>Fee Description / Particulars</th>
-                  <th style="text-align: right; width: 28%;">Amount (₹)</th>
+                  <th>Due Date</th>
+                  <th style="text-align: right;">Assessed (₹)</th>
+                  <th style="text-align: right;">Paid (₹)</th>
+                  <th style="text-align: right;">Pending (₹)</th>
                 </tr>
               </thead>
               <tbody>
-                ${breakdownRows.map(([label, value], index) => `
+                ${breakdownRows.map((row, index) => `
                   <tr>
                     <td style="text-align: center;">${index + 1}</td>
-                    <td><strong>${label}</strong></td>
-                    <td style="text-align: right;">₹${Number(value || 0).toLocaleString('en-IN')}</td>
+                    <td>
+                      <strong>${row.label}</strong>
+                      ${row.section && row.section !== row.label ? `<div style="font-size: 7.5px; color: #64748b; font-weight: 600;">${row.section}</div>` : ''}
+                    </td>
+                    <td>${row.dueDate || '—'}</td>
+                    <td style="text-align: right;">₹${Number(row.total || 0).toLocaleString('en-IN')}</td>
+                    <td style="text-align: right;">₹${Number(row.paid || 0).toLocaleString('en-IN')}</td>
+                    <td style="text-align: right;">₹${Number(row.pending || 0).toLocaleString('en-IN')}</td>
                   </tr>
                 `).join('')}
                 <tr class="total-row">
-                  <td colspan="2" style="text-align: right;">Total Fee Assessed:</td>
+                  <td colspan="3" style="text-align: right;">Total Fee Assessed:</td>
                   <td style="text-align: right;">₹${displayTotalFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
                 <tr class="paid-row">
-                  <td colspan="2" style="text-align: right;">Total Amount Received / Paid:</td>
+                  <td colspan="4" style="text-align: right;">Total Amount Received / Paid:</td>
                   <td style="text-align: right;">₹${effectivePaidFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
-                <tr class="due-row">
-                  <td colspan="2" style="text-align: right;">Balance Outstanding Dues:</td>
-                  <td style="text-align: right;">₹${pendingFee.toLocaleString('en-IN')}</td>
+                <tr>
+                  <td colspan="4" style="text-align: right;">Remaining Balance:</td>
+                  <td style="text-align: right;">₹${Number(summary.pending || 0).toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
               </tbody>
             </table>
@@ -2299,17 +2682,44 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     printWin.document.close();
   };
 
-  const getFeeBreakdownEntries = (record) => {
-    const breakdown = record?.feeBreakdown || {};
+  const getFeeBreakdownEntries = (record, resolvedBreakdown = record?.feeBreakdown || {}) => {
+    const breakdown = resolvedBreakdown;
+    const makeSection = (key, fallbackLabel) => {
+      const section = breakdown[key] || {};
+      const items = getSectionItems(record, key);
+      const paid = Number(section.paid || 0);
+      const total = Math.max(Number(section.total || 0), paid);
+      const latestItemDate = items
+        .map(item => String(item.date || ''))
+        .filter(Boolean)
+        .sort()
+        .pop();
+      const lastPaymentDate = section.lastPaymentDate || latestItemDate || (paid > 0 ? record?.lastPaymentDate : '');
+      // Show the actual fee category (e.g. Registration Fee, Semester 1 Fee)
+      // instead of the generic section name whenever one is stored.
+      const storedName = String(section.name || '').trim();
+      const label = storedName && !/^(tuition|exam(ination)?|transport|miscellaneous)?\s*fees?$/i.test(storedName)
+        ? storedName
+        : fallbackLabel;
+      return {
+        key,
+        label,
+        total,
+        paid,
+        pending: Math.max(0, total - paid),
+        dueDate: section.dueDate || (key === 'tuition' ? record?.dueDate : '') || '',
+        date: lastPaymentDate,
+        items
+      };
+    };
     const entries = [
-      { key: 'tuition', label: 'Tuition Fees', total: Number(breakdown.tuition?.total || 0), paid: Number(breakdown.tuition?.paid || 0), pending: Number(breakdown.tuition?.pending || 0) },
-      { key: 'exam', label: 'Exam Fees', total: Number(breakdown.exam?.total || 0), paid: Number(breakdown.exam?.paid || 0), pending: Number(breakdown.exam?.pending || 0) },
-      { key: 'transport', label: 'Transport Fees', total: Number(breakdown.transport?.total || 0), paid: Number(breakdown.transport?.paid || 0), pending: Number(breakdown.transport?.pending || 0) }
+      makeSection('tuition', 'Tuition Fees'),
+      makeSection('exam', 'Exam Fees'),
+      makeSection('transport', 'Transport Fees')
     ];
-
     const miscData = breakdown.misc || {};
     const miscPaid = Number(miscData.paid || 0);
-    const miscTotal = Number(miscData.total || 0);
+    const miscTotal = Math.max(Number(miscData.total || 0), miscPaid);
     const miscLabel = miscData.name || record?.miscFeeName || 'Miscellaneous Fees';
     const miscItems = normalizeMiscFeeItems(
       (record?.allMiscItems && record.allMiscItems.length > 0)
@@ -2317,50 +2727,120 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         : (miscData.items && miscData.items.length > 0 ? miscData.items : []),
       miscFeeStructure
     );
-
-    if (miscItems.length > 0) {
-      miscItems.forEach((it, idx) => {
-        const iPaid = Number(it.paid ?? it.amount ?? 0);
-        const iTotal = Number(it.amount ?? it.total ?? iPaid);
-        entries.push({
-          key: `misc_${idx}`,
-          label: it.feeType || it.name || 'Miscellaneous Fees',
-          total: iTotal,
-          paid: iPaid,
-          pending: Math.max(0, iTotal - iPaid)
-        });
-      });
-    } else if (miscLabel.toLowerCase().includes('id card') || miscLabel.toLowerCase().includes('badge')) {
+    let miscDetailItems = miscItems;
+    if (miscDetailItems.length === 0 && /id card|badge/i.test(miscLabel)) {
       const idPaid = Math.min(300, miscPaid);
-      entries.push({
-        key: 'misc_id',
-        label: 'ID Card / Badge Fees',
-        total: 300,
-        paid: idPaid,
-        pending: Math.max(0, 300 - idPaid)
-      });
+      miscDetailItems = [{
+        feeType: 'ID Card / Badge Fees',
+        amount: 300,
+        paid: idPaid
+      }];
       if (miscPaid > idPaid) {
-        const remPaid = miscPaid - idPaid;
-        const remTot = Math.max(remPaid, miscTotal - 300);
-        entries.push({
-          key: 'misc_other',
-          label: 'Other Miscellaneous Fees',
-          total: remTot,
-          paid: remPaid,
-          pending: Math.max(0, remTot - remPaid)
+        miscDetailItems.push({
+          feeType: 'Other Miscellaneous Fees',
+          amount: Math.max(miscPaid - idPaid, miscTotal - 300),
+          paid: miscPaid - idPaid
         });
       }
-    } else {
-      entries.push({
-        key: 'misc',
-        label: miscLabel,
-        total: miscTotal,
-        paid: miscPaid,
-        pending: Math.max(0, miscTotal - miscPaid)
-      });
     }
+    const miscSectionTotal = Math.max(
+      miscTotal,
+      miscDetailItems.reduce((sum, item) => sum + Number(item.amount ?? item.total ?? item.paid ?? 0), 0)
+    );
+    entries.push({
+      key: 'misc',
+      label: miscLabel,
+      total: miscSectionTotal,
+      paid: miscPaid,
+      pending: Math.max(0, miscSectionTotal - miscPaid),
+      date: miscData.lastPaymentDate || miscItems
+        .map(item => String(item?.date || ''))
+        .filter(Boolean)
+        .sort()
+        .pop() || (miscPaid > 0 ? record?.lastPaymentDate : ''),
+      items: miscDetailItems
+    });
 
     return entries;
+  };
+
+  const buildItemizedReceiptRows = (label, amounts, items = [], options = {}) => {
+    // Receipts print only the components that were actually collected; any
+    // component/head with nothing paid is left out (misc-receipt style).
+    const paidOnly = options.paidOnly === true;
+    const usableItems = paidOnly
+      ? items.filter(item => Number(item.paid || 0) > 0)
+      : items;
+
+    if (usableItems.length === 0) {
+      if (paidOnly && Number(amounts.paid || 0) <= 0) return [];
+      return [{
+        label,
+        section: '',
+        total: amounts.total,
+        paid: amounts.paid,
+        pending: amounts.pending,
+        dueDate: amounts.dueDate || '—'
+      }];
+    }
+
+    const itemTotal = usableItems.reduce(
+      (sum, item) => sum + Number(item.amount ?? item.total ?? item.paid ?? 0),
+      0
+    );
+    const itemPaid = usableItems.reduce((sum, item) => sum + Number(item.paid || 0), 0);
+    const rows = usableItems.map(item => {
+      const total = Number(item.amount ?? item.total ?? item.paid ?? 0);
+      const paid = Number(item.paid || 0);
+      return {
+        label: item.feeType || item.name || label,
+        section: label,
+        total,
+        paid,
+        pending: Math.max(0, total - paid),
+        dueDate: item.dueDate || amounts.dueDate || '—'
+      };
+    });
+    const unitemizedTotal = Math.max(0, Number(amounts.total || 0) - itemTotal);
+    const unitemizedPaid = Math.max(0, Number(amounts.paid || 0) - itemPaid);
+    if (unitemizedTotal > 0 || unitemizedPaid > 0) {
+      const total = Math.max(unitemizedTotal, unitemizedPaid);
+      rows.push({
+        label: `${label} (remaining balance)`,
+        section: label,
+        total,
+        paid: unitemizedPaid,
+        pending: Math.max(0, total - unitemizedPaid),
+        dueDate: amounts.dueDate || '—'
+      });
+    }
+    return rows;
+  };
+
+  const getLatestPaymentCategory = (record) => {
+    const historyCategories = (Array.isArray(record?.paymentHistory) ? record.paymentHistory : [])
+      .filter(payment => payment?.feeType)
+      .map(payment => ({
+        feeType: payment.feeType,
+        time: new Date(payment.date || '').getTime() || 0,
+        priority: 0
+      }));
+    const itemCategories = ['tuition', 'exam', 'transport', 'misc'].flatMap(sectionKey =>
+      (Array.isArray(record?.feeBreakdown?.[sectionKey]?.items) ? record.feeBreakdown[sectionKey].items : [])
+        .filter(item => Number(item?.paid || 0) > 0 && (item?.feeType || item?.name))
+        .map(item => ({
+          feeType: item.feeType || item.name,
+          time: new Date(item.date || '').getTime() || 0,
+          priority: 1
+        }))
+    );
+    const latestCategory = [...historyCategories, ...itemCategories]
+      .sort((first, second) => second.time - first.time || second.priority - first.priority)[0];
+    return latestCategory?.feeType ||
+      record?.tuitionFeeName ||
+      record?.feeBreakdown?.tuition?.name ||
+      record?.feeType ||
+      'Fee Payment';
   };
 
   const availableBatches = useMemo(() => {
@@ -2763,6 +3243,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               studentOptions={feeRecords}
               recordsList={feeRecords}
               onDeleteRecord={handleDeleteFeeRecord}
+              user={user}
             />
           ) : activeTab === 'Tuition Fees' ? (
             <TuitionFeesManagement
@@ -2770,18 +3251,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               setEntryFormData={setEntryFormData}
               handleSaveEntrySubmit={handleSaveEntrySubmit}
               studentOptions={feeRecords}
-              recordsList={feeRecords.filter(r =>
-                Number(r.baseAmount) > 0 ||
-                Number(r.paidFee) > 0 ||
-                Number(r.feeBreakdown?.tuition?.paid) > 0 ||
-                r.status === 'Paid' ||
-                r.status === 'Partial' ||
-                (r.receiptNo && String(r.receiptNo).trim() !== '') ||
-                (r.referenceNo && String(r.referenceNo).trim() !== '') ||
-                (r.paymentRef && String(r.paymentRef).trim() !== '') ||
-                (r.lastPaymentDate && String(r.lastPaymentDate).trim() !== '')
-              )}
+              recordsList={feeRecords}
               onDeleteRecord={handleDeleteFeeRecord}
+              user={user}
             />
           ) : activeTab === 'Miscellaneous Fees' ? (
             <MiscellaneousFeesManagement
@@ -2802,6 +3274,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               studentOptions={feeRecords}
               recordsList={feeRecords}
               onDeleteRecord={handleDeleteFeeRecord}
+              user={user}
             />
           )}
         </div>
@@ -2938,13 +3411,14 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               {/* Fee Type Filter */}
               <div className="flex items-center gap-2">
                 <Filter className="w-3.5 h-3.5 text-slate-400" />
-                <span className="text-xs text-slate-500 font-medium">Fee Type:</span>
+                <span className="text-xs text-slate-500 font-medium">Fee Section:</span>
                 <select
                   value={feeTypeFilter}
                   onChange={(e) => setFeeTypeFilter(e.target.value)}
+                  aria-label="Filter students by fee section"
                   className="bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 py-1.5 px-3 focus:outline-none focus:border-blue-500 shadow-2xs cursor-pointer"
                 >
-                  <option value="All">All Fee Types</option>
+                  <option value="All">All Fee Sections</option>
                   <option value="Tuition Fees">Tuition Fees</option>
                   <option value="Exam Fees">Exam Fees</option>
                   <option value="Transport Fees">Transport Fees</option>
@@ -3103,23 +3577,20 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
           {/* STUDENT FEES TABLE */}
           <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="max-h-[70vh] overflow-auto">
+              <table className="w-full min-w-[1100px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold text-slate-500 tracking-wider uppercase">
-                    <th className="py-3.5 px-5">STUDENT</th>
-                    <th className="py-3.5 px-5">COURSE</th>
-                    <th className="py-3.5 px-5">TUITION</th>
-                    <th className="py-3.5 px-5">EXAM</th>
-                    <th className="py-3.5 px-5">TRANSPORT</th>
-                    <th className="py-3.5 px-5">MISCELLANEOUS</th>
-                    <th className="py-3.5 px-5">FEE TYPE</th>
-                    <th className="py-3.5 px-5">TOTAL FEE</th>
-                    <th className="py-3.5 px-5">PAID</th>
-                    <th className="py-3.5 px-5">PENDING</th>
-                    <th className="py-3.5 px-5">DUE DATE</th>
-                    <th className="py-3.5 px-5">STATUS</th>
-                    <th className="py-3.5 px-5 text-center">ACTIONS</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">STUDENT</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">COURSE</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">TUITION</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">EXAM</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">TRANSPORT</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">MISCELLANEOUS</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">FEE TYPE</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">DUE DATE</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5">STATUS</th>
+                    <th className="sticky top-0 z-10 bg-slate-50 py-3.5 px-5 text-center">ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
@@ -3130,7 +3601,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
                       return isEditing ? (
                         <tr key={rowKey} className="bg-amber-50/60">
-                          <td colSpan="13" className="p-4">
+                          <td colSpan="10" className="p-4">
                             <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3 mb-4">
                                 <div className="space-y-1">
@@ -3287,15 +3758,20 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                         <tr key={rowKey} className="hover:bg-slate-50/80 transition-all">
                           {/* Student Info */}
                           <td className="py-4 px-5">
-                            <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStudentForView(row)}
+                              aria-label={`View fee details for ${row.name}`}
+                              className="flex items-center gap-3 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
                               <div className="w-9 h-9 rounded-full bg-slate-200/90 text-slate-600 font-bold flex items-center justify-center text-xs shrink-0 border border-slate-300/50">
                                 {row.avatar}
                               </div>
                               <div>
-                                <p className="font-bold text-slate-900 leading-tight">{row.name}</p>
+                                <p className="font-bold text-blue-700 leading-tight hover:underline">{row.name}</p>
                                 <p className="text-[11px] text-slate-400 font-medium">{row.id}</p>
                               </div>
-                            </div>
+                            </button>
                           </td>
 
                           {/* Course */}
@@ -3305,17 +3781,80 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
 
                           {/* Tuition */}
                           <td className="py-4 px-5 font-bold text-amber-600">
-                            {formatINR(Number(row.feeBreakdown?.tuition?.paid || 0))}
+                            {(() => {
+                              const tuitionItems = getSectionItems(row, 'tuition')
+                                .filter(item => Number(item.amount || 0) > 0 || Number(item.paid || 0) > 0);
+                              const tuitionAmounts = getSectionFeeAmounts(row, 'tuition');
+                              return (
+                                <div className="space-y-1">
+                                  <div>{formatINR(tuitionAmounts.paid)}</div>
+                                  {tuitionItems.length > 0 ? tuitionItems.map((item, itemIndex) => (
+                                    <div key={`${item.feeType || 'tuition'}-${itemIndex}`} className="text-[10px] font-medium text-slate-500">
+                                      {item.feeType || 'Tuition'}: {formatINR(Number(item.paid || 0))} paid
+                                      {Number(item.amount || 0) > Number(item.paid || 0) &&
+                                        ` · ${formatINR(Number(item.amount || 0) - Number(item.paid || 0))} pending`}
+                                    </div>
+                                  )) : (
+                                    <div className="text-[10px] font-medium text-slate-500">
+                                      {row.tuitionFeeName || row.feeBreakdown?.tuition?.name || 'Tuition Fees'}
+                                    </div>
+                                  )}
+                                  {tuitionAmounts.pending > 0 && (
+                                    <div className="text-[10px] font-bold text-rose-600">
+                                      Remaining: {formatINR(tuitionAmounts.pending)}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Exam */}
                           <td className="py-4 px-5 font-bold text-violet-600">
-                            {formatINR(Number(row.feeBreakdown?.exam?.paid || 0))}
+                            {(() => {
+                              const examItems = getSectionItems(row, 'exam')
+                                .filter(item => Number(item.amount || 0) > 0 || Number(item.paid || 0) > 0);
+                              return (
+                                <div className="space-y-1">
+                                  <div>{formatINR(Number(row.feeBreakdown?.exam?.paid || 0))}</div>
+                                  {examItems.length > 0 ? examItems.map((item, itemIndex) => (
+                                    <div key={`${item.feeType || 'exam'}-${itemIndex}`} className="text-[10px] font-medium text-slate-500">
+                                      {item.feeType || 'Exam'}: {formatINR(Number(item.paid || 0))} paid
+                                      {Number(item.amount || 0) > Number(item.paid || 0) &&
+                                        ` · ${formatINR(Number(item.amount || 0) - Number(item.paid || 0))} pending`}
+                                    </div>
+                                  )) : (
+                                    <div className="text-[10px] font-medium text-slate-500">
+                                      {row.feeBreakdown?.exam?.name || 'Exam Fees'}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Transport */}
                           <td className="py-4 px-5 font-bold text-emerald-600">
-                            {formatINR(Number(row.feeBreakdown?.transport?.paid || 0))}
+                            {(() => {
+                              const transportItems = getSectionItems(row, 'transport')
+                                .filter(item => Number(item.amount || 0) > 0 || Number(item.paid || 0) > 0);
+                              return (
+                                <div className="space-y-1">
+                                  <div>{formatINR(Number(row.feeBreakdown?.transport?.paid || 0))}</div>
+                                  {transportItems.length > 0 ? transportItems.map((item, itemIndex) => (
+                                    <div key={`${item.feeType || 'transport'}-${itemIndex}`} className="text-[10px] font-medium text-slate-500">
+                                      {item.feeType || 'Transport'}: {formatINR(Number(item.paid || 0))} paid
+                                      {Number(item.amount || 0) > Number(item.paid || 0) &&
+                                        ` · ${formatINR(Number(item.amount || 0) - Number(item.paid || 0))} pending`}
+                                    </div>
+                                  )) : (
+                                    <div className="text-[10px] font-medium text-slate-500">
+                                      {row.feeBreakdown?.transport?.name || 'Transport Fees'}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Miscellaneous */}
@@ -3362,21 +3901,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                             <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 select-none">
                               {row.feeType}
                             </span>
-                          </td>
-
-                          {/* Total Fee */}
-                          <td className="py-4 px-5 font-bold text-slate-900">
-                            {formatINR(getFeeState(row).total)}
-                          </td>
-
-                          {/* Paid */}
-                          <td className="py-4 px-5 font-bold text-emerald-600">
-                            {formatINR(getFeeState(row).paid)}
-                          </td>
-
-                          {/* Pending */}
-                          <td className="py-4 px-5 font-bold text-rose-500">
-                            {formatINR(getFeeState(row).pending)}
                           </td>
 
                           {/* Due Date */}
@@ -3470,7 +3994,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     })
                   ) : (
                     <tr>
-                      <td colSpan="12" className="py-8 text-center text-slate-400 text-xs font-medium">
+                      <td colSpan="10" className="py-8 text-center text-slate-400 text-xs font-medium">
                         No fee records found matching your filters.
                       </td>
                     </tr>
@@ -3736,7 +4260,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       {/* MODAL 2: VIEW STUDENT FEE DETAILS */}
       {selectedStudentForView && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full border border-slate-200 shadow-2xl space-y-6">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-3xl max-h-[90vh] overflow-y-auto w-full border border-slate-200 shadow-2xl space-y-6">
 
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
@@ -3757,42 +4281,186 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             </div>
 
             {(() => {
-              const breakdownEntries = getFeeBreakdownEntries(selectedStudentForView);
               const deptFeeInfo = getDepartmentFixedFee(selectedStudentForView.department || selectedStudentForView.course);
               const fixedAnnualFee = deptFeeInfo.totalAnnualFee;
               const summary = computeStudentFeeSummary(selectedStudentForView, fixedAnnualFee);
+              const breakdownEntries = getFeeBreakdownEntries(selectedStudentForView, summary.breakdown);
               const effectivePaidFee = summary.paid;
-              const effectiveTotalFee = summary.total;
-              const effectivePendingFee = summary.pending;
-
+              const paymentHistory = (Array.isArray(selectedStudentForView.paymentHistory)
+                ? selectedStudentForView.paymentHistory
+                : []
+              ).filter(Boolean).slice().sort((first, second) => {
+                const firstTime = new Date(first.date || '').getTime();
+                const secondTime = new Date(second.date || '').getTime();
+                if (Number.isFinite(firstTime) && Number.isFinite(secondTime)) {
+                  return secondTime - firstTime;
+                }
+                return String(second.date || '').localeCompare(String(first.date || ''), undefined, { numeric: true });
+              });
+              const getPaymentSectionKey = payment => {
+                const feeType = String(payment.feeKey || payment.feeType || '').toLowerCase();
+                if (feeType.includes('exam')) return 'exam';
+                if (feeType.includes('transport')) return 'transport';
+                if (feeType.includes('misc')) return 'misc';
+                if (
+                  feeType.includes('tuition') ||
+                  feeType.includes('semester') ||
+                  feeType.includes('registration')
+                ) return 'tuition';
+                return '';
+              };
+              // Older edits/clears left payment-history rows behind even though
+              // the section's paid amount no longer includes them. Show only the
+              // most recent payments that add up to what is actually recorded as
+              // paid, so a ₹15,000 balance never lists ₹57,000 of old receipts.
+              const reconcileSectionPayments = (payments, paidAmount) => {
+                const target = Math.max(0, Number(paidAmount) || 0);
+                if (target <= 0) return { payments: [], unaccounted: 0 };
+                const ordered = payments
+                  .map((payment, index) => ({ payment, index }))
+                  .sort((a, b) => {
+                    const aTime = new Date(a.payment.date || '').getTime() || 0;
+                    const bTime = new Date(b.payment.date || '').getTime() || 0;
+                    return bTime - aTime || b.index - a.index;
+                  })
+                  .map(entry => entry.payment);
+                let remaining = target;
+                const visible = [];
+                ordered.forEach(payment => {
+                  if (remaining <= 0.01) return;
+                  const amount = Number(payment.amount ?? payment.paidAmount ?? payment.paid ?? 0);
+                  if (amount <= 0 || amount > remaining + 0.01) return;
+                  visible.push(payment);
+                  remaining = Math.max(0, remaining - amount);
+                });
+                return { payments: visible, unaccounted: remaining };
+              };
+              const sectionPaymentMap = new Map();
+              breakdownEntries.forEach(section => {
+                const sectionPayments = paymentHistory.filter(payment => getPaymentSectionKey(payment) === section.key);
+                sectionPaymentMap.set(section.key, reconcileSectionPayments(sectionPayments, section.paid));
+              });
+              const reconciledPaymentSet = new Set();
+              sectionPaymentMap.forEach(entry => entry.payments.forEach(payment => reconciledPaymentSet.add(payment)));
+              const visiblePaymentHistory = paymentHistory.filter(payment => {
+                const key = getPaymentSectionKey(payment);
+                return !key || reconciledPaymentSet.has(payment);
+              });
               return (
                 <div className="space-y-3 text-xs">
                   <div className="flex justify-between py-2 border-b border-slate-100">
-                    <span className="text-slate-500 font-medium">Fee Type:</span>
-                    <span className="font-extrabold text-blue-600">{selectedStudentForView.feeType}</span>
+                    <span className="text-slate-500 font-medium">Latest payment category:</span>
+                    <span className="font-extrabold text-blue-600">
+                      {getLatestPaymentCategory(selectedStudentForView)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-bold">Fee details by section</div>
+                    {breakdownEntries.map(section => {
+                      const { payments: sectionPayments, unaccounted } =
+                        sectionPaymentMap.get(section.key) || { payments: [], unaccounted: 0 };
+                      return (
+                      <div key={section.key} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+                        <div className="font-bold text-slate-800">{section.label}</div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                          <div>
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Total</div>
+                            <div className="mt-1 font-bold text-slate-900">₹{Number(section.total || 0).toLocaleString('en-IN')}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Paid</div>
+                            <div className="mt-1 font-bold text-emerald-700">₹{Number(section.paid || 0).toLocaleString('en-IN')}</div>
+                            <div className="mt-1 space-y-0.5 text-[9px] text-emerald-700">
+                              {sectionPayments.map((payment, index) => (
+                                <div key={`${payment.date || 'payment'}-${index}`}>
+                                  ₹{Number(payment.amount ?? payment.paidAmount ?? payment.paid ?? 0).toLocaleString('en-IN')} on {payment.date || 'Date unavailable'}
+                                </div>
+                              ))}
+                              {section.paid > 0 && unaccounted > 0.01 && (
+                                <div>
+                                  {sectionPayments.length === 0
+                                    ? 'Payment date details unavailable'
+                                    : `₹${Number(unaccounted).toLocaleString('en-IN')} recorded (details unavailable)`}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">{section.key === 'tuition' ? 'Pending / Remaining Balance' : 'Pending'}</div>
+                            <div className="mt-1 font-bold text-rose-600">₹{Number(section.pending || 0).toLocaleString('en-IN')}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Due Date</div>
+                            <div className="mt-1 font-semibold text-slate-700">{section.dueDate || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Last payment date</div>
+                            <div className="mt-1 font-semibold text-slate-700">{section.date || 'N/A'}</div>
+                          </div>
+                        </div>
+                        {section.items.length > 0 && (
+                          <div className="border-t border-slate-200 pt-2 space-y-2">
+                            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Fee items</div>
+                            {section.items.map((item, index) => {
+                              const itemTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
+                              const itemPaid = Number(item.paid || 0);
+                              return (
+                                <div key={`${item.feeType || item.name || section.key}-${index}`} className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[10px]">
+                                  <span className="font-semibold text-slate-700">{item.feeType || item.name || section.label}</span>
+                                  <span className="text-slate-600">Total: ₹{itemTotal.toLocaleString('en-IN')}</span>
+                                  <span className="text-emerald-700">Paid: ₹{itemPaid.toLocaleString('en-IN')}</span>
+                                  <span className="text-rose-600">Pending: ₹{Math.max(0, itemTotal - itemPaid).toLocaleString('en-IN')}</span>
+                                  <span className="text-slate-500">Due: {item.dueDate || section.dueDate || 'N/A'}</span>
+                                  <span className="text-slate-500">Paid on: {item.date || section.date || 'N/A'}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                    })}
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-bold">Payment History</div>
+                      <span className="text-[10px] text-slate-500">{visiblePaymentHistory.length} payment{visiblePaymentHistory.length === 1 ? '' : 's'}</span>
+                    </div>
+                    {visiblePaymentHistory.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[560px] text-left text-[10px]">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-500">
+                              <th className="py-2 pr-3 font-bold">Date</th>
+                              <th className="py-2 pr-3 font-bold">Fee Type</th>
+                              <th className="py-2 pr-3 text-right font-bold">Amount Paid</th>
+                              <th className="py-2 pr-3 font-bold">Payment Mode</th>
+                              <th className="py-2 font-bold">Receipt / Reference</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visiblePaymentHistory.map((payment, index) => (
+                              <tr key={`${payment.date || 'payment'}-${payment.receiptNo || index}`} className="border-b border-slate-100 last:border-0">
+                                <td className="py-2 pr-3 text-slate-700">{payment.date || 'N/A'}</td>
+                                <td className="py-2 pr-3 text-slate-700">{payment.feeType || 'Fee Payment'}</td>
+                                <td className="py-2 pr-3 text-right font-bold text-emerald-700">
+                                  ₹{Number(payment.amount ?? payment.paidAmount ?? payment.paid ?? 0).toLocaleString('en-IN')}
+                                </td>
+                                <td className="py-2 pr-3 text-slate-600">{payment.paymentMode || '—'}</td>
+                                <td className="py-2 text-slate-600">{payment.receiptNo || payment.referenceNo || '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">No payment history recorded yet.</p>
+                    )}
                   </div>
 
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                    <div className="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-bold">Fee breakdown</div>
-                    {breakdownEntries.filter(section => Number(section.paid || 0) > 0 || Number(section.total || 0) > 0).map((section) => {
-                      const isMiscItem = String(section.key || '').startsWith('misc_') || section.key === 'misc';
-                      return (
-                        <div key={section.key} className={`flex items-center justify-between gap-3 text-[11px] ${isMiscItem ? 'pl-2 border-l-2 border-teal-200' : ''}`}>
-                          <span className={`font-medium ${isMiscItem ? 'text-teal-700' : 'text-slate-600'}`}>
-                            {isMiscItem && <span className="text-teal-400 mr-1">↳</span>}
-                            {section.label}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-slate-900 font-bold">₹{Number(section.paid || 0).toLocaleString('en-IN')}</span>
-                            {Number(section.pending || 0) > 0 && (
-                              <span className="text-[9px] text-rose-500 font-semibold bg-rose-50 border border-rose-200 rounded px-1">
-                                ₹{Number(section.pending).toLocaleString('en-IN')} due
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
                     <div className="border-t border-slate-200 pt-2 mt-2 flex items-center justify-between gap-3 text-[11px]">
                       <span className="text-slate-700 font-bold">Total Paid</span>
                       <span className="text-emerald-600 font-extrabold">₹{effectivePaidFee.toLocaleString('en-IN')}</span>
@@ -3800,20 +4468,8 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                   </div>
 
                   <div className="flex justify-between py-2 border-b border-slate-100">
-                    <span className="text-slate-500 font-medium">Total Course Fee:</span>
-                    <span className="font-extrabold text-slate-900">₹{effectiveTotalFee.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b border-slate-100">
                     <span className="text-slate-500 font-medium">Amount Paid:</span>
                     <span className="font-extrabold text-emerald-600">₹{effectivePaidFee.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b border-slate-100">
-                    <span className="text-slate-500 font-medium">Pending Balance:</span>
-                    <span className="font-extrabold text-rose-500">₹{effectivePendingFee.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b border-slate-100">
-                    <span className="text-slate-500 font-medium">Due Date:</span>
-                    <span className="font-bold text-slate-800">{selectedStudentForView.dueDate || 'N/A'}</span>
                   </div>
                   {Number(selectedStudentForView.scholarshipAmount || 0) > 0 && (
                     <div className="flex justify-between py-2 border-b border-slate-100">
@@ -3828,12 +4484,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     <div className="flex justify-between py-2 border-b border-slate-100">
                       <span className="text-slate-500 font-medium">Bill / Receipt No:</span>
                       <span className="font-mono font-bold text-slate-800">{selectedStudentForView.receiptNo}</span>
-                    </div>
-                  )}
-                  {selectedStudentForView.lastPaymentDate && (
-                    <div className="flex justify-between py-2 border-b border-slate-100">
-                      <span className="text-slate-500 font-medium">Last Payment Date:</span>
-                      <span className="font-bold text-slate-800">{selectedStudentForView.lastPaymentDate}</span>
                     </div>
                   )}
                   {selectedStudentForView.feeDetails && (
@@ -3900,9 +4550,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       {/* MODAL 3: PRINT RECEIPT PREVIEW */}
       {selectedReceiptStudent && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-slate-200 shadow-2xl space-y-6">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-slate-200 shadow-2xl space-y-6 max-h-[calc(100dvh-2rem)] flex flex-col">
 
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4 shrink-0">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-blue-600" />
                 <h3 className="text-lg font-bold text-slate-900">Fee Payment Receipt</h3>
@@ -3916,19 +4566,22 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             </div>
 
             {/* Printable Receipt Card */}
-            <div className="p-5 border border-slate-200 bg-slate-50 rounded-2xl space-y-4 text-xs">
+            <div className="p-5 border border-slate-200 bg-slate-50 rounded-2xl space-y-4 text-xs overflow-y-auto min-h-0 flex-1">
               <div className="text-center border-b border-slate-200 pb-3">
                 <h2 className="font-extrabold text-sm text-slate-900 uppercase">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h2>
                 <p className="text-[11px] text-slate-600 font-bold">Vellalankulam</p>
                 <p className="text-[10px] text-slate-500 mt-0.5">Official Fee Receipt</p>
-                <p className="text-[10px] text-slate-400 mt-1">Receipt #: REC-2024-00{selectedReceiptStudent.id.slice(-3)}</p>
+                <p className="text-[10px] text-slate-400 mt-1">Receipt #: REC-2024-00{(selectedReceiptStudent.regNo || selectedReceiptStudent.studentId || selectedReceiptStudent.id || '').slice(-3)}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-slate-700">
                 <div><span className="font-bold">Student Name:</span> {selectedReceiptStudent.name}</div>
-                <div><span className="font-bold">Student ID:</span> {selectedReceiptStudent.id}</div>
+                <div><span className="font-bold">Reg No:</span> {selectedReceiptStudent.regNo || selectedReceiptStudent.studentId || selectedReceiptStudent.admNo || selectedReceiptStudent.rollNo || selectedReceiptStudent.id}</div>
                 <div><span className="font-bold">Course:</span> {selectedReceiptStudent.course}</div>
-                <div><span className="font-bold">Fee Category:</span> {selectedReceiptStudent.feeType}</div>
+                <div>
+                  <span className="font-bold">Latest Payment Category:</span>{' '}
+                  {getLatestPaymentCategory(selectedReceiptStudent)}
+                </div>
                 {selectedReceiptStudent.driverName && (
                   <div><span className="font-bold">Driver:</span> {selectedReceiptStudent.driverName}</div>
                 )}
@@ -3954,30 +4607,66 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                     miscFeeStructure
                   );
 
-                  const sectionRows = [
-                    ['Tuition Fees', Number(selectedReceiptStudent.feeBreakdown?.tuition?.paid || 0)],
-                    ['Exam Fees', Number(selectedReceiptStudent.feeBreakdown?.exam?.paid || 0)],
-                    ['Transport Fees', Number(selectedReceiptStudent.feeBreakdown?.transport?.paid || 0)],
-                  ];
+                  const sectionRows = [];
+                  const pushSectionPreview = (sectionKey, label) => {
+                    const sectionAmounts = getSectionFeeAmounts(selectedReceiptStudent, sectionKey);
+                    const items = getSectionItems(selectedReceiptStudent, sectionKey)
+                      .filter(item => Number(item.amount) > 0 || Number(item.paid) > 0);
+                    const dueDate = selectedReceiptStudent.feeBreakdown?.[sectionKey]?.dueDate ||
+                      (sectionKey === 'tuition' ? selectedReceiptStudent.dueDate : '') || '—';
+                    sectionRows.push(...buildItemizedReceiptRows(
+                      label,
+                      { ...sectionAmounts, dueDate },
+                      items
+                    ).map(row => [row.label, row.total, row.paid, row.pending, row.dueDate]));
+                  };
+                  const sectionCategoryLabel = (key, fallback) => {
+                    const stored = String(selectedReceiptStudent.feeBreakdown?.[key]?.name || '').trim();
+                    return stored && !/^(tuition|exam(ination)?|transport|miscellaneous)?\s*fees?$/i.test(stored)
+                      ? stored
+                      : fallback;
+                  };
+                  pushSectionPreview('tuition', sectionCategoryLabel('tuition', 'Tuition Fees'));
+                  pushSectionPreview('exam', sectionCategoryLabel('exam', 'Exam Fees'));
+                  pushSectionPreview('transport', sectionCategoryLabel('transport', 'Transport Fees'));
 
                   if (rMiscItems && rMiscItems.length > 0) {
-                    rMiscItems.forEach(it => {
-                      sectionRows.push([it.feeType || it.name || 'Miscellaneous Fees', Number(it.paid ?? it.amount ?? 0)]);
-                    });
+                    sectionRows.push(...buildItemizedReceiptRows(
+                      rMiscName,
+                      {
+                        total: Number(rMisc.total || 0),
+                        paid: rMiscPaid,
+                        pending: Math.max(0, Number(rMisc.total || 0) - rMiscPaid),
+                        dueDate: '—'
+                      },
+                      rMiscItems
+                    ).map(row => [row.label, row.total, row.paid, row.pending, row.dueDate]));
                   } else if (rMiscName.toLowerCase().includes('id card') || rMiscName.toLowerCase().includes('badge')) {
                     const idPaid = Math.min(300, rMiscPaid);
-                    sectionRows.push(['ID Card / Badge Fees', idPaid]);
+                    sectionRows.push(['ID Card / Badge Fees', 300, idPaid, Math.max(0, 300 - idPaid), '—']);
                     if (rMiscPaid > idPaid) {
-                      sectionRows.push(['Other Miscellaneous Fees', rMiscPaid - idPaid]);
+                      sectionRows.push(['Other Miscellaneous Fees', rMiscPaid - idPaid, rMiscPaid - idPaid, 0, '—']);
                     }
                   } else {
-                    sectionRows.push([rMiscName, rMiscPaid]);
+                    const miscTotal = Number(rMisc.total || 0);
+                    sectionRows.push(...buildItemizedReceiptRows(
+                      rMiscName,
+                      {
+                        total: miscTotal,
+                        paid: rMiscPaid,
+                        pending: Math.max(0, miscTotal - rMiscPaid),
+                        dueDate: '—'
+                      }
+                    ).map(row => [row.label, row.total, row.paid, row.pending, row.dueDate]));
                   }
 
-                  return sectionRows.map(([label, value]) => (
-                    <div key={label} className="flex justify-between text-slate-700">
-                      <span>{label}:</span>
-                      <span className="font-bold">₹{Number(value || 0).toLocaleString('en-IN')}</span>
+                  return sectionRows.map(([label, total, paid, pending, dueDate]) => (
+                    <div key={label} className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-b border-slate-100 py-1 text-slate-700 last:border-0">
+                      <span className="font-medium">{label}</span>
+                      <span className="text-right text-slate-500">Due date: {dueDate}</span>
+                      <span className="text-[10px] text-slate-500">
+                        Assessed ₹{Number(total || 0).toLocaleString('en-IN')} · Paid ₹{Number(paid || 0).toLocaleString('en-IN')} · Pending ₹{Number(pending || 0).toLocaleString('en-IN')}
+                      </span>
                     </div>
                   ));
                 })()}
@@ -4000,7 +4689,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setSelectedReceiptStudent(null)}
                 className="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"

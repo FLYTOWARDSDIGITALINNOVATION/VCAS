@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getNotices,
+  getNoticeAttachment,
   createNotice,
   updateNotice,
   deleteNotice
@@ -9,6 +10,9 @@ const {
 
 // GET    /api/notices      - List all notices (optional ?tag=)
 router.get('/', getNotices);
+
+// GET    /api/notices/:id/attachments/:attachmentId - Download one attachment
+router.get('/:id/attachments/:attachmentId', getNoticeAttachment);
 
 // POST   /api/notices      - Publish a new notice
 router.post('/', createNotice);

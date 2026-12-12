@@ -405,6 +405,15 @@ export default function StudentDashboard({ student, onLogout }) {
     fetchNotices();
   }, [rollNo, regNo]);
 
+  const getNoticeAttachmentHref = (notice, att) => {
+    if (!att) return '';
+    if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) return att.dataUrl;
+    if (typeof att.url === 'string' && att.url && !att.url.startsWith('data:')) return att.url;
+    const noticeId = notice?._id || notice?.id;
+    if (noticeId && att._id) return `${API_BASE}/notices/${noticeId}/attachments/${att._id}`;
+    return '';
+  };
+
   const formatBytes = (bytes) => {
     if (!bytes || bytes === 0) return '0 KB';
     const k = 1024;
@@ -3110,7 +3119,7 @@ export default function StudentDashboard({ student, onLogout }) {
                               {Array.isArray(notice.attachments) && notice.attachments.length > 0 && (
                                 <div className="mt-3 flex flex-wrap gap-2">
                                   {notice.attachments.map((att, ai) => (
-                                    <a key={ai} href={att.url || '#'} target="_blank" rel="noopener noreferrer"
+                                    <a key={ai} href={getNoticeAttachmentHref(notice, att) || '#'} target="_blank" rel="noopener noreferrer"
                                       className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold hover:bg-blue-100 transition-colors">
                                       <ExternalLink className="w-3 h-3" />
                                       {att.name || `Attachment ${ai + 1}`}

@@ -173,6 +173,9 @@ const feeStructureSchema = new mongoose.Schema({
   clusters: [feeClusterSchema],
   scholarships: [scholarshipSlabSchema],
   miscellaneousFees: [miscFeeSchema],
+  examFees: [miscFeeSchema],
+  transportFees: [miscFeeSchema],
+  tuitionFees: [miscFeeSchema],
   lastUpdatedBy: {
     type: String,
     default: 'Super Admin'

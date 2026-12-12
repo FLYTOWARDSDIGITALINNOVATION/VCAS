@@ -126,6 +126,10 @@ const studentSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  paymentHistory: {
+    type: Array,
+    default: []
+  },
   dueDate: {
     type: String,
     default: ''

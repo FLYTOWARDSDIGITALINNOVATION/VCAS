@@ -190,8 +190,7 @@ export default function StaffNotices({ staffUser = {} }) {
           name: file.name,
           size: sizeFormatted,
           type: file.type || 'application/octet-stream',
-          dataUrl: uploadEvent.target.result,
-          url: uploadEvent.target.result
+          dataUrl: uploadEvent.target.result
         };
 
         setAttachments(prev => [...prev, newAttachment]);
@@ -205,17 +204,29 @@ export default function StaffNotices({ staffUser = {} }) {
     setAttachments(prev => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
-  const handleDownloadAttachment = (att) => {
-    if (att.dataUrl || att.url) {
-      const link = document.createElement('a');
-      link.href = att.dataUrl || att.url;
-      link.download = att.name || 'Notice_Document';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else {
-      alert(`Downloading ${att.name}...`);
+  const getAttachmentHref = (att, notice) => {
+    if (!att) return '';
+    if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) return att.dataUrl;
+    if (typeof att.url === 'string' && att.url && !att.url.startsWith('data:')) return att.url;
+    const noticeId = notice?._id || notice?.id || notice?.noticeId;
+    if (noticeId && att._id) return `${API_BASE}/notices/${noticeId}/attachments/${att._id}`;
+    return '';
+  };
+
+  const handleDownloadAttachment = (att, notice) => {
+    const href = getAttachmentHref(att, notice);
+    if (!href) {
+      alert(`Attachment "${att?.name || 'file'}" is not available.`);
+      return;
     }
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = att.name || 'Notice_Document';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   // Open create modal
@@ -615,7 +626,7 @@ export default function StaffNotices({ staffUser = {} }) {
                         <button
                           key={attIdx}
                           type="button"
-                          onClick={() => handleDownloadAttachment(att)}
+                          onClick={() => handleDownloadAttachment(att, notice)}
                           className="flex items-center gap-2 px-3 py-1.5 bg-blue-50/70 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-bold border border-blue-200 transition-all cursor-pointer group shadow-2xs"
                           title="Click to Download File"
                         >
@@ -1000,7 +1011,7 @@ export default function StaffNotices({ staffUser = {} }) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleDownloadAttachment(att)}
+                        onClick={() => handleDownloadAttachment(att, viewingNotice)}
                         className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg flex items-center gap-1 shadow-xs cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />

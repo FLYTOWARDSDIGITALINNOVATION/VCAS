@@ -3,6 +3,8 @@ import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
 import { FileText, Save, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
+import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import FeeComponentsManager from './FeeComponentsManager';
 
 export default function ExamFeesManagement({
   entryFormData,
@@ -10,10 +12,12 @@ export default function ExamFeesManagement({
   handleSaveEntrySubmit,
   studentOptions = [],
   recordsList = [],
-  onDeleteRecord
+  onDeleteRecord,
+  user
 }) {
   const [isCustomStudent, setIsCustomStudent] = useState(false);
   const [adminDepartments, setAdminDepartments] = useState([]);
+  const [feeComponents, setFeeComponents] = useState([]);
   const [studentSearchTerm, setStudentSearchTerm] = useState('');
   const [tableSearchTerm, setTableSearchTerm] = useState('');
   const [tableDeptFilter, setTableDeptFilter] = useState('All');
@@ -143,6 +147,38 @@ export default function ExamFeesManagement({
     }
   };
 
+  const handleComponentChange = (selectedName) => {
+    const component = findFeeComponent(feeComponents, selectedName);
+    const amountValue = component ? Number(component.amount) || 0 : 0;
+    const fineValue = parseFloat(entryFormData.fine) || 0;
+    const total = amountValue + fineValue;
+    setEntryFormData(prev => ({
+      ...prev,
+      examFeeName: selectedName,
+      amount: String(amountValue),
+      totalAmount: String(total),
+      paidAmount: '0',
+      balance: String(total)
+    }));
+  };
+
+  useEffect(() => {
+    if (feeComponents.length === 0) return;
+    if (entryFormData.examFeeName) return;
+    const first = feeComponents[0];
+    const baseAmount = entryFormData.amount === '' || entryFormData.amount === undefined || entryFormData.amount === null
+      ? Number(first.amount) || 0
+      : Number(entryFormData.amount) || 0;
+    const fineValue = parseFloat(entryFormData.fine) || 0;
+    setEntryFormData(prev => ({
+      ...prev,
+      examFeeName: first.feeType,
+      amount: String(baseAmount),
+      totalAmount: String(baseAmount + fineValue)
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feeComponents]);
+
   const matchesFeeSection = (record, sectionKey) => {
     if (!record) return false;
     const feeType = String(record.feeType || record.feeCategory || '').toLowerCase();
@@ -252,7 +288,7 @@ export default function ExamFeesManagement({
     };
 
     const studentName = safeText(r.name, 'Student');
-    const rollNo = safeText(r.rollNo || r.id, 'N/A');
+    const rollNo = safeText(r.regNo || r.registerNo || r.studentId || r.admNo || r.rollNo || r.id, 'N/A');
     const dept = safeText(r.department || r.course, 'UG Program');
     const breakdown = r.feeBreakdown || {
       tuition: { total: 0, paid: 0, pending: 0 },
@@ -263,13 +299,34 @@ export default function ExamFeesManagement({
     const totalFee = safeNumber(feeSection.total ?? r.totalFee ?? 0, 0);
     const paidFee = getSectionFeeAmounts(r, 'exam').paid;
     const pendingFee = Math.max(0, totalFee - paidFee);
-    const receiptDigits = String(rollNo).replace(/\D/g, '').slice(-6) || String(Date.now()).slice(-6);
-    const hasRecordedPayment = paidFee > 0 || totalFee > 0;
     const receiptNo = safeText(r.receiptNo, '');
     const txnRef = safeText(r.referenceNo || r.paymentRef || r.transactionRef || r.paymentRefNo, '');
     const payDate = safeText(r.lastPaymentDate || r.paymentDate, new Date().toISOString().split('T')[0]);
     const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
-    const breakdownRows = [[`Exam Fees`, Number(paidFee || 0)]];
+    // Print only the fee components that were actually collected, each labelled
+    // with its own name and the head name as a subtitle (same as misc receipts).
+    const paidSectionItems = getSectionItems(r, 'exam').filter(item => Number(item.paid || 0) > 0);
+    const breakdownRows = paidSectionItems.length > 0
+      ? paidSectionItems.map(item => {
+        const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
+        const rowPaid = Number(item.paid) || 0;
+        return {
+          label: item.feeType || 'Exam Fees',
+          section: 'Exam Fees',
+          total: rowTotal,
+          paid: rowPaid,
+          pending: Math.max(0, rowTotal - rowPaid),
+          dueDate: item.dueDate || r.dueDate || '—'
+        };
+      })
+      : [{
+        label: 'Exam Fees',
+        section: '',
+        total: totalFee,
+        paid: paidFee,
+        pending: pendingFee,
+        dueDate: r.dueDate || '—'
+      }];
 
     printWin.document.write(`
       <!DOCTYPE html>
@@ -277,7 +334,7 @@ export default function ExamFeesManagement({
         <head>
           <title>Exam Fee Bill - ${studentName} (${rollNo})</title>
           <style>
-            @page { size: A6 portrait; margin: 6mm; }
+            @page { size: 105mm 148mm; margin: 6mm; }
             * { box-sizing: border-box; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
             .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
@@ -314,37 +371,50 @@ export default function ExamFeesManagement({
               ${txnRef ? `<div class="meta-item"><span>Transaction Ref:</span> <strong>${txnRef}</strong></div>` : ''}
               <div class="meta-item"><span>Payment Date:</span> <strong>${payDate}</strong></div>
               <div class="meta-item"><span>Student Name:</span> <strong>${studentName}</strong></div>
-              <div class="meta-item"><span>Roll / ID No:</span> <strong>${rollNo}</strong></div>
+              <div class="meta-item"><span>Reg No:</span> <strong>${rollNo}</strong></div>
               <div class="meta-item"><span>Department:</span> <strong>${dept}</strong></div>
               <div class="meta-item"><span>Status:</span> <strong>${statusLabel}</strong></div>
             </div>
             <table>
               <thead>
                 <tr>
-                  <th style="width: 10%;">S.No</th>
+                  <th style="width: 8%;">S.No</th>
                   <th>Fee Description / Particulars</th>
-                  <th style="text-align: right; width: 25%;">Amount (₹)</th>
+                  <th>Due Date</th>
+                  <th style="text-align: right;">Assessed (₹)</th>
+                  <th style="text-align: right;">Paid (₹)</th>
+                  <th style="text-align: right;">Pending (₹)</th>
                 </tr>
               </thead>
               <tbody>
-                ${breakdownRows.map(([label, value], index) => `
+                ${breakdownRows.map((row, index) => `
                   <tr>
                     <td style="text-align: center;">${index + 1}</td>
-                    <td><strong>${label}</strong></td>
-                    <td style="text-align: right;">₹${Number(value || 0).toLocaleString('en-IN')}</td>
+                    <td>
+                      <strong>${row.label}</strong>
+                      ${row.section && row.section !== row.label ? `<div style="font-size: 7.5px; color: #64748b; font-weight: 600;">${row.section}</div>` : ''}
+                    </td>
+                    <td>${row.dueDate || '—'}</td>
+                    <td style="text-align: right;">₹${Number(row.total || 0).toLocaleString('en-IN')}</td>
+                    <td style="text-align: right;">₹${Number(row.paid || 0).toLocaleString('en-IN')}</td>
+                    <td style="text-align: right;">₹${Number(row.pending || 0).toLocaleString('en-IN')}</td>
                   </tr>
                 `).join('')}
                 <tr class="total-row">
-                  <td colspan="2" style="text-align: right;">Total Assessed:</td>
+                  <td colspan="3" style="text-align: right;">Total Assessed:</td>
                   <td style="text-align: right;">₹${totalFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
                 <tr class="paid-row">
-                  <td colspan="2" style="text-align: right;">Amount Paid:</td>
+                  <td colspan="4" style="text-align: right;">Amount Paid:</td>
                   <td style="text-align: right;">₹${paidFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
                 <tr class="due-row">
-                  <td colspan="2" style="text-align: right;">Balance Outstanding:</td>
+                  <td colspan="4" style="text-align: right;">Balance Outstanding:</td>
                   <td style="text-align: right;">₹${pendingFee.toLocaleString('en-IN')}</td>
+                  <td style="text-align: right;">—</td>
                 </tr>
               </tbody>
             </table>
@@ -366,6 +436,13 @@ export default function ExamFeesManagement({
 
   return (
     <div className="space-y-6">
+
+      <FeeComponentsManager
+        category="exam"
+        user={user}
+        accent="cyan"
+        onComponentsLoaded={setFeeComponents}
+      />
 
       {/* FORM CARD */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
@@ -555,17 +632,25 @@ export default function ExamFeesManagement({
           {/* ROW 2: Fee Type, Base Amount, Due Date, Fine */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 
-            {/* Fee Type */}
+            {/* Fee Type / Component */}
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5">
-                Fee Type <span className="text-rose-500">*</span>
+              <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+                <span>Fee Type <span className="text-rose-500">*</span></span>
+                <span className="text-[10px] text-cyan-600 font-bold">Auto-fills amount</span>
               </label>
-              <input
-                type="text"
-                value="Exam Fees"
-                readOnly
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold shadow-2xs cursor-not-allowed select-none"
-              />
+              <select
+                value={entryFormData.examFeeName || ''}
+                onChange={(e) => handleComponentChange(e.target.value)}
+                className="w-full p-2.5 bg-cyan-50/60 border border-cyan-300 rounded-xl text-slate-900 font-bold focus:border-cyan-500 focus:outline-none shadow-2xs cursor-pointer"
+                required
+              >
+                <option value="">-- Select Exam Fee Type ({feeComponents.length}) --</option>
+                {feeComponents.map((component, idx) => (
+                  <option key={`${component.feeType}-${idx}`} value={component.feeType}>
+                    {component.feeType} (₹{Number(component.amount).toLocaleString('en-IN')})
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Amount */}
@@ -747,13 +832,12 @@ export default function ExamFeesManagement({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5">Receipt No.</label>
+              <label className="block text-slate-700 font-bold mb-1.5">Receipt No. (optional)</label>
               <input
                 type="text"
                 value={entryFormData.receiptNo || ''}
                 onChange={(e) => setEntryFormData({ ...entryFormData, receiptNo: e.target.value })}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:border-blue-500 focus:outline-none shadow-2xs"
-                placeholder="REC-EXAM-1001"
               />
             </div>
 
@@ -920,21 +1004,22 @@ export default function ExamFeesManagement({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="max-h-[70vh] overflow-auto">
+            <table className="w-full min-w-[1250px] text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 text-[11px]">
-                  <th className="py-3 px-3">Student Name</th>
-                  <th className="py-3 px-3">Roll No</th>
-                  <th className="py-3 px-3">Course</th>
-                  <th className="py-3 px-3 text-right">Base Amount</th>
-                  <th className="py-3 px-3 text-right">Fine</th>
-                  <th className="py-3 px-3 text-right">Total Payable</th>
-                  <th className="py-3 px-3 text-right">Paid Amount</th>
-                  <th className="py-3 px-3 text-right">Balance Due</th>
-                  <th className="py-3 px-3 text-center">Status</th>
-                  <th className="py-3 px-3">Payment Date</th>
-                  <th className="py-3 px-3 text-center">Action</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Student Name</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Roll No</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Course</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Fee Components</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Base Amount</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Total Payable</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Paid Amount</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Balance Due</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-center">Status</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Due Date</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Payment Date</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -946,6 +1031,7 @@ export default function ExamFeesManagement({
                   const paidVal = getSectionFeeAmounts(r, sectionKey).paid;
                   const pendVal = Math.max(0, totalVal - paidVal);
                   const baseVal = r.baseAmount !== undefined ? Number(r.baseAmount) : Math.max(0, totalVal - fineVal);
+                  const sectionItems = getSectionItems(r, sectionKey).filter(item => !isHiddenFeeTableItem(item));
 
                   return (
                     <tr key={i} className="hover:bg-purple-50/40 transition-colors">
@@ -962,16 +1048,23 @@ export default function ExamFeesManagement({
                       </td>
                       <td className="py-3 px-3 font-semibold text-slate-700">{r.rollNo || r.id}</td>
                       <td className="py-3 px-3 text-slate-600">{r.course || 'Degree'}</td>
-                      <td className="py-3 px-3 text-right font-semibold text-slate-800">₹{baseVal.toLocaleString('en-IN')}</td>
-                      <td className="py-3 px-3 text-right">
-                        {fineVal > 0 ? (
-                          <span className="font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded text-[11px]">
-                            +₹{fineVal.toLocaleString('en-IN')}
-                          </span>
+                      <td className="py-3 px-3">
+                        {sectionItems.length > 0 ? (
+                          <div className="flex flex-col gap-0.5 max-w-[190px]">
+                            {sectionItems.slice(0, 2).map((item, idx) => (
+                              <span key={idx} className="text-[10px] text-slate-600 truncate" title={`${item.feeType} · ₹${Number(item.amount).toLocaleString('en-IN')}`}>
+                                {item.feeType} · ₹{Number(item.amount).toLocaleString('en-IN')}
+                              </span>
+                            ))}
+                            {sectionItems.length > 2 && (
+                              <span className="text-[10px] text-purple-600 font-bold">+{sectionItems.length - 2} more</span>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-slate-400">₹0</span>
+                          <span className="text-[10px] text-slate-400">Exam Fees</span>
                         )}
                       </td>
+                      <td className="py-3 px-3 text-right font-semibold text-slate-800">₹{baseVal.toLocaleString('en-IN')}</td>
                       <td className="py-3 px-3 text-right font-black text-slate-900">₹{totalVal.toLocaleString('en-IN')}</td>
                       <td className="py-3 px-3 text-right font-bold text-emerald-600">₹{paidVal.toLocaleString('en-IN')}</td>
                       <td className="py-3 px-3 text-right font-bold text-amber-600">
@@ -992,9 +1085,8 @@ export default function ExamFeesManagement({
                           );
                         })()}
                       </td>
-                      <td className="py-3 px-3 text-slate-500 text-[11px]">
-                        {r.lastPaymentDate || r.dueDate || 'Recent'}
-                      </td>
+                      <td className="py-3 px-3 text-slate-500 text-[11px]">{r.dueDate || '—'}</td>
+                      <td className="py-3 px-3 text-slate-500 text-[11px]">{r.lastPaymentDate || r.paymentDate || '—'}</td>
                       <td className="py-3 px-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           <button

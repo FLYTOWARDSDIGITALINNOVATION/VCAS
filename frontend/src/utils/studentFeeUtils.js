@@ -238,8 +238,11 @@ export function computeStudentFeeSummary(record = {}, fixedAnnualFee = 0) {
   }
   tuitionTotal = Math.max(tuitionTotal, tuitionPaid);
 
-  const examTotal = examPaid > 0 ? Math.max(toAmount(breakdown.exam?.total), examPaid) : 0;
-  const transportAssigned = Boolean(breakdown.transport?.assigned);
+  const examTotal = (examPaid > 0 || (Array.isArray(breakdown.exam?.items) && breakdown.exam.items.length > 0))
+    ? Math.max(toAmount(breakdown.exam?.total), examPaid)
+    : 0;
+  const transportAssigned = Boolean(breakdown.transport?.assigned) ||
+    (Array.isArray(breakdown.transport?.items) && breakdown.transport.items.length > 0);
   const transportTotal = (transportPaid > 0 || transportAssigned)
     ? Math.max(toAmount(breakdown.transport?.total), transportPaid)
     : 0;
@@ -275,9 +278,20 @@ export function computeStudentFeeSummary(record = {}, fixedAnnualFee = 0) {
     pending,
     status,
     breakdown: {
-      tuition: { total: tuitionTotal, paid: tuitionPaid, pending: tuitionPending },
-      exam: { total: examTotal, paid: examPaid, pending: examPending },
+      tuition: {
+        ...(breakdown.tuition || {}),
+        total: tuitionTotal,
+        paid: tuitionPaid,
+        pending: tuitionPending
+      },
+      exam: {
+        ...(breakdown.exam || {}),
+        total: examTotal,
+        paid: examPaid,
+        pending: examPending
+      },
       transport: {
+        ...(breakdown.transport || {}),
         total: transportTotal,
         paid: transportPaid,
         pending: transportPending,

@@ -26,9 +26,13 @@ const reconcileStudentFees = (studentObj) => {
   const trPaid = toPositiveNumber(breakdown.transport?.paid);
   const mPaid = toPositiveNumber(breakdown.misc?.paid);
 
-  const eTotal = ePaid > 0 ? Math.max(toPositiveNumber(breakdown.exam?.total), ePaid) : 0;
+  const eTotal = (ePaid > 0 || (Array.isArray(breakdown.exam?.items) && breakdown.exam.items.length > 0))
+    ? Math.max(toPositiveNumber(breakdown.exam?.total), ePaid)
+    : 0;
   const trRawTotal = toPositiveNumber(breakdown.transport?.total);
-  const trTotal = (trPaid > 0 || breakdown.transport?.assigned)
+  const trAssigned = Boolean(breakdown.transport?.assigned) ||
+    (Array.isArray(breakdown.transport?.items) && breakdown.transport.items.length > 0);
+  const trTotal = (trPaid > 0 || trAssigned)
     ? Math.max(trRawTotal, trPaid)
     : 0;
   const mTotal = mPaid > 0 ? Math.max(toPositiveNumber(breakdown.misc?.total), mPaid) : 0;
@@ -48,8 +52,18 @@ const reconcileStudentFees = (studentObj) => {
 
   studentObj.feeBreakdown = {
     ...breakdown,
-    tuition: { total: tTotal, paid: tPaid, pending: Math.max(0, tTotal - tPaid) },
-    exam: { total: eTotal, paid: ePaid, pending: Math.max(0, eTotal - ePaid) },
+    tuition: {
+      ...(breakdown.tuition || {}),
+      total: tTotal,
+      paid: tPaid,
+      pending: Math.max(0, tTotal - tPaid)
+    },
+    exam: {
+      ...(breakdown.exam || {}),
+      total: eTotal,
+      paid: ePaid,
+      pending: Math.max(0, eTotal - ePaid)
+    },
     transport: {
       ...(breakdown.transport || {}),
       total: trTotal,
@@ -543,6 +557,10 @@ exports.updateStudent = async (req, res) => {
       student.markModified('allMiscItems');
     }
     if (updates.lastPaymentDate !== undefined) student.lastPaymentDate = updates.lastPaymentDate || '';
+    if (updates.paymentHistory !== undefined) {
+      student.paymentHistory = Array.isArray(updates.paymentHistory) ? updates.paymentHistory : [];
+      student.markModified('paymentHistory');
+    }
     if (updates.dueDate !== undefined) student.dueDate = updates.dueDate || '';
     if (updates.paymentMode !== undefined) student.paymentMode = updates.paymentMode || '';
     if (updates.referenceNo !== undefined) student.referenceNo = updates.referenceNo || '';

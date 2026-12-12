@@ -344,8 +344,7 @@ export default function NoticesManagement({ user }) {
           name: file.name,
           size: sizeFormatted,
           type: file.type || 'application/octet-stream',
-          dataUrl: uploadEvent.target.result,
-          url: uploadEvent.target.result
+          dataUrl: uploadEvent.target.result
         };
 
         setFormData(prev => ({
@@ -365,17 +364,29 @@ export default function NoticesManagement({ user }) {
     }));
   };
 
-  const handleDownloadAttachment = (att) => {
-    if (att.dataUrl || att.url) {
-      const link = document.createElement('a');
-      link.href = att.dataUrl || att.url;
-      link.download = att.name || 'Notice_Attachment';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else {
-      showToast(`Downloading ${att.name}...`);
+  const getAttachmentHref = (att, notice) => {
+    if (!att) return '';
+    if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) return att.dataUrl;
+    if (typeof att.url === 'string' && att.url && !att.url.startsWith('data:')) return att.url;
+    const noticeId = notice?._id || notice?.id;
+    if (noticeId && att._id) return `${API_BASE}/notices/${noticeId}/attachments/${att._id}`;
+    return '';
+  };
+
+  const handleDownloadAttachment = (att, notice) => {
+    const href = getAttachmentHref(att, notice);
+    if (!href) {
+      showToast(`Attachment "${att?.name || 'file'}" is not available.`);
+      return;
     }
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = att.name || 'Notice_Attachment';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const handleSaveCreate = async (e) => {
@@ -927,7 +938,7 @@ export default function NoticesManagement({ user }) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleDownloadAttachment(att)}
+                        onClick={() => handleDownloadAttachment(att, showViewModal)}
                         className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg flex items-center gap-1 shadow-xs cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />

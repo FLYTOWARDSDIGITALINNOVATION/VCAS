@@ -277,12 +277,42 @@ const DEFAULT_MISC_FEES = [
   { feeType: 'Sports & Culturals Fees', amount: 1500 },
   { feeType: 'Special Amenities Fees', amount: 1200 },
   { feeType: 'ID Card / Badge Fees', amount: 300 },
+  { feeType: 'Uniform Fees', amount: 0 },
+  { feeType: 'Book Fees', amount: 0 },
   { feeType: 'Registration / Admission Fees', amount: 2000 },
   { feeType: 'Certificate / Verification Fees', amount: 500 },
   { feeType: 'Seminar & Workshop Fees', amount: 800 },
   { feeType: 'Hostel Maintenance Fees', amount: 5000 },
   { feeType: 'Other / Custom Fees', amount: 1000 }
 ];
+
+// Start empty: Super Admin adds only the components the college actually uses.
+const DEFAULT_EXAM_FEES = [];
+const DEFAULT_TRANSPORT_FEES = [];
+const DEFAULT_TUITION_FEES = [];
+
+const FEE_COMPONENT_FIELDS = {
+  examFees: DEFAULT_EXAM_FEES,
+  transportFees: DEFAULT_TRANSPORT_FEES,
+  tuitionFees: DEFAULT_TUITION_FEES
+};
+
+const sanitizeFeeComponents = (list) => {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  return list
+    .map(item => ({
+      feeType: String(item?.feeType || '').trim(),
+      amount: Math.max(0, Number(item?.amount) || 0)
+    }))
+    .filter(item => {
+      if (!item.feeType) return false;
+      const key = item.feeType.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
 
 // @desc    Get current Fee Structure
 // @route   GET /api/fee-structure
@@ -295,6 +325,9 @@ exports.getFeeStructure = async (req, res) => {
         clusters: DEFAULT_CLUSTERS,
         scholarships: DEFAULT_SCHOLARSHIPS,
         miscellaneousFees: DEFAULT_MISC_FEES,
+        examFees: DEFAULT_EXAM_FEES,
+        transportFees: DEFAULT_TRANSPORT_FEES,
+        tuitionFees: DEFAULT_TUITION_FEES,
         lastUpdatedBy: 'System Default',
         lastUpdatedRole: 'Super Admin',
         lastUpdatedAt: new Date()
@@ -400,6 +433,26 @@ exports.getFeeStructure = async (req, res) => {
       modified = true;
     }
 
+    Object.keys(FEE_COMPONENT_FIELDS).forEach((field) => {
+      if (!Array.isArray(feeDoc[field])) {
+        feeDoc[field] = [];
+        modified = true;
+        return;
+      }
+      const seen = new Set();
+      const deduped = feeDoc[field].filter((item) => {
+        const key = String(item?.feeType || '').trim().toLowerCase();
+        if (!key) return false;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      if (deduped.length !== feeDoc[field].length) {
+        feeDoc[field] = deduped;
+        modified = true;
+      }
+    });
+
     if (modified) {
       await feeDoc.save();
     }
@@ -450,12 +503,20 @@ exports.updateFeeStructure = async (req, res) => {
         .filter(m => m.feeType.length > 0);
     }
 
+    Object.keys(FEE_COMPONENT_FIELDS).forEach(field => {
+      const sanitized = sanitizeFeeComponents(req.body[field]);
+      if (sanitized) updateData[field] = sanitized;
+    });
+
     if (!feeDoc) {
       feeDoc = new FeeStructure({
         academicYear: academicYear || '2025–2026',
         clusters: updateData.clusters || DEFAULT_CLUSTERS,
         scholarships: updateData.scholarships || DEFAULT_SCHOLARSHIPS,
         miscellaneousFees: updateData.miscellaneousFees || DEFAULT_MISC_FEES,
+        examFees: updateData.examFees || DEFAULT_EXAM_FEES,
+        transportFees: updateData.transportFees || DEFAULT_TRANSPORT_FEES,
+        tuitionFees: updateData.tuitionFees || DEFAULT_TUITION_FEES,
         ...updateData
       });
       await feeDoc.save();
@@ -490,6 +551,9 @@ exports.getMiscellaneousFees = async (req, res) => {
         clusters: DEFAULT_CLUSTERS,
         scholarships: DEFAULT_SCHOLARSHIPS,
         miscellaneousFees: DEFAULT_MISC_FEES,
+        examFees: DEFAULT_EXAM_FEES,
+        transportFees: DEFAULT_TRANSPORT_FEES,
+        tuitionFees: DEFAULT_TUITION_FEES,
         lastUpdatedBy: 'System Default',
         lastUpdatedRole: 'Super Admin',
         lastUpdatedAt: new Date()
@@ -568,6 +632,9 @@ exports.resetFeeStructure = async (req, res) => {
       clusters: DEFAULT_CLUSTERS,
       scholarships: DEFAULT_SCHOLARSHIPS,
       miscellaneousFees: DEFAULT_MISC_FEES,
+      examFees: DEFAULT_EXAM_FEES,
+      transportFees: DEFAULT_TRANSPORT_FEES,
+      tuitionFees: DEFAULT_TUITION_FEES,
       lastUpdatedBy: resetBy || 'Super Admin',
       lastUpdatedRole: resetRole || 'Super Admin',
       lastUpdatedAt: new Date()
