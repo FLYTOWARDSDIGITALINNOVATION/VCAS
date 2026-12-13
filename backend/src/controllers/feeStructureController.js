@@ -18,6 +18,10 @@ const resolveCanonicalDeptKey = (value = '') => {
 
 const normalizeCluster = (source = {}, fallback = {}) => {
   const base = typeof source.toObject === 'function' ? source.toObject() : { ...source };
+  const legacyEnrollmentFee = base.enrollmentFee;
+  delete base.enrollmentFee;
+  const enroll1Fee = Number(base.enroll1Fee ?? legacyEnrollmentFee ?? fallback.enroll1Fee ?? 0) || 0;
+  const enroll2Fee = Number(base.enroll2Fee ?? fallback.enroll2Fee ?? 0) || 0;
   const registrationFee = Number(base.registrationFee ?? fallback.registrationFee ?? 7000) || 0;
   const sem1Fee = Number(base.sem1Fee ?? fallback.sem1Fee ?? 10000) || 0;
   const sem2Fee = Number(base.sem2Fee ?? fallback.sem2Fee ?? 10000) || 0;
@@ -29,11 +33,13 @@ const normalizeCluster = (source = {}, fallback = {}) => {
     sem5Fee: Number(base.sem5Fee ?? fallback.sem5Fee ?? sem1Fee) || 0,
     sem6Fee: Number(base.sem6Fee ?? fallback.sem6Fee ?? sem2Fee) || 0
   };
-  const totalAnnualFee = registrationFee + semFees.sem1Fee + semFees.sem2Fee;
-  const totalProgramFee = registrationFee + SEMESTER_FEE_KEYS.reduce((sum, key) => sum + semFees[key], 0);
+  const totalAnnualFee = enroll1Fee + enroll2Fee + registrationFee + semFees.sem1Fee + semFees.sem2Fee;
+  const totalProgramFee = enroll1Fee + enroll2Fee + registrationFee + SEMESTER_FEE_KEYS.reduce((sum, key) => sum + semFees[key], 0);
   return {
     ...fallback,
     ...base,
+    enroll1Fee,
+    enroll2Fee,
     registrationFee,
     ...semFees,
     totalAnnualFee,
@@ -47,6 +53,8 @@ const DEFAULT_CLUSTERS = [
     cluster: 'B.Com',
     departments: ['B.Com'],
     deptNames: ['Bachelor of Commerce (B.Com)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -65,6 +73,8 @@ const DEFAULT_CLUSTERS = [
     cluster: 'BBA',
     departments: ['BBA'],
     deptNames: ['Bachelor of Business Administration (BBA)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -83,6 +93,8 @@ const DEFAULT_CLUSTERS = [
     cluster: 'CS',
     departments: ['CS'],
     deptNames: ['B.Sc Computer Science (CS)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -101,6 +113,8 @@ const DEFAULT_CLUSTERS = [
     cluster: 'AI',
     departments: ['AI'],
     deptNames: ['B.Sc Artificial Intelligence (AI)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -119,6 +133,8 @@ const DEFAULT_CLUSTERS = [
     cluster: 'CFS',
     departments: ['CFS'],
     deptNames: ['B.Sc Criminology & Forensic Science (CFS)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -360,6 +376,8 @@ exports.getFeeStructure = async (req, res) => {
         feeDoc.clusters = [...splitClusters, ...extraClusters];
         modified = true;
       } else if (legacyClusters.some(c =>
+        c.enroll1Fee === undefined || c.enroll1Fee === null ||
+        c.enroll2Fee === undefined || c.enroll2Fee === null ||
         SEMESTER_FEE_KEYS.some(k => c[k] === undefined || c[k] === null) ||
         c.totalProgramFee === undefined || c.totalProgramFee === null
       )) {
@@ -392,6 +410,8 @@ exports.getFeeStructure = async (req, res) => {
             cluster: code || name,
             departments: [code || name],
             deptNames: [`${name}${code && code !== name ? ` (${code})` : ''}`],
+            enroll1Fee: 0,
+            enroll2Fee: 0,
             registrationFee: regFee,
             sem1Fee: 10000,
             sem2Fee: 10000,

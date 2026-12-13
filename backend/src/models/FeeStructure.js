@@ -14,6 +14,19 @@ const feeClusterSchema = new mongoose.Schema({
     type: String,
     trim: true
   }],
+  enroll1Fee: {
+    type: Number,
+    required: true,
+    default: 0
+  },
+  enroll2Fee: {
+    type: Number,
+    required: true,
+    default: 0
+  },
+  enrollmentFee: {
+    type: Number
+  },
   registrationFee: {
     type: Number,
     required: true,

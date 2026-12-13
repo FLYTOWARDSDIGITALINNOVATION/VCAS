@@ -47,6 +47,12 @@ import {
 } from '../utils/feeComponentUtils';
 
 export default function FeeManagement({ defaultFeeType = 'All', user }) {
+  const role = String(user?.role || user?.designation || '').trim().toLowerCase();
+  const isSuperAdmin = user?.isSuperAdmin === true ||
+    ['super admin', 'superadmin', 'super-admin', 'super administrator', 'superadministrator'].includes(role) ||
+    role.includes('superadmin') ||
+    role.includes('super admin');
+
   // Mode state: 'list' or 'form'
   const [viewMode, setViewMode] = useState('list');
   const [activeTab, setActiveTab] = useState('Exam Fees');
@@ -2628,7 +2634,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         <head>
           <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
           <style>
-            @page { size: A6 portrait; margin: 4mm; }
+            @page { size: A6 portrait; margin: 0; }
             * { box-sizing: border-box; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; }
             .receipt-box { box-sizing: border-box; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; position: relative; display: flex; flex-direction: column; }
@@ -2654,13 +2660,15 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 width: 105mm;
                 height: 148mm;
                 margin: 0;
-                padding: 0;
+                padding: 4mm;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
               }
               .receipt-box {
                 width: 100%;
-                max-width: 100%;
+                max-width: none;
+                min-height: 140mm;
+                margin: 0;
                 box-sizing: border-box;
                 page-break-inside: avoid;
                 font-size: 9px;
@@ -3341,7 +3349,6 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               studentOptions={feeRecords}
               recordsList={feeRecords}
               onDeleteRecord={handleDeleteFeeRecord}
-              user={user}
             />
           ) : activeTab === 'Miscellaneous Fees' ? (
             <MiscellaneousFeesManagement
@@ -3370,8 +3377,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         /* RENDER MAIN LIST VIEW (TABLE & CARDS) */
         <div className="space-y-6">
 
-          {/* 4 SUMMARY STAT CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+          {isSuperAdmin && (
+            <>
+              {/* 4 SUMMARY STAT CARDS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
 
             {/* 1. TOTAL COLLECTION */}
             <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
@@ -3445,30 +3454,32 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               </div>
             </div>
 
-          </div>
+              </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Tuition paid</div>
-              <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.tuitionPaid)}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Exam paid</div>
-              <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.examPaid)}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Transport paid</div>
-              <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.transportPaid)}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Other / Misc paid</div>
-              <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.miscPaid)}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs col-span-2 sm:col-span-1">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total paid</div>
-              <div className="mt-2 text-xl font-extrabold text-emerald-600">{formatINR(detailedFeeSummary.totalPaid)}</div>
-            </div>
-          </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Tuition paid</div>
+                  <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.tuitionPaid)}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Exam paid</div>
+                  <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.examPaid)}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Transport paid</div>
+                  <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.transportPaid)}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Other / Misc paid</div>
+                  <div className="mt-2 text-xl font-extrabold text-slate-900">{formatINR(detailedFeeSummary.miscPaid)}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs col-span-2 sm:col-span-1">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total paid</div>
+                  <div className="mt-2 text-xl font-extrabold text-emerald-600">{formatINR(detailedFeeSummary.totalPaid)}</div>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* FILTER & SEARCH BAR */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">

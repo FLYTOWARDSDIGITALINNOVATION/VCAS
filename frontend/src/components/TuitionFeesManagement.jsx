@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
 import { getDepartmentFixedFee, getClusterSemFee, normalizeDepartmentCodeKey, UG_FEE_STRUCTURE, SCHOLARSHIP_SLABS } from './FeeStructureView';
 import { FileText, Save, Info, Award, Building2, CheckCircle2, Sparkles, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
 import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
-import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
-import FeeComponentsManager from './FeeComponentsManager';
+import { getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 
 export default function TuitionFeesManagement({
   entryFormData,
@@ -13,14 +12,12 @@ export default function TuitionFeesManagement({
   handleSaveEntrySubmit,
   studentOptions = [],
   recordsList = [],
-  onDeleteRecord,
-  user
+  onDeleteRecord
 }) {
   const [feeComponent, setFeeComponent] = useState('Sem1');
   const [concessionCategory, setConcessionCategory] = useState('none');
   const [isCustomStudent, setIsCustomStudent] = useState(false);
   const [adminDepartments, setAdminDepartments] = useState([]);
-  const [feeComponents, setFeeComponents] = useState([]);
   const [feeStructure, setFeeStructure] = useState({
     clusters: UG_FEE_STRUCTURE,
     scholarships: SCHOLARSHIP_SLABS
@@ -31,29 +28,6 @@ export default function TuitionFeesManagement({
   const [tableYearFilter, setTableYearFilter] = useState('All');
   const [tableSemFilter, setTableSemFilter] = useState('All');
   const [tableBatchFilter, setTableBatchFilter] = useState('All');
-  const role = String(user?.role || user?.designation || '').trim().toLowerCase();
-  const isSuperAdmin = user?.isSuperAdmin === true ||
-    ['super admin', 'superadmin', 'super-admin', 'super administrator', 'superadministrator'].includes(role) ||
-    role.includes('superadmin') ||
-    role.includes('super admin');
-  const getTuitionExtras = (data) =>
-    Math.max(0, Number(data.uniformFee) || 0) +
-    Math.max(0, Number(data.bookFee) || 0) +
-    Math.max(0, Number(data.fine) || 0);
-
-  const updateTuitionExtra = (field, value) => {
-    setEntryFormData(prev => {
-      const safeValue = value === '' ? '' : String(Math.max(0, parseFloat(value) || 0));
-      const next = { ...prev, [field]: safeValue };
-      const total = (Number(prev.amount) || 0) + getTuitionExtras(next);
-      const paid = Number(prev.paidAmount) || 0;
-      return {
-        ...next,
-        totalAmount: String(total),
-        balance: String(Math.max(0, total - paid))
-      };
-    });
-  };
 
   // Fetch only admin-added departments
   useEffect(() => {
@@ -220,13 +194,14 @@ export default function TuitionFeesManagement({
     }
   }, [adminDepartments]);
 
-  const calculateTuitionAmount = (targetDept, component, concession, academicYear = 'I') => {
+  const calculateTuitionAmount = useCallback((targetDept, component, concession, academicYear = 'I') => {
     const fixedInfo = getDepartmentFixedFee(targetDept);
     const targetKey = normalizeDepartmentCodeKey(targetDept);
     const configuredCluster = feeStructure.clusters.find(cluster =>
       normalizeDepartmentCodeKey(cluster.cluster) === targetKey ||
       cluster.departments?.some(dep => normalizeDepartmentCodeKey(dep) === targetKey)
     ) || fixedInfo;
+    const enrollmentFee = Number(configuredCluster?.enrollmentFee ?? fixedInfo.enrollmentFee ?? 0);
     const registrationFee = Number(configuredCluster?.registrationFee ?? fixedInfo.registrationFee);
     const scholarship = feeStructure.scholarships.find(slab => slab.id === concession);
     const payableForSemester = semester => {
@@ -241,42 +216,71 @@ export default function TuitionFeesManagement({
       return concession === 'special_scholar' ? Math.max(0, base - 5000) : base;
     };
 
+    if (component === 'Enrollment') return enrollmentFee;
     if (component === 'Reg') return registrationFee;
     if (component === 'FullYear') {
       const firstSemester = academicYear === 'II' ? 3 : academicYear === 'III' ? 5 : 1;
       const semesterTotal = payableForSemester(firstSemester) + payableForSemester(firstSemester + 1);
-      return semesterTotal + (firstSemester === 1 ? registrationFee : 0);
+      return semesterTotal + (firstSemester === 1 ? enrollmentFee + registrationFee : 0);
     }
     const semester = Number(String(component).replace('Sem', ''));
     return semester >= 1 && semester <= 6 ? payableForSemester(semester) : 0;
-  };
+  }, [feeStructure.clusters, feeStructure.scholarships]);
 
   // Auto-calculate fee using the synchronized department and scholarship schedules.
   const handleCalculateFee = (selectedCourse, component, concession, explicitDepartment = null) => {
     const targetDept = explicitDepartment || entryFormData.department || selectedCourse;
-    const configuredComponent = findFeeComponent(feeComponents, component);
-    const total = configuredComponent
-      ? Number(configuredComponent.amount) || 0
-      : calculateTuitionAmount(targetDept, component, concession, entryFormData.year);
-    const componentName = configuredComponent?.feeType ||
-      (component === 'Reg' ? 'Registration Fee' : component === 'FullYear' ? 'Full Academic Year' : `Semester ${Number(String(component).replace('Sem', ''))} Fee`);
+    const total = calculateTuitionAmount(targetDept, component, concession, entryFormData.year);
+    const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
+    const bookNum = parseFloat(entryFormData.bookFee) || 0;
+    const fineNum = parseFloat(entryFormData.fine) || 0;
+    const grandTotal = total + uniformNum + bookNum + fineNum;
+    const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== '' && entryFormData.paidAmount !== '0'
+      ? parseFloat(entryFormData.paidAmount) || 0
+      : 0;
+    setEntryFormData(prev => ({
+      ...prev,
+      course: selectedCourse,
+      department: explicitDepartment || prev.department || selectedCourse,
+      amount: String(total),
+      totalAmount: String(grandTotal),
+      paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? prev.paidAmount : '0',
+      balance: String(Math.max(0, grandTotal - currentPaid))
+    }));
+  };
+
+  useEffect(() => {
+    const targetDept = entryFormData.department || entryFormData.course;
+    if (!targetDept) return;
+
+    const amount = calculateTuitionAmount(
+      targetDept,
+      feeComponent,
+      concessionCategory,
+      entryFormData.year
+    );
     setEntryFormData(prev => {
-      const totalPayable = total + getTuitionExtras(prev);
-      const paid = prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0'
-        ? parseFloat(prev.paidAmount) || 0
-        : 0;
+      const total = amount +
+        (parseFloat(prev.uniformFee) || 0) +
+        (parseFloat(prev.bookFee) || 0) +
+        (parseFloat(prev.fine) || 0);
+      const paid = parseFloat(prev.paidAmount) || 0;
       return {
         ...prev,
-        course: selectedCourse,
-        department: explicitDepartment || prev.department || selectedCourse,
-        amount: String(total),
-        tuitionFeeName: componentName,
-        totalAmount: String(totalPayable),
-        paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? prev.paidAmount : '0',
-        balance: String(Math.max(0, totalPayable - paid))
+        amount: String(amount),
+        totalAmount: String(total),
+        balance: String(Math.max(0, total - paid))
       };
     });
-  };
+  }, [
+    calculateTuitionAmount,
+    concessionCategory,
+    entryFormData.course,
+    entryFormData.department,
+    entryFormData.year,
+    feeComponent,
+    setEntryFormData
+  ]);
 
   const onCourseChange = (e) => {
     const department = e.target.value;
@@ -292,6 +296,14 @@ export default function TuitionFeesManagement({
   const onComponentChange = (e) => {
     const comp = e.target.value;
     setFeeComponent(comp);
+    const componentName = comp === 'Enrollment'
+      ? 'Enrollment Fee'
+      : comp === 'Reg'
+        ? 'Registration Fee'
+        : comp === 'FullYear'
+          ? 'Full Academic Year'
+          : `Semester ${Number(String(comp).replace('Sem', ''))} Fee`;
+    setEntryFormData(prev => ({ ...prev, tuitionFeeName: componentName }));
     handleCalculateFee(entryFormData.course || 'B.Com', comp, concessionCategory, entryFormData.department || entryFormData.course || 'B.Com');
   };
 
@@ -300,44 +312,6 @@ export default function TuitionFeesManagement({
     setConcessionCategory(conc);
     handleCalculateFee(entryFormData.course || 'B.Com', feeComponent, conc, entryFormData.department || entryFormData.course || 'B.Com');
   };
-
-  const handleFeeComponentsLoaded = (components) => {
-    setFeeComponents(components);
-  };
-
-  useEffect(() => {
-    if (feeComponents.length === 0) {
-      if (feeComponent && !['Sem1', 'Sem2', 'Sem3', 'Sem4', 'Sem5', 'Sem6', 'Reg', 'FullYear'].includes(feeComponent)) {
-        setFeeComponent('Sem1');
-        setEntryFormData(prev => ({ ...prev, tuitionFeeName: '' }));
-        if (entryFormData.course || entryFormData.department) {
-          handleCalculateFee(
-            entryFormData.course || getCourseCodeFromDepartment(entryFormData.department),
-            'Sem1',
-            concessionCategory,
-            entryFormData.department || entryFormData.course
-          );
-        }
-      }
-      return;
-    }
-
-    const selected = findFeeComponent(feeComponents, feeComponent) || feeComponents[0];
-    const amount = Number(selected.amount) || 0;
-    setFeeComponent(selected.feeType);
-    setEntryFormData(prev => {
-      const total = amount + getTuitionExtras(prev);
-      return {
-        ...prev,
-        tuitionFeeName: selected.feeType,
-        amount: String(amount),
-        totalAmount: String(total),
-        balance: String(Math.max(0, total - (Number(prev.paidAmount) || 0)))
-      };
-    });
-    // Catalogue updates should refresh the selected category's configured amount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feeComponents]);
 
   // Select student and auto-fill details
   const handleStudentSelect = (selectedKey) => {
@@ -368,41 +342,31 @@ export default function TuitionFeesManagement({
         concessionCategory,
         studentYear
       );
-      const configuredComponent = findFeeComponent(feeComponents, feeComponent);
-      const totalPayable = configuredComponent ? Number(configuredComponent.amount) || 0 : calcAmt;
-      const resolvedComponentName = configuredComponent?.feeType ||
-        (feeComponent === 'Reg'
-          ? 'Registration Fee'
-          : feeComponent === 'FullYear'
-            ? 'Full Academic Year'
-            : (String(feeComponent).startsWith('Sem')
-              ? `Semester ${Number(String(feeComponent).replace('Sem', ''))} Fee`
-              : feeComponent));
+      const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
+      const bookNum = parseFloat(entryFormData.bookFee) || 0;
+      const fineNum = parseFloat(entryFormData.fine) || 0;
+      const totalPayable = calcAmt + uniformNum + bookNum + fineNum;
+      const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== '' && entryFormData.paidAmount !== '0'
+        ? parseFloat(entryFormData.paidAmount) || 0
+        : 0;
       const studentBatch = (found.batch || getStudentBatch(found) || found.academicYear || availableBatches[0] || '').trim();
 
-      setEntryFormData(prev => {
-        const totalPayableWithExtras = totalPayable + getTuitionExtras(prev);
-        const paid = prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0'
-          ? parseFloat(prev.paidAmount) || 0
-          : 0;
-        return {
-          ...prev,
-          studentName: found.name,
-          rollNo: found.rollNo || found.id,
-          studentKey: found.mongoId || found._id || found.rollNo || found.id,
-          studentMongoId: found.mongoId || found._id || '',
-          course: selectedCourseCode,
-          department: departmentValue,
-          batch: studentBatch,
-          year: studentYear,
-          academicYear: found.academicYear || prev.academicYear || '2025 - 2026',
-          amount: String(totalPayable),
-          tuitionFeeName: resolvedComponentName || prev.tuitionFeeName,
-          totalAmount: String(totalPayableWithExtras),
-          paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? String(prev.paidAmount) : '0',
-          balance: String(Math.max(0, totalPayableWithExtras - paid))
-        };
-      });
+      setEntryFormData(prev => ({
+        ...prev,
+        studentName: found.name,
+        rollNo: found.rollNo || found.id,
+        studentKey: found.mongoId || found._id || found.rollNo || found.id,
+        studentMongoId: found.mongoId || found._id || '',
+        course: selectedCourseCode,
+        department: departmentValue,
+        batch: studentBatch,
+        year: studentYear,
+        academicYear: found.academicYear || prev.academicYear || '2025 - 2026',
+        amount: String(calcAmt),
+        totalAmount: String(totalPayable),
+        paidAmount: prev.paidAmount !== undefined && prev.paidAmount !== '' && prev.paidAmount !== '0' ? String(prev.paidAmount) : '0',
+        balance: String(Math.max(0, totalPayable - currentPaid))
+      }));
     }
   };
 
@@ -600,11 +564,14 @@ export default function TuitionFeesManagement({
         <head>
           <title>Tuition Fee Bill - ${studentName} (${rollNo})</title>
           <style>
-            @page { size: 105mm 148mm; margin: 6mm; }
+            @page { size: A6 portrait; margin: 0; }
             * { box-sizing: border-box; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
             .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
-            @media print { body { padding: 0; } .receipt-box { max-width: 100%; } }
+            @media print {
+              html, body { width: 105mm; height: 148mm; margin: 0; padding: 4mm; }
+              .receipt-box { width: 100%; max-width: none; min-height: 140mm; margin: 0; }
+            }
             .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
             .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
             .college-sub { font-size: 8px; font-weight: 700; color: #475569; margin: 2px 0 0 0; }
@@ -704,13 +671,6 @@ export default function TuitionFeesManagement({
   return (
     <div className="space-y-6">
 
-    <FeeComponentsManager
-      category="tuition"
-      user={user}
-      accent="blue"
-      onComponentsLoaded={handleFeeComponentsLoaded}
-    />
-
       {/* UPPER GRID: FORM & MATRIX */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
 
@@ -728,7 +688,7 @@ export default function TuitionFeesManagement({
                   Add Tuition Fee Entry (UG 5 Departments)
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Select a student and tuition category to auto-fill the configured fee amount and balance.
+                  Select student from dropdown to auto-fill details, auto-calculate fees, fine additions, and balance.
                 </p>
               </div>
             </div>
@@ -911,26 +871,19 @@ export default function TuitionFeesManagement({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-blue-50/50 border border-blue-100">
               <div>
                 <label className="block text-slate-800 font-bold mb-1.5">
-                  Tuition Fee Category
+                  Fee Component
                 </label>
                 <select
                   value={feeComponent}
                   onChange={onComponentChange}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
-                  {feeComponents.length > 0 ? feeComponents.map(component => (
-                    <option key={component.feeType} value={component.feeType}>
-                      {component.feeType} — ₹{Number(component.amount).toLocaleString('en-IN')}
-                    </option>
-                  )) : (
-                    <>
-                      {[1, 2, 3, 4, 5, 6].map(semester => (
-                        <option key={semester} value={`Sem${semester}`}>Semester {semester} Fee</option>
-                      ))}
-                      <option value="Reg">Registration Fee</option>
-                      <option value="FullYear">Full Academic Year</option>
-                    </>
-                  )}
+                  {[1, 2, 3, 4, 5, 6].map(semester => (
+                    <option key={semester} value={`Sem${semester}`}>Semester {semester} Fee</option>
+                  ))}
+                  <option value="Enrollment">Enrollment Fee</option>
+                  <option value="Reg">Registration Fee</option>
+                  <option value="FullYear">Full Academic Year</option>
                 </select>
               </div>
 
@@ -954,8 +907,8 @@ export default function TuitionFeesManagement({
               </div>
             </div>
 
-            {/* ROW 3: Due Date and Tuition Amount */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* ROW 3: Due Date, Base Amount, Uniform Fees, Book Fees, Fine */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
                   <span>Due Date</span>
@@ -973,17 +926,19 @@ export default function TuitionFeesManagement({
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
                   <span>Tuition / Base (₹) <span className="text-rose-500">*</span></span>
-                  <span className="text-[10px] text-emerald-600 font-bold">{feeComponents.length > 0 ? 'Configured' : 'Matrix'}</span>
+                  <span className="text-[10px] text-emerald-600 font-bold">Matrix</span>
                 </label>
                 <input
                   type="number"
                   min="0"
                   value={entryFormData.amount || ''}
-                  readOnly={!isSuperAdmin}
                   onChange={(e) => {
                     const amtVal = e.target.value;
                     const baseAmt = parseFloat(amtVal) || 0;
-                    const total = baseAmt + getTuitionExtras(entryFormData);
+                    const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
+                    const bookNum = parseFloat(entryFormData.bookFee) || 0;
+                    const fineNum = parseFloat(entryFormData.fine) || 0;
+                    const total = baseAmt + uniformNum + bookNum + fineNum;
                     const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
                       ? parseFloat(entryFormData.paidAmount) || 0
                       : total;
@@ -994,32 +949,112 @@ export default function TuitionFeesManagement({
                       balance: String(Math.max(0, total - currentPaid))
                     }));
                   }}
-                  className={`w-full p-2.5 bg-emerald-50/50 border border-emerald-300 rounded-xl text-emerald-950 font-black text-sm focus:border-emerald-500 focus:outline-none shadow-2xs ${!isSuperAdmin ? 'cursor-not-allowed' : ''}`}
+                  className="w-full p-2.5 bg-emerald-50/50 border border-emerald-300 rounded-xl text-emerald-950 font-black text-sm focus:border-emerald-500 focus:outline-none shadow-2xs"
                   placeholder="10000"
                   required
                 />
               </div>
 
-            </div>
+              {/* Uniform Fees Field */}
+              <div>
+                <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+                  <span>Uniform Fees (₹)</span>
+                  <span className="text-[10px] text-purple-600 font-bold">+ Uniform</span>
+                </label>
+                <input
+                  type="number"
+                  value={entryFormData.uniformFee || ''}
+                  onChange={(e) => {
+                    const uniVal = e.target.value;
+                    const uniformNum = parseFloat(uniVal) || 0;
+                    const baseAmt = parseFloat(entryFormData.amount) || 0;
+                    const bookNum = parseFloat(entryFormData.bookFee) || 0;
+                    const fineNum = parseFloat(entryFormData.fine) || 0;
+                    const total = baseAmt + uniformNum + bookNum + fineNum;
+                    const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
+                      ? parseFloat(entryFormData.paidAmount) || 0
+                      : total;
+                    setEntryFormData(prev => ({
+                      ...prev,
+                      uniformFee: uniVal,
+                      totalAmount: String(total),
+                      balance: String(Math.max(0, total - currentPaid))
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-purple-50/40 border border-purple-200 focus:border-purple-400 rounded-xl text-purple-950 font-bold focus:outline-none shadow-2xs"
+                  placeholder="0"
+                />
+                <span className="text-[10px] text-purple-600 mt-1 block font-medium">Blazers, dress kit</span>
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-              {[
-                { field: 'uniformFee', label: 'Uniform Fees (₹)' },
-                { field: 'bookFee', label: 'Book Fees (₹)' },
-                { field: 'fine', label: 'Fine / Late Fee (₹)' }
-              ].map(({ field, label }) => (
-                <div key={field}>
-                  <label className="block text-slate-700 font-bold mb-1.5">{label}</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={entryFormData[field] || '0'}
-                    onChange={(e) => updateTuitionExtra(field, e.target.value)}
-                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs"
-                    placeholder="0"
-                  />
+              {/* Book Fees Field */}
+              <div>
+                <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+                  <span>Book Fees (₹)</span>
+                  <span className="text-[10px] text-blue-600 font-bold">+ Books</span>
+                </label>
+                <input
+                  type="number"
+                  value={entryFormData.bookFee || ''}
+                  onChange={(e) => {
+                    const bkVal = e.target.value;
+                    const bookNum = parseFloat(bkVal) || 0;
+                    const baseAmt = parseFloat(entryFormData.amount) || 0;
+                    const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
+                    const fineNum = parseFloat(entryFormData.fine) || 0;
+                    const total = baseAmt + uniformNum + bookNum + fineNum;
+                    const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
+                      ? parseFloat(entryFormData.paidAmount) || 0
+                      : total;
+                    setEntryFormData(prev => ({
+                      ...prev,
+                      bookFee: bkVal,
+                      totalAmount: String(total),
+                      balance: String(Math.max(0, total - currentPaid))
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-blue-50/40 border border-blue-200 focus:border-blue-400 rounded-xl text-blue-950 font-bold focus:outline-none shadow-2xs"
+                  placeholder="0"
+                />
+                <span className="text-[10px] text-blue-600 mt-1 block font-medium">Textbooks, manuals</span>
+              </div>
+
+              {/* Fine Amount (Auto Added) */}
+              <div>
+                <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+                  <span>Fine (₹)</span>
+                  <span className="text-[10px] text-rose-500 font-bold">+ Fine</span>
+                </label>
+                <input
+                  type="number"
+                  value={entryFormData.fine || ''}
+                  onChange={(e) => {
+                    const fineVal = e.target.value;
+                    const fineNum = parseFloat(fineVal) || 0;
+                    const baseAmt = parseFloat(entryFormData.amount) || 0;
+                    const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
+                    const bookNum = parseFloat(entryFormData.bookFee) || 0;
+                    const total = baseAmt + uniformNum + bookNum + fineNum;
+                    const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
+                      ? parseFloat(entryFormData.paidAmount) || 0
+                      : total;
+                    setEntryFormData(prev => ({
+                      ...prev,
+                      fine: fineVal,
+                      totalAmount: String(total),
+                      balance: String(Math.max(0, total - currentPaid))
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-white border border-rose-200 focus:border-rose-400 rounded-xl text-slate-800 font-bold focus:outline-none shadow-2xs"
+                  placeholder="0"
+                />
+                <div className="mt-1 p-1 bg-rose-50/80 border border-rose-100 rounded-lg flex items-center justify-between text-[10px]">
+                  <span className="text-slate-600 font-medium">Total:</span>
+                  <span className="text-rose-700 font-black">
+                    ₹{((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.uniformFee) || 0) + (parseFloat(entryFormData.bookFee) || 0) + (parseFloat(entryFormData.fine) || 0)).toLocaleString('en-IN')}
+                  </span>
                 </div>
-              ))}
+              </div>
             </div>
 
             {/* ROW 4: Paid Amount, Balance, Payment Mode, Payment Date */}
@@ -1030,7 +1065,10 @@ export default function TuitionFeesManagement({
                   <button
                     type="button"
                     onClick={() => {
-                      const total = Number(entryFormData.totalAmount) || Number(entryFormData.amount) || 0;
+                      const total = (parseFloat(entryFormData.amount) || 0) +
+                        (parseFloat(entryFormData.uniformFee) || 0) +
+                        (parseFloat(entryFormData.bookFee) || 0) +
+                        (parseFloat(entryFormData.fine) || 0);
                       setEntryFormData(prev => ({
                         ...prev,
                         paidAmount: String(total),
@@ -1039,7 +1077,7 @@ export default function TuitionFeesManagement({
                     }}
                     className="text-[10px] text-emerald-600 hover:text-emerald-800 font-bold cursor-pointer"
                   >
-                    Pay Full (₹{(Number(entryFormData.totalAmount) || Number(entryFormData.amount) || 0).toLocaleString('en-IN')})
+                    Pay Full (₹{((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.uniformFee) || 0) + (parseFloat(entryFormData.bookFee) || 0) + (parseFloat(entryFormData.fine) || 0)).toLocaleString('en-IN')})
                   </button>
                 </label>
                 <input
@@ -1047,7 +1085,10 @@ export default function TuitionFeesManagement({
                   value={entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : (entryFormData.amount || '')}
                   onChange={(e) => {
                     const paid = e.target.value;
-                    const total = Number(entryFormData.totalAmount) || Number(entryFormData.amount) || 0;
+                    const total = (parseFloat(entryFormData.amount) || 0) +
+                      (parseFloat(entryFormData.uniformFee) || 0) +
+                      (parseFloat(entryFormData.bookFee) || 0) +
+                      (parseFloat(entryFormData.fine) || 0);
                     const paidVal = paid === '' ? 0 : parseFloat(paid) || 0;
                     const bal = Math.max(0, total - paidVal);
                     setEntryFormData(prev => ({
@@ -1072,13 +1113,13 @@ export default function TuitionFeesManagement({
                   value={
                     entryFormData.balance !== undefined
                       ? entryFormData.balance
-                      : String(Math.max(0, (Number(entryFormData.totalAmount) || Number(entryFormData.amount) || 0) - (parseFloat(entryFormData.paidAmount) || 0)))
+                      : String(Math.max(0, ((parseFloat(entryFormData.amount) || 0) + (parseFloat(entryFormData.uniformFee) || 0) + (parseFloat(entryFormData.bookFee) || 0) + (parseFloat(entryFormData.fine) || 0)) - (parseFloat(entryFormData.paidAmount) || 0)))
                   }
                   readOnly
                   className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 font-black shadow-2xs cursor-not-allowed"
                   placeholder="0"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Total fees − Paid</p>
+                <p className="text-[10px] text-slate-400 mt-1">Total (Base + Uniform + Book + Fine) − Paid</p>
               </div>
 
               <div>
@@ -1115,12 +1156,13 @@ export default function TuitionFeesManagement({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-700 font-bold mb-1.5">Receipt No. (optional)</label>
+                <label className="block text-slate-700 font-bold mb-1.5">Receipt No.</label>
                 <input
                   type="text"
                   value={entryFormData.receiptNo || ''}
                   onChange={(e) => setEntryFormData({ ...entryFormData, receiptNo: e.target.value })}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-medium focus:border-blue-500 focus:outline-none shadow-2xs"
+                  placeholder="REC-TUI-1001"
                 />
               </div>
 

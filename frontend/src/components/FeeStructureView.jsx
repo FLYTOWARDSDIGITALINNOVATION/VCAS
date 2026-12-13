@@ -48,8 +48,10 @@ export const getClusterSemFee = (cluster = {}, semesterNum = 1) => {
 };
 
 export const getClusterProgramTotal = (cluster = {}) => {
+  const enroll1 = Number(cluster?.enroll1Fee ?? 0) || 0;
+  const enroll2 = Number(cluster?.enroll2Fee ?? 0) || 0;
   const reg = Number(cluster?.registrationFee ?? 0) || 0;
-  return reg + PROGRAM_SEMESTERS.reduce((sum, s) => sum + getClusterSemFee(cluster, s.num), 0);
+  return enroll1 + enroll2 + reg + PROGRAM_SEMESTERS.reduce((sum, s) => sum + getClusterSemFee(cluster, s.num), 0);
 };
 
 export const UG_FEE_STRUCTURE = [
@@ -57,6 +59,8 @@ export const UG_FEE_STRUCTURE = [
     cluster: 'B.Com',
     departments: ['B.Com'],
     deptNames: ['Bachelor of Commerce (B.Com)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -75,6 +79,8 @@ export const UG_FEE_STRUCTURE = [
     cluster: 'BBA',
     departments: ['BBA'],
     deptNames: ['Bachelor of Business Administration (BBA)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 7000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -93,6 +99,8 @@ export const UG_FEE_STRUCTURE = [
     cluster: 'CS',
     departments: ['CS'],
     deptNames: ['B.Sc Computer Science (CS)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -111,6 +119,8 @@ export const UG_FEE_STRUCTURE = [
     cluster: 'AI',
     departments: ['AI'],
     deptNames: ['B.Sc Artificial Intelligence (AI)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -129,6 +139,8 @@ export const UG_FEE_STRUCTURE = [
     cluster: 'CFS',
     departments: ['CFS'],
     deptNames: ['B.Sc Criminology & Forensic Science (CFS)'],
+    enroll1Fee: 0,
+    enroll2Fee: 0,
     registrationFee: 8000,
     sem1Fee: 10000,
     sem2Fee: 10000,
@@ -181,6 +193,8 @@ export const getDepartmentFixedFee = (deptOrCourse) => {
       cluster: departmentCode,
       departments: [departmentCode],
       deptNames: [departmentCode === 'BM' ? 'B.Sc Microbiology (BM)' : 'B.Sc Physical Education (BE)'],
+      enroll1Fee: 0,
+      enroll2Fee: 0,
       registrationFee: 8000,
       sem1Fee: 10000,
       sem2Fee: 10000,
@@ -573,6 +587,8 @@ export default function FeeStructureView({ user }) {
       normalizeDepartmentCodeKey(department) === calculatorDeptKey
     )
   ) || getDepartmentFixedFee(calcDept);
+  const enroll1Fee = Number(currentCluster.enroll1Fee ?? currentCluster.enrollmentFee ?? 0);
+  const enroll2Fee = Number(currentCluster.enroll2Fee ?? 0);
   const registrationFee = Number(currentCluster.registrationFee ?? 7000);
   const currentSlab = scholarships.find(s => s.id === calcScholarship);
   const selectedSemester = Number(calcSemester);
@@ -608,8 +624,10 @@ export default function FeeStructureView({ user }) {
     return { semester, base, payable };
   });
   const totalSavings = semesterAmounts.reduce((sum, item) => sum + item.base - item.payable, 0);
+  const periodEnroll1 = activeSemesters.includes(1) ? enroll1Fee : 0;
+  const periodEnroll2 = activeSemesters.includes(1) ? enroll2Fee : 0;
   const periodReg = activeSemesters.includes(1) ? registrationFee : 0;
-  const periodTotalPayable = periodReg + semesterAmounts.reduce((sum, item) => sum + item.payable, 0);
+  const periodTotalPayable = periodEnroll1 + periodEnroll2 + periodReg + semesterAmounts.reduce((sum, item) => sum + item.payable, 0);
   const periodLabel = calcPeriod === 'year'
     ? `Academic Year ${yearFirstSemester}-${yearFirstSemester + 1}`
     : `Semester ${selectedSemester}`;
@@ -660,7 +678,15 @@ export default function FeeStructureView({ user }) {
         <div class="sec-title">Fee Breakdown Quotation</div>
         <div class="quote-box">
           <div class="quote-row">
-            <span>Registration Fee (Initial Enrollment)</span>
+            <span>Enrollment Fee 1</span>
+            <strong>₹${periodEnroll1.toLocaleString()}</strong>
+          </div>
+          <div class="quote-row">
+            <span>Enrollment Fee 2</span>
+            <strong>₹${periodEnroll2.toLocaleString()}</strong>
+          </div>
+          <div class="quote-row">
+            <span>Registration Fee</span>
             <strong>₹${periodReg.toLocaleString()}</strong>
           </div>
           ${semesterAmounts.map(item => `
@@ -684,7 +710,9 @@ export default function FeeStructureView({ user }) {
           <thead>
             <tr>
               <th>Department</th>
-              <th>Reg. Fee</th>
+              <th>Enrollment Fee 1</th>
+              <th>Enrollment Fee 2</th>
+              <th>Registration Fee</th>
               ${PROGRAM_SEMESTERS.map(s => `<th>Sem ${s.roman}</th>`).join('')}
               <th>Yr 1 Annual</th>
               <th>6-Sem Total</th>
@@ -694,6 +722,8 @@ export default function FeeStructureView({ user }) {
             ${clusters.map(c => `
               <tr>
                 <td><strong>${(c.departments || [c.cluster]).join(', ')}</strong></td>
+                <td>₹${Number(c.enroll1Fee || c.enrollmentFee || 0).toLocaleString()}</td>
+                <td>₹${Number(c.enroll2Fee || 0).toLocaleString()}</td>
                 <td>₹${Number(c.registrationFee || 0).toLocaleString()}</td>
                 ${PROGRAM_SEMESTERS.map(s => `<td>₹${getClusterSemFee(c, s.num).toLocaleString()}</td>`).join('')}
                 <td><strong>₹${Number(c.totalAnnualFee || 0).toLocaleString()}</strong></td>
@@ -822,7 +852,7 @@ export default function FeeStructureView({ user }) {
               <Building2 className="w-5 h-5 text-blue-600" />
               <span>UG Departments Fee Schedule (6 Semesters)</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">Approved registration and semester I–VI fee distribution</p>
+            <p className="text-xs text-slate-500 mt-0.5">Approved enrollment, registration, and semester I–VI fee distribution</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
@@ -867,10 +897,18 @@ export default function FeeStructureView({ user }) {
                     ))}
                   </div>
 
-                  {/* Registration + 6 Semesters Fee Breakdown Grid */}
+                  {/* Enrollment, registration, and semester fee breakdown */}
                   <div className="space-y-2.5 pt-3 border-t border-slate-100 text-center">
                     <div className="p-2.5 rounded-2xl bg-blue-50/70 border border-blue-100 flex items-center justify-between px-4">
-                      <span className="text-[10px] font-bold text-blue-700 uppercase">Registration Fee</span>
+                      <span className="text-[10px] font-bold text-blue-700 uppercase">Enrollment Fee 1</span>
+                      <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.enroll1Fee ?? cluster.enrollmentFee ?? 0).toLocaleString()}</span>
+                    </div>
+                    <div className="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center justify-between px-4">
+                      <span className="text-[10px] font-bold text-indigo-700 uppercase">Enrollment Fee 2</span>
+                      <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.enroll2Fee || 0).toLocaleString()}</span>
+                    </div>
+                    <div className="p-2.5 rounded-2xl bg-violet-50/70 border border-violet-100 flex items-center justify-between px-4">
+                      <span className="text-[10px] font-bold text-indigo-700 uppercase">Registration Fee</span>
                       <span className="text-sm font-extrabold text-slate-900 font-mono">₹{Number(cluster.registrationFee || 0).toLocaleString()}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
@@ -1165,6 +1203,18 @@ export default function FeeStructureView({ user }) {
           </div>
 
           <div className="space-y-2.5 text-xs">
+            {periodEnroll1 > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Enrollment Fee 1:</span>
+                <span className="font-bold text-slate-900 font-mono">₹{periodEnroll1.toLocaleString()}</span>
+              </div>
+            )}
+            {periodEnroll2 > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Enrollment Fee 2:</span>
+                <span className="font-bold text-slate-900 font-mono">₹{periodEnroll2.toLocaleString()}</span>
+              </div>
+            )}
             {periodReg > 0 && (
               <div className="flex justify-between text-slate-600">
                 <span>Registration Fee:</span>
@@ -1339,10 +1389,12 @@ export default function FeeStructureView({ user }) {
 
                 <div className="grid grid-cols-1 gap-4">
                   {editClusters.map((cluster, cIdx) => {
+                    const enroll1 = Number(cluster.enroll1Fee ?? cluster.enrollmentFee) || 0;
+                    const enroll2 = Number(cluster.enroll2Fee) || 0;
                     const reg = Number(cluster.registrationFee) || 0;
                     const s1 = getClusterSemFee(cluster, 1);
                     const s2 = getClusterSemFee(cluster, 2);
-                    const totalAnnual = reg + s1 + s2;
+                    const totalAnnual = enroll1 + enroll2 + reg + s1 + s2;
                     const totalProgram = getClusterProgramTotal(cluster);
 
                     const updateClusterFee = (field, rawValue) => {
@@ -1350,10 +1402,12 @@ export default function FeeStructureView({ user }) {
                       setEditClusters(prev => {
                         const copy = [...prev];
                         const updated = { ...copy[cIdx], [field]: val };
+                        const nextEnroll1 = Number(updated.enroll1Fee) || 0;
+                        const nextEnroll2 = Number(updated.enroll2Fee) || 0;
                         const nextReg = Number(updated.registrationFee) || 0;
                         const nextS1 = getClusterSemFee(updated, 1);
                         const nextS2 = getClusterSemFee(updated, 2);
-                        updated.totalAnnualFee = nextReg + nextS1 + nextS2;
+                        updated.totalAnnualFee = nextEnroll1 + nextEnroll2 + nextReg + nextS1 + nextS2;
                         updated.totalProgramFee = getClusterProgramTotal(updated);
                         copy[cIdx] = updated;
                         return copy;
@@ -1378,6 +1432,26 @@ export default function FeeStructureView({ user }) {
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Enrollment Fee 1 (₹)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={cluster.enroll1Fee ?? cluster.enrollmentFee ?? 0}
+                              onChange={(e) => updateClusterFee('enroll1Fee', e.target.value)}
+                              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Enrollment Fee 2 (₹)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={cluster.enroll2Fee ?? 0}
+                              onChange={(e) => updateClusterFee('enroll2Fee', e.target.value)}
+                              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 font-mono"
+                            />
+                          </div>
                           <div>
                             <label className="block text-[11px] font-bold text-slate-600 mb-1">Registration Fee (₹)</label>
                             <input

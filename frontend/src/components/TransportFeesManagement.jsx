@@ -903,7 +903,7 @@ export default function TransportFeesManagement({
               </span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Live list of all students with transport collections recorded, route details, fuel usage, and mileage.
+              Live list of all students with transport collections recorded and route details.
             </p>
           </div>
 
@@ -997,15 +997,13 @@ export default function TransportFeesManagement({
           </div>
         ) : (
           <div className="max-h-[70vh] overflow-auto">
-            <table className="w-full min-w-[1450px] text-left text-xs">
+            <table className="w-full min-w-[1200px] text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 text-[11px]">
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Student Name</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Roll No</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Course</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Fee Components</th>
-                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Daily Petrol</th>
-                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Mileage</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Base Amount</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Total Payable</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Paid Amount</th>
@@ -1057,16 +1055,6 @@ export default function TransportFeesManagement({
                         ) : (
                           <span className="text-[10px] text-slate-400">{r.routeStop || 'Transport Fees'}</span>
                         )}
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-bold text-[11px] border border-emerald-200/60">
-                          {r.dailyPetrol || '18 L / day'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-bold text-[11px] border border-blue-200/60">
-                          {r.mileage || '12.5 km/l'}
-                        </span>
                       </td>
                       <td className="py-3 px-3 text-right font-semibold text-slate-800">₹{baseVal.toLocaleString('en-IN')}</td>
                       <td className="py-3 px-3 text-right font-black text-slate-900">₹{totalVal.toLocaleString('en-IN')}</td>
