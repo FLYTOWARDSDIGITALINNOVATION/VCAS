@@ -24,9 +24,10 @@ import {
   Edit2,
   X
 } from 'lucide-react';
-import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
+import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, hasScholarship } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 import { isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
 
 const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
@@ -217,6 +218,7 @@ export default function MiscellaneousFeesManagement({
   const [tableYearFilter, setTableYearFilter] = useState('All');
   const [tableSemFilter, setTableSemFilter] = useState('All');
   const [tableBatchFilter, setTableBatchFilter] = useState('All');
+  const [tableScholarshipFilter, setTableScholarshipFilter] = useState('All');
   const [viewRecord, setViewRecord] = useState(null);
   const [editingMiscRecord, setEditingMiscRecord] = useState(null);
   const [editMiscItems, setEditMiscItems] = useState([]);
@@ -581,6 +583,7 @@ export default function MiscellaneousFeesManagement({
       setEntryFormData(prev => ({
         ...prev,
         studentName: '',
+        regNo: '',
         rollNo: '',
         studentKey: '',
         studentMongoId: ''
@@ -589,7 +592,7 @@ export default function MiscellaneousFeesManagement({
     }
 
     const found = (studentOptions || []).find(s =>
-      s.mongoId === selectedKey || s._id === selectedKey || s.rollNo === selectedKey || s.id === selectedKey || s.name === selectedKey
+      s.mongoId === selectedKey || s._id === selectedKey || s.regNo === selectedKey || s.rollNo === selectedKey || s.id === selectedKey || s.name === selectedKey
     );
 
     if (found) {
@@ -611,6 +614,7 @@ export default function MiscellaneousFeesManagement({
         feeType: 'Miscellaneous Fees',
         miscFeeName: activeFeeName,
         studentName: found.name,
+        regNo: found.regNo || found.registerNumber || found.studentId || found.admNo || found.rollNo || found.id,
         rollNo: found.rollNo || found.id,
         studentKey: found.mongoId || found._id || found.rollNo || found.id,
         studentMongoId: found.mongoId || found._id || '',
@@ -618,6 +622,7 @@ export default function MiscellaneousFeesManagement({
         department: departmentValue,
         batch: studentBatch,
         year: found.year || prev.year || 'I',
+        sem: getStudentSemester(found),
         academicYear: found.academicYear || prev.academicYear || '2024 - 2025',
         amount: String(baseAmt),
         totalAmount: String(total),
@@ -654,6 +659,7 @@ export default function MiscellaneousFeesManagement({
     const term = studentSearchTerm.toLowerCase();
     return (
       (s.name && s.name.toLowerCase().includes(term)) ||
+      (s.regNo && s.regNo.toLowerCase().includes(term)) ||
       (s.rollNo && s.rollNo.toLowerCase().includes(term)) ||
       (s.id && s.id.toLowerCase().includes(term)) ||
       (s.course && s.course.toLowerCase().includes(term))
@@ -668,6 +674,7 @@ export default function MiscellaneousFeesManagement({
     const totalVal = String(r.feeBreakdown?.misc?.total || r.totalFee || '');
     const matchesSearch = !term || (
       (r.name && r.name.toLowerCase().includes(term)) ||
+      (r.regNo && r.regNo.toLowerCase().includes(term)) ||
       (r.rollNo && r.rollNo.toLowerCase().includes(term)) ||
       (r.id && r.id.toLowerCase().includes(term)) ||
       (r.course && r.course.toLowerCase().includes(term)) ||
@@ -685,7 +692,10 @@ export default function MiscellaneousFeesManagement({
       const rDept = String(r.department || '').trim();
       matchesDept = departmentMatches(rDept, fDept) || departmentMatches(rCourse, fDept);
     }
-    return matchesSearch && matchesDept;
+    const scholarshipApplied = hasScholarship(r);
+    const matchesScholarship = tableScholarshipFilter === 'All' ||
+      (tableScholarshipFilter === 'Applied' ? scholarshipApplied : !scholarshipApplied);
+    return matchesSearch && matchesDept && matchesScholarship;
   });
 
   const handleDownloadReceipt = (r) => {
@@ -743,6 +753,7 @@ export default function MiscellaneousFeesManagement({
             .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 8px; }
             .sign-box { text-align: center; min-width: 90px; }
             .sign-line { border-top: 1px dashed #0f172a; margin-top: 18px; padding-top: 3px; font-size: 8px; font-weight: bold; color: #475569; }
+            ${A6_RECEIPT_PRINT_STYLES}
           </style>
         </head>
         <body>
@@ -1010,8 +1021,8 @@ export default function MiscellaneousFeesManagement({
         </div>
 
         <form onSubmit={handleSaveEntrySubmit} className="space-y-6 text-xs">
-          {/* ROW 1: Student, Roll No., Department, Year, Batch */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* ROW 1: Student, Reg No., Department, Year, Sem, Batch */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-slate-800 font-bold">
@@ -1031,7 +1042,7 @@ export default function MiscellaneousFeesManagement({
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 z-10 pointer-events-none" />
                   <input
                     type="text"
-                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or roll no… (${(studentOptions || []).length} students)`}
+                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or reg no… (${(studentOptions || []).length} students)`}
                     value={studentSearchTerm}
                     onChange={(e) => { setStudentSearchTerm(e.target.value); }}
                     onFocus={(e) => { if (!studentSearchTerm && entryFormData.studentName) e.target.placeholder = 'Type to search…'; }}
@@ -1054,11 +1065,11 @@ export default function MiscellaneousFeesManagement({
                           <button
                             key={s.mongoId || s._id || idx}
                             type="button"
-                            onMouseDown={(e) => { e.preventDefault(); handleStudentSelect(s.mongoId || s._id || s.rollNo || s.id); setStudentSearchTerm(''); }}
+                            onMouseDown={(e) => { e.preventDefault(); handleStudentSelect(s.mongoId || s._id || s.regNo || s.rollNo || s.id); setStudentSearchTerm(''); }}
                             className="w-full text-left px-3 py-2 hover:bg-blue-50 text-[11px] border-b border-slate-100 last:border-0 cursor-pointer"
                           >
                             <span className="font-bold text-slate-800">{s.name}</span>
-                            <span className="text-slate-500 ml-1">({s.rollNo || s.id})</span>
+                            <span className="text-slate-500 ml-1">({s.regNo || s.registerNumber || s.studentId || s.rollNo || s.id})</span>
                             <span className="text-slate-400 ml-1">• {s.course}</span>
                           </button>
                         ))
@@ -1069,12 +1080,12 @@ export default function MiscellaneousFeesManagement({
                   {!studentSearchTerm && entryFormData.studentName && (
                     <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded-lg">
                       <span className="text-[11px] font-bold text-blue-800">{entryFormData.studentName}</span>
-                      <span className="text-[10px] text-blue-500">({entryFormData.rollNo})</span>
+                      <span className="text-[10px] text-blue-500">({entryFormData.regNo})</span>
                       <button type="button" onClick={() => { handleStudentSelect(''); setStudentSearchTerm(''); }} className="ml-auto text-blue-400 hover:text-red-500 text-xs font-bold">✕</button>
                     </div>
                   )}
                   {!studentSearchTerm && !entryFormData.studentName && (
-                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or roll number to search all {(studentOptions || []).length} students</div>
+                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or registration number to search all {(studentOptions||[]).length} students</div>
                   )}
                 </div>
               ) : (
@@ -1091,12 +1102,12 @@ export default function MiscellaneousFeesManagement({
 
             <div>
               <label className="block text-slate-700 font-bold mb-1.5">
-                Roll No. <span className="text-rose-500">*</span>
+                Reg No. <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
-                value={entryFormData.rollNo}
-                onChange={(e) => setEntryFormData({ ...entryFormData, rollNo: e.target.value })}
+                value={entryFormData.regNo || ''}
+                onChange={(e) => setEntryFormData({ ...entryFormData, regNo: e.target.value })}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs"
                 placeholder="Auto-filled"
                 required
@@ -1146,6 +1157,19 @@ export default function MiscellaneousFeesManagement({
                 <option value="I">I Year</option>
                 <option value="II">II Year</option>
                 <option value="III">III Year</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1.5">Sem <span className="text-rose-500">*</span></label>
+              <select
+                value={entryFormData.sem || '1st Sem'}
+                onChange={(e) => setEntryFormData({ ...entryFormData, sem: e.target.value })}
+                className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
+              >
+                {['1st', '2nd', '3rd', '4th', '5th', '6th'].map(label => (
+                  <option key={label} value={`${label} Sem`}>{label} Sem</option>
+                ))}
               </select>
             </div>
 
@@ -1277,6 +1301,7 @@ export default function MiscellaneousFeesManagement({
               </label>
               <input
                 type="number"
+                onWheel={(event) => event.currentTarget.blur()}
                 value={entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : (entryFormData.amount || '')}
                 onChange={(e) => {
                   const paid = e.target.value;
@@ -1389,14 +1414,24 @@ export default function MiscellaneousFeesManagement({
             <h3 className="text-base font-bold text-slate-900">Miscellaneous Fee Records</h3>
             <p className="text-xs text-slate-500">Student collections for Lab, Library, Sports & other special fees.</p>
           </div>
-          <div className="w-full sm:w-64">
+          <div className="flex items-center gap-2">
             <input
               type="text"
               placeholder="Search records..."
               value={tableSearchTerm}
               onChange={(e) => setTableSearchTerm(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+              className="w-full sm:w-64 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
             />
+            <select
+              value={tableScholarshipFilter}
+              onChange={(e) => setTableScholarshipFilter(e.target.value)}
+              aria-label="Filter miscellaneous fee records by scholarship application"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="All">All Scholarships</option>
+              <option value="Applied">Applied</option>
+              <option value="Not Applied">Not Applied</option>
+            </select>
           </div>
         </div>
 
@@ -1405,7 +1440,8 @@ export default function MiscellaneousFeesManagement({
             <thead>
               <tr className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
                 <th className="sticky top-0 z-10 bg-slate-50 p-3">Student</th>
-                <th className="sticky top-0 z-10 bg-slate-50 p-3">Roll No</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Year</th>
+                <th className="sticky top-0 z-10 bg-slate-50 p-3">Sem</th>
                 <th className="sticky top-0 z-10 bg-slate-50 p-3">Course</th>
                 <th className="sticky top-0 z-10 bg-slate-50 p-3">Fee Type</th>
                 <th className="sticky top-0 z-10 bg-slate-50 p-3">Paid (₹)</th>
@@ -1451,8 +1487,12 @@ export default function MiscellaneousFeesManagement({
                   const fName = mData.name || r.miscFeeName || (r.feeType === 'Miscellaneous Fees' ? (r.miscFeeName || 'Lab Fees') : 'Miscellaneous Fees');
                   return (
                     <tr key={idx} className="hover:bg-slate-50/80">
-                      <td className="p-3 font-bold text-slate-900">{r.name}</td>
-                      <td className="p-3 text-slate-600">{r.rollNo || r.id}</td>
+                      <td className="p-3 font-bold text-slate-900">
+                        {r.name}
+                        <span className="block text-[10px] font-normal text-slate-400">{r.regNo || r.registerNumber || r.studentId || r.id}</span>
+                      </td>
+                      <td className="p-3 text-slate-600">{r.year || '—'}</td>
+                      <td className="p-3 text-slate-600">{getStudentSemester(r)}</td>
                       <td className="p-3 text-slate-600">{r.course}</td>
                       <td className="p-3 font-bold text-cyan-700">
                         {displayedItems.length > 0 ? (
@@ -1574,7 +1614,7 @@ export default function MiscellaneousFeesManagement({
             {/* Student Info */}
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
               <div><span className="text-slate-500 font-medium">Student: </span><span className="font-bold text-slate-800">{viewRecord.name}</span></div>
-              <div><span className="text-slate-500 font-medium">Roll No: </span><span className="font-bold text-slate-800">{viewRecord.rollNo || viewRecord.id}</span></div>
+              <div><span className="text-slate-500 font-medium">Reg No: </span><span className="font-bold text-slate-800">{viewRecord.regNo || viewRecord.registerNumber || viewRecord.studentId || viewRecord.id}</span></div>
               <div><span className="text-slate-500 font-medium">Course: </span><span className="font-bold text-slate-800">{viewRecord.course}</span></div>
               <div><span className="text-slate-500 font-medium">Dept: </span><span className="font-bold text-slate-800">{viewRecord.department || viewRecord.course}</span></div>
               {viewRecord.receiptNo && (

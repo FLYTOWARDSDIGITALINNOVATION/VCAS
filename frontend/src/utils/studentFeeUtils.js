@@ -48,6 +48,35 @@ export function getStudentBatch(student = {}) {
   return '';
 }
 
+export function getStudentSemester(student = {}) {
+  const rawSemester = String(student.sem || student.semester || '').trim();
+  const romanValues = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6 };
+  const ordinalValues = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 };
+  const semesterText = rawSemester.toLowerCase();
+  const semesterMatch = semesterText.match(/\d+/);
+  const semesterWord = Object.keys(ordinalValues).find(word => semesterText.includes(word));
+  const romanSemester = semesterText.replace(/semester|sem/g, '').trim();
+  let semesterNumber = semesterMatch
+    ? Number(semesterMatch[0])
+    : (ordinalValues[semesterWord] || romanValues[romanSemester]);
+
+  if (!semesterNumber) {
+    const rawYear = String(student.year || student.academicYearNum || '').toLowerCase();
+    const yearMatch = rawYear.match(/\d+/);
+    const yearWord = Object.keys(ordinalValues).find(word => rawYear.includes(word));
+    const romanYear = rawYear.replace(/year/g, '').trim();
+    const yearNumber = yearMatch
+      ? Number(yearMatch[0])
+      : (ordinalValues[yearWord] || romanValues[romanYear] || 1);
+    semesterNumber = yearNumber * 2 - 1;
+  }
+
+  const ordinalLabels = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+  return semesterNumber >= 1 && semesterNumber <= ordinalLabels.length
+    ? `${ordinalLabels[semesterNumber - 1]} Sem`
+    : rawSemester || '1st Sem';
+}
+
 // ── Fee section helpers ─────────────────────────────────────────────
 // Fee payments can be stored either on a section (feeBreakdown.tuition.paid)
 // or only on the record itself (paidFee). Older/edited records sometimes have
@@ -59,6 +88,11 @@ const toAmount = (value) => {
   const num = Number(value);
   return Number.isFinite(num) && num > 0 ? num : 0;
 };
+
+export function hasScholarship(record = {}) {
+  return Number(record.scholarshipAmount || 0) > 0 ||
+    Number(record.scholarshipMarks || 0) + Number(record.scholarshipOthers || 0) > 0;
+}
 
 export function getFeeSectionKeyFromType(feeType = '') {
   const type = String(feeType || '').toLowerCase();

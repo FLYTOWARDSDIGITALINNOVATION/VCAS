@@ -2,8 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
 import { FileText, Save, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
-import { getStudentBatch, getSectionFeeAmounts } from '../utils/studentFeeUtils';
+import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, hasScholarship } from '../utils/studentFeeUtils';
 import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
 import FeeComponentsManager from './FeeComponentsManager';
 
 export default function ExamFeesManagement({
@@ -24,6 +25,7 @@ export default function ExamFeesManagement({
   const [tableYearFilter, setTableYearFilter] = useState('All');
   const [tableSemFilter, setTableSemFilter] = useState('All');
   const [tableBatchFilter, setTableBatchFilter] = useState('All');
+  const [tableScholarshipFilter, setTableScholarshipFilter] = useState('All');
 
   // Fetch only admin-added departments
   useEffect(() => {
@@ -88,6 +90,7 @@ export default function ExamFeesManagement({
       setEntryFormData(prev => ({
         ...prev,
         studentName: '',
+        regNo: '',
         rollNo: '',
         studentKey: '',
         studentMongoId: ''
@@ -96,7 +99,7 @@ export default function ExamFeesManagement({
     }
 
     const found = (studentOptions || []).find(s =>
-      s.mongoId === selectedKey || s._id === selectedKey || s.rollNo === selectedKey || s.id === selectedKey || s.name === selectedKey
+      s.mongoId === selectedKey || s._id === selectedKey || s.regNo === selectedKey || s.rollNo === selectedKey || s.id === selectedKey || s.name === selectedKey
     );
 
     if (found) {
@@ -131,6 +134,7 @@ export default function ExamFeesManagement({
       setEntryFormData(prev => ({
         ...prev,
         studentName: found.name,
+        regNo: found.regNo || found.registerNumber || found.studentId || found.admNo || found.rollNo || found.id,
         rollNo: found.rollNo || found.id,
         studentKey: found.mongoId || found._id || found.rollNo || found.id,
         studentMongoId: found.mongoId || found._id || '',
@@ -138,6 +142,7 @@ export default function ExamFeesManagement({
         department: departmentValue,
         batch: studentBatch,
         year: found.year || prev.year || 'I',
+        sem: getStudentSemester(found),
         academicYear: found.academicYear || prev.academicYear || '2024 - 2025',
         amount: prev.amount || '5000',
         totalAmount: String(total),
@@ -216,6 +221,7 @@ export default function ExamFeesManagement({
     const term = studentSearchTerm.toLowerCase();
     return (
       (s.name && s.name.toLowerCase().includes(term)) ||
+      (s.regNo && s.regNo.toLowerCase().includes(term)) ||
       (s.rollNo && s.rollNo.toLowerCase().includes(term)) ||
       (s.id && s.id.toLowerCase().includes(term)) ||
       (s.course && s.course.toLowerCase().includes(term))
@@ -227,6 +233,7 @@ export default function ExamFeesManagement({
     const term = (tableSearchTerm || '').toLowerCase().trim();
     const matchesSearch = !term || (
       (r.name && r.name.toLowerCase().includes(term)) ||
+      (r.regNo && r.regNo.toLowerCase().includes(term)) ||
       (r.rollNo && r.rollNo.toLowerCase().includes(term)) ||
       (r.id && r.id.toLowerCase().includes(term)) ||
       (r.course && r.course.toLowerCase().includes(term)) ||
@@ -266,7 +273,10 @@ export default function ExamFeesManagement({
     const matchesYear = tableYearFilter === 'All' || parseYearNum(r.year) === parseYearNum(tableYearFilter);
     const matchesSem = tableSemFilter === 'All' || parseSemNum(r.sem || r.semester || (r.year ? (parseYearNum(r.year) * 2 - 1) : 1)) === parseSemNum(tableSemFilter);
     const matchesBatch = tableBatchFilter === 'All' || String(r.batch || r.academicYear || '').toLowerCase().includes(tableBatchFilter.toLowerCase());
-    return matchesSearch && matchesDept && matchesYear && matchesSem && matchesBatch;
+    const scholarshipApplied = hasScholarship(r);
+    const matchesScholarship = tableScholarshipFilter === 'All' ||
+      (tableScholarshipFilter === 'Applied' ? scholarshipApplied : !scholarshipApplied);
+    return matchesSearch && matchesDept && matchesYear && matchesSem && matchesBatch && matchesScholarship;
   });
 
   const handleDownloadReceipt = (r) => {
@@ -360,6 +370,7 @@ export default function ExamFeesManagement({
             .sign-box { text-align: center; min-width: 90px; }
             .sign-line { border-top: 1px dashed #0f172a; margin-top: 18px; padding-top: 3px; font-size: 8px; font-weight: bold; color: #475569; }
             .note { text-align: center; font-size: 7px; color: #94a3b8; font-style: italic; margin-top: 10px; }
+            ${A6_RECEIPT_PRINT_STYLES}
           </style>
         </head>
         <body>
@@ -469,8 +480,8 @@ export default function ExamFeesManagement({
         {/* Form */}
         <form onSubmit={handleSaveEntrySubmit} className="space-y-6 text-xs">
 
-          {/* ROW 1: Student, Roll No., Department, Year, Batch */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* ROW 1: Student, Reg No., Department, Year, Sem, Batch */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
 
             {/* Student Dropdown */}
             <div>
@@ -492,7 +503,7 @@ export default function ExamFeesManagement({
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 z-10 pointer-events-none" />
                   <input
                     type="text"
-                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or roll no… (${(studentOptions||[]).length} students)`}
+                    placeholder={entryFormData.studentName ? entryFormData.studentName : `Search by name or reg no… (${(studentOptions||[]).length} students)`}
                     value={studentSearchTerm}
                     onChange={(e) => { setStudentSearchTerm(e.target.value); }}
                     className="w-full pl-8 pr-7 py-2 bg-white border border-blue-300 rounded-xl text-slate-800 text-[11px] placeholder-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs"
@@ -515,11 +526,11 @@ export default function ExamFeesManagement({
                           <button
                             key={s.mongoId || s._id || idx}
                             type="button"
-                            onMouseDown={(e) => { e.preventDefault(); handleStudentSelect(s.mongoId || s._id || s.rollNo || s.id); setStudentSearchTerm(''); }}
+                            onMouseDown={(e) => { e.preventDefault(); handleStudentSelect(s.mongoId || s._id || s.regNo || s.rollNo || s.id); setStudentSearchTerm(''); }}
                             className="w-full text-left px-3 py-2 hover:bg-blue-50 text-[11px] border-b border-slate-100 last:border-0 cursor-pointer"
                           >
                             <span className="font-bold text-slate-800">{s.name}</span>
-                            <span className="text-slate-500 ml-1">({s.rollNo || s.id})</span>
+                            <span className="text-slate-500 ml-1">({s.regNo || s.registerNumber || s.studentId || s.rollNo || s.id})</span>
                             <span className="text-slate-400 ml-1">• {s.course}</span>
                           </button>
                         ))
@@ -530,12 +541,12 @@ export default function ExamFeesManagement({
                   {!studentSearchTerm && entryFormData.studentName && (
                     <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded-lg">
                       <span className="text-[11px] font-bold text-blue-800">{entryFormData.studentName}</span>
-                      <span className="text-[10px] text-blue-500">({entryFormData.rollNo})</span>
+                      <span className="text-[10px] text-blue-500">({entryFormData.regNo})</span>
                       <button type="button" onClick={() => { handleStudentSelect(''); setStudentSearchTerm(''); }} className="ml-auto text-blue-400 hover:text-red-500 text-xs font-bold">✕</button>
                     </div>
                   )}
                   {!studentSearchTerm && !entryFormData.studentName && (
-                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or roll number to search all {(studentOptions||[]).length} students</div>
+                    <div className="mt-1 text-[10px] text-slate-400 pl-1">Type a name or registration number to search all {(studentOptions||[]).length} students</div>
                   )}
                 </div>
               ) : (
@@ -550,15 +561,15 @@ export default function ExamFeesManagement({
               )}
             </div>
 
-            {/* Roll No */}
+            {/* Registration No */}
             <div>
               <label className="block text-slate-700 font-bold mb-1.5">
-                Roll No. <span className="text-rose-500">*</span>
+                Reg No. <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
-                value={entryFormData.rollNo}
-                onChange={(e) => setEntryFormData({ ...entryFormData, rollNo: e.target.value })}
+                value={entryFormData.regNo || ''}
+                onChange={(e) => setEntryFormData({ ...entryFormData, regNo: e.target.value })}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs"
                 placeholder="Auto-filled"
                 required
@@ -610,6 +621,19 @@ export default function ExamFeesManagement({
                 <option value="I">I Year</option>
                 <option value="II">II Year</option>
                 <option value="III">III Year</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1.5">Sem <span className="text-rose-500">*</span></label>
+              <select
+                value={entryFormData.sem || '1st Sem'}
+                onChange={(e) => setEntryFormData({ ...entryFormData, sem: e.target.value })}
+                className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
+              >
+                {['1st', '2nd', '3rd', '4th', '5th', '6th'].map(label => (
+                  <option key={label} value={`${label} Sem`}>{label} Sem</option>
+                ))}
               </select>
             </div>
 
@@ -747,6 +771,7 @@ export default function ExamFeesManagement({
               </label>
               <input
                 type="number"
+                onWheel={(event) => event.currentTarget.blur()}
                 value={entryFormData.paidAmount !== undefined ? entryFormData.paidAmount : (entryFormData.amount || '')}
                 onChange={(e) => {
                   const paid = e.target.value;
@@ -980,6 +1005,17 @@ export default function ExamFeesManagement({
                 <option key={b} value={b}>{b.replace('-', '–')}</option>
               ))}
             </select>
+
+            <select
+              value={tableScholarshipFilter}
+              onChange={(e) => setTableScholarshipFilter(e.target.value)}
+              aria-label="Filter exam records by scholarship application"
+              className="py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+            >
+              <option value="All">All Scholarships</option>
+              <option value="Applied">Applied</option>
+              <option value="Not Applied">Not Applied</option>
+            </select>
           </div>
         </div>
 
@@ -990,7 +1026,7 @@ export default function ExamFeesManagement({
               {tableSearchTerm ? 'No students match your search query' : 'No exam fee entries added yet'}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {tableSearchTerm ? 'Try typing a different name or roll number' : 'Select a student above and click "Save Exam Entry" to record collections.'}
+              {tableSearchTerm ? 'Try typing a different name or registration number' : 'Select a student above and click "Save Exam Entry" to record collections.'}
             </p>
           </div>
         ) : (
@@ -999,7 +1035,8 @@ export default function ExamFeesManagement({
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 text-[11px]">
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Student Name</th>
-                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Roll No</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Year</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Sem</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Course</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Fee Components</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Base Amount</th>
@@ -1032,11 +1069,12 @@ export default function ExamFeesManagement({
                           </div>
                           <div>
                             <span className="font-bold text-slate-900 block">{r.name}</span>
-                            <span className="text-[10px] text-slate-400">{r.id || r.rollNo}</span>
+                            <span className="text-[10px] text-slate-400">{r.regNo || r.registerNumber || r.studentId || r.id}</span>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 font-semibold text-slate-700">{r.rollNo || r.id}</td>
+                      <td className="py-3 px-3 text-slate-600">{r.year || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600">{getStudentSemester(r)}</td>
                       <td className="py-3 px-3 text-slate-600">{r.course || 'Degree'}</td>
                       <td className="py-3 px-3">
                         {sectionItems.length > 0 ? (

@@ -939,6 +939,7 @@ exports.recordFeePayment = async (req, res) => {
     if (body.department) updateFields.department = String(body.department).trim();
     if (body.course) updateFields.course = String(body.course).trim();
     if (body.year) updateFields.year = String(body.year).trim();
+    if (body.sem) updateFields.sem = String(body.sem).trim();
     if (body.batch) updateFields.batch = String(body.batch).replace('–', '-').trim();
     if (body.academicYear) updateFields.academicYear = String(body.academicYear).trim();
     if (feeKey === 'tuition') {

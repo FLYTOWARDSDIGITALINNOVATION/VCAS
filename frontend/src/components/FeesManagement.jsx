@@ -21,12 +21,12 @@ import {
 import ModalPortal from './ModalPortal';
 
 const INITIAL_TRANSACTIONS = [
-  { id: 1, receiptNo: 'REC-2025-0891', studentName: 'Aditya Kapoor', rollNo: 'VCAS22CS001', dept: 'CS', amount: 45000, feeType: 'Semester Tuition Fee', mode: 'Online UPI', date: '2025-04-28', status: 'Paid' },
-  { id: 2, receiptNo: 'REC-2025-0892', studentName: 'Priya Mehta', rollNo: 'VCAS23CM014', dept: 'Commerce', amount: 35000, feeType: 'Semester Tuition Fee', mode: 'NetBanking', date: '2025-04-28', status: 'Paid' },
-  { id: 3, receiptNo: 'REC-2025-0893', studentName: 'Rahul Dravid K', rollNo: 'VCAS22EN045', dept: 'English', amount: 22500, feeType: 'Hostel & Mess Fee', mode: 'Demand Draft', date: '2025-04-27', status: 'Paid' },
-  { id: 4, receiptNo: 'REC-2025-0894', studentName: 'Sneha Patel', rollNo: 'VCAS24BB002', dept: 'BBA', amount: 40000, feeType: 'Semester Tuition Fee', mode: 'Credit Card', date: '2025-04-26', status: 'Paid' },
-  { id: 5, receiptNo: 'DUE-2025-0102', studentName: 'Vikramaditya Rao', rollNo: 'VCAS23CS045', dept: 'CS', amount: 35000, feeType: 'Tuition Fee Balance', mode: 'Pending', date: 'Due May 10', status: 'Pending' },
-  { id: 6, receiptNo: 'DUE-2025-0103', studentName: 'Harish K', rollNo: 'VCAS23BC031', dept: 'BCA', amount: 30000, feeType: 'Semester Tuition Fee', mode: 'Overdue', date: 'Overdue (Apr 15)', status: 'Overdue' }
+  { id: 1, receiptNo: 'REC-2025-0891', studentName: 'Aditya Kapoor', regNo: 'VCAS22CS001', dept: 'CS', amount: 45000, feeType: 'Semester Tuition Fee', mode: 'Online UPI', date: '2025-04-28', status: 'Paid' },
+  { id: 2, receiptNo: 'REC-2025-0892', studentName: 'Priya Mehta', regNo: 'VCAS23CM014', dept: 'Commerce', amount: 35000, feeType: 'Semester Tuition Fee', mode: 'NetBanking', date: '2025-04-28', status: 'Paid' },
+  { id: 3, receiptNo: 'REC-2025-0893', studentName: 'Rahul Dravid K', regNo: 'VCAS22EN045', dept: 'English', amount: 22500, feeType: 'Hostel & Mess Fee', mode: 'Demand Draft', date: '2025-04-27', status: 'Paid' },
+  { id: 4, receiptNo: 'REC-2025-0894', studentName: 'Sneha Patel', regNo: 'VCAS24BB002', dept: 'BBA', amount: 40000, feeType: 'Semester Tuition Fee', mode: 'Credit Card', date: '2025-04-26', status: 'Paid' },
+  { id: 5, receiptNo: 'DUE-2025-0102', studentName: 'Vikramaditya Rao', regNo: 'VCAS23CS045', dept: 'CS', amount: 35000, feeType: 'Tuition Fee Balance', mode: 'Pending', date: 'Due May 10', status: 'Pending' },
+  { id: 6, receiptNo: 'DUE-2025-0103', studentName: 'Harish K', regNo: 'VCAS23BC031', dept: 'BCA', amount: 30000, feeType: 'Semester Tuition Fee', mode: 'Overdue', date: 'Overdue (Apr 15)', status: 'Overdue' }
 ];
 
 export default function FeesManagement() {
@@ -54,7 +54,7 @@ export default function FeesManagement() {
 
   const [collectForm, setCollectForm] = useState({
     studentName: '',
-    rollNo: '',
+    regNo: '',
     dept: 'CS',
     amount: '',
     feeType: 'Semester Tuition Fee',
@@ -71,7 +71,7 @@ export default function FeesManagement() {
       const q = (searchTerm || '').toLowerCase().trim();
       const matchSearch = !q || (
         String(t.studentName || '').toLowerCase().includes(q) ||
-        String(t.rollNo || '').toLowerCase().includes(q) ||
+        String(t.regNo || '').toLowerCase().includes(q) ||
         String(t.receiptNo || '').toLowerCase().includes(q)
       );
       const matchStatus = selectedStatus === 'All' || t.status === selectedStatus;
@@ -154,7 +154,7 @@ export default function FeesManagement() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search student, roll number, receipt..."
+            placeholder="Search student, registration number, receipt..."
             className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-amber-500 focus:outline-none"
           />
         </div>
@@ -193,7 +193,7 @@ export default function FeesManagement() {
                   <td className="py-3 px-4 font-mono font-bold text-slate-900">{t.receiptNo}</td>
                   <td className="py-3 px-4">
                     <p className="font-bold text-slate-900">{t.studentName}</p>
-                    <p className="text-[10px] text-slate-400 font-mono">{t.rollNo} • {t.dept}</p>
+                    <p className="text-[10px] text-slate-400 font-mono">{t.regNo} • {t.dept}</p>
                   </td>
                   <td className="py-3 px-4">{t.feeType}</td>
                   <td className="py-3 px-4 font-black text-slate-900">₹{t.amount.toLocaleString()}</td>
@@ -264,12 +264,12 @@ export default function FeesManagement() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Roll Number</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Registration Number</label>
                   <input
                     type="text"
                     required
-                    value={collectForm.rollNo}
-                    onChange={(e) => setCollectForm({ ...collectForm, rollNo: e.target.value })}
+                    value={collectForm.regNo}
+                    onChange={(e) => setCollectForm({ ...collectForm, regNo: e.target.value })}
                     placeholder="VCAS22CS001"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
                   />
@@ -292,6 +292,7 @@ export default function FeesManagement() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹) *</label>
                 <input
                   type="number"
+                  onWheel={(event) => event.currentTarget.blur()}
                   required
                   value={collectForm.amount}
                   onChange={(e) => setCollectForm({ ...collectForm, amount: e.target.value })}
