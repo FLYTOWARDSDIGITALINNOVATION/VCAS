@@ -334,11 +334,15 @@ export default function ExamFeesManagement({
         <head>
           <title>Exam Fee Bill - ${studentName} (${rollNo})</title>
           <style>
-            @page { size: 105mm 148mm; margin: 6mm; }
+            @page { size: A6; margin: 6mm; }
             * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; text-align: center; }
             .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
-            @media print { body { padding: 0; } .receipt-box { max-width: 100%; } }
+            @media print {
+              html, body { width: 100%; margin: 0; padding: 0; }
+              body { display: block; }
+              .receipt-box { width: 93mm; max-width: 100%; margin: 0 auto; }
+            }
             .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
             .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
             .college-sub { font-size: 8px; font-weight: 700; color: #475569; margin: 2px 0 0 0; }
@@ -661,23 +665,9 @@ export default function ExamFeesManagement({
               <input
                 type="number"
                 value={entryFormData.amount || ''}
-                onChange={(e) => {
-                  const amtVal = e.target.value;
-                  const baseAmt = parseFloat(amtVal) || 0;
-                  const fineNum = parseFloat(entryFormData.fine) || 0;
-                  const total = baseAmt + fineNum;
-                  const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
-                    ? parseFloat(entryFormData.paidAmount) || 0
-                    : total;
-                  setEntryFormData(prev => ({
-                    ...prev,
-                    amount: amtVal,
-                    totalAmount: String(total),
-                    balance: String(Math.max(0, total - currentPaid))
-                  }));
-                }}
-                className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:border-blue-500 focus:outline-none shadow-2xs"
-                placeholder="e.g. 5000"
+                readOnly
+                className="w-full p-2.5 bg-cyan-50/60 border border-cyan-200 rounded-xl text-slate-900 font-bold shadow-2xs cursor-not-allowed"
+                placeholder="Auto-filled from fee type"
                 required
               />
             </div>

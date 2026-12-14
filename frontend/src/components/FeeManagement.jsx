@@ -2634,9 +2634,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         <head>
           <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
           <style>
-            @page { size: A6 portrait; margin: 0; }
+            @page { size: A6; margin: 0; }
             * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; text-align: center; }
             .receipt-box { box-sizing: border-box; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; position: relative; display: flex; flex-direction: column; }
             .header { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 6px; margin-bottom: 8px; }
             .brand-name { font-size: 11px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: 0.2px; margin-top: 4px; }
@@ -2657,18 +2657,18 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             .note { font-size: 7px; color: #94a3b8; text-align: center; margin-top: 8px; font-style: italic; }
             @media print {
               html, body {
-                width: 105mm;
-                height: 148mm;
+                width: 100%;
                 margin: 0;
                 padding: 4mm;
+                text-align: center;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
               }
               .receipt-box {
-                width: 100%;
-                max-width: none;
+                width: 93mm;
+                max-width: 100%;
                 min-height: 140mm;
-                margin: 0;
+                margin: 0 auto;
                 box-sizing: border-box;
                 page-break-inside: avoid;
                 font-size: 9px;

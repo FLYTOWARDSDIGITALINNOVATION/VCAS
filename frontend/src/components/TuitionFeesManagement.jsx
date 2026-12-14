@@ -201,7 +201,18 @@ export default function TuitionFeesManagement({
       normalizeDepartmentCodeKey(cluster.cluster) === targetKey ||
       cluster.departments?.some(dep => normalizeDepartmentCodeKey(dep) === targetKey)
     ) || fixedInfo;
-    const enrollmentFee = Number(configuredCluster?.enrollmentFee ?? fixedInfo.enrollmentFee ?? 0);
+    const enroll1Fee = Number(
+      configuredCluster?.enroll1Fee ??
+      configuredCluster?.enrollmentFee ??
+      fixedInfo?.enroll1Fee ??
+      fixedInfo?.enrollmentFee ??
+      0
+    ) || 0;
+    const enroll2Fee = Number(
+      configuredCluster?.enroll2Fee ??
+      fixedInfo?.enroll2Fee ??
+      0
+    ) || 0;
     const registrationFee = Number(configuredCluster?.registrationFee ?? fixedInfo.registrationFee);
     const scholarship = feeStructure.scholarships.find(slab => slab.id === concession);
     const payableForSemester = semester => {
@@ -216,12 +227,14 @@ export default function TuitionFeesManagement({
       return concession === 'special_scholar' ? Math.max(0, base - 5000) : base;
     };
 
-    if (component === 'Enrollment') return enrollmentFee;
+    if (component === 'Enrollment1') return enroll1Fee;
+    if (component === 'Enrollment2') return enroll2Fee;
+    if (component === 'Enrollment') return enroll1Fee + enroll2Fee;
     if (component === 'Reg') return registrationFee;
     if (component === 'FullYear') {
       const firstSemester = academicYear === 'II' ? 3 : academicYear === 'III' ? 5 : 1;
       const semesterTotal = payableForSemester(firstSemester) + payableForSemester(firstSemester + 1);
-      return semesterTotal + (firstSemester === 1 ? enrollmentFee + registrationFee : 0);
+      return semesterTotal + (firstSemester === 1 ? enroll1Fee + enroll2Fee + registrationFee : 0);
     }
     const semester = Number(String(component).replace('Sem', ''));
     return semester >= 1 && semester <= 6 ? payableForSemester(semester) : 0;
@@ -296,13 +309,17 @@ export default function TuitionFeesManagement({
   const onComponentChange = (e) => {
     const comp = e.target.value;
     setFeeComponent(comp);
-    const componentName = comp === 'Enrollment'
-      ? 'Enrollment Fee'
-      : comp === 'Reg'
-        ? 'Registration Fee'
-        : comp === 'FullYear'
-          ? 'Full Academic Year'
-          : `Semester ${Number(String(comp).replace('Sem', ''))} Fee`;
+    const componentName = comp === 'Enrollment1'
+      ? 'Enrollment Fee 1'
+      : comp === 'Enrollment2'
+        ? 'Enrollment Fee 2'
+        : comp === 'Enrollment'
+          ? 'Enrollment Fee'
+          : comp === 'Reg'
+            ? 'Registration Fee'
+            : comp === 'FullYear'
+              ? 'Full Academic Year'
+              : `Semester ${Number(String(comp).replace('Sem', ''))} Fee`;
     setEntryFormData(prev => ({ ...prev, tuitionFeeName: componentName }));
     handleCalculateFee(entryFormData.course || 'B.Com', comp, concessionCategory, entryFormData.department || entryFormData.course || 'B.Com');
   };
@@ -312,6 +329,19 @@ export default function TuitionFeesManagement({
     setConcessionCategory(conc);
     handleCalculateFee(entryFormData.course || 'B.Com', feeComponent, conc, entryFormData.department || entryFormData.course || 'B.Com');
   };
+
+  // Resolve the assessed amount for a tuition fee component under the currently
+  // selected department, scholarship slab and year so the dropdown can show
+  // amounts like "Semester 1 Fee (₹10,000)" (same as misc fees "Lab Fees (₹2500)").
+  const optionAmount = (component) =>
+    Number(
+      calculateTuitionAmount(
+        entryFormData.department || entryFormData.course || 'B.Com',
+        component,
+        concessionCategory,
+        entryFormData.year
+      ) || 0
+    );
 
   // Select student and auto-fill details
   const handleStudentSelect = (selectedKey) => {
@@ -566,11 +596,12 @@ export default function TuitionFeesManagement({
           <style>
             @page { size: A6 portrait; margin: 0; }
             * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; text-align: center; }
             .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
             @media print {
-              html, body { width: 105mm; height: 148mm; margin: 0; padding: 4mm; }
-              .receipt-box { width: 100%; max-width: none; min-height: 140mm; margin: 0; }
+              html, body { width: 100%; margin: 0; padding: 0; }
+              body { display: block; text-align: center; }
+              .receipt-box { width: 93mm; max-width: 100%; min-height: 140mm; margin: 0 auto; }
             }
             .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
             .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
@@ -879,11 +910,14 @@ export default function TuitionFeesManagement({
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
                   {[1, 2, 3, 4, 5, 6].map(semester => (
-                    <option key={semester} value={`Sem${semester}`}>Semester {semester} Fee</option>
+                    <option key={semester} value={`Sem${semester}`}>
+                      Semester {semester} Fee (₹{optionAmount(`Sem${semester}`).toLocaleString('en-IN')})
+                    </option>
                   ))}
-                  <option value="Enrollment">Enrollment Fee</option>
-                  <option value="Reg">Registration Fee</option>
-                  <option value="FullYear">Full Academic Year</option>
+                  <option value="Enrollment1">Enrollment Fee 1 (₹{optionAmount('Enrollment1').toLocaleString('en-IN')})</option>
+                  <option value="Enrollment2">Enrollment Fee 2 (₹{optionAmount('Enrollment2').toLocaleString('en-IN')})</option>
+                  <option value="Reg">Registration Fee (₹{optionAmount('Reg').toLocaleString('en-IN')})</option>
+                  <option value="FullYear">Full Academic Year (₹{optionAmount('FullYear').toLocaleString('en-IN')})</option>
                 </select>
               </div>
 
@@ -932,27 +966,12 @@ export default function TuitionFeesManagement({
                   type="number"
                   min="0"
                   value={entryFormData.amount || ''}
-                  onChange={(e) => {
-                    const amtVal = e.target.value;
-                    const baseAmt = parseFloat(amtVal) || 0;
-                    const uniformNum = parseFloat(entryFormData.uniformFee) || 0;
-                    const bookNum = parseFloat(entryFormData.bookFee) || 0;
-                    const fineNum = parseFloat(entryFormData.fine) || 0;
-                    const total = baseAmt + uniformNum + bookNum + fineNum;
-                    const currentPaid = entryFormData.paidAmount !== undefined && entryFormData.paidAmount !== ''
-                      ? parseFloat(entryFormData.paidAmount) || 0
-                      : total;
-                    setEntryFormData(prev => ({
-                      ...prev,
-                      amount: amtVal,
-                      totalAmount: String(total),
-                      balance: String(Math.max(0, total - currentPaid))
-                    }));
-                  }}
-                  className="w-full p-2.5 bg-emerald-50/50 border border-emerald-300 rounded-xl text-emerald-950 font-black text-sm focus:border-emerald-500 focus:outline-none shadow-2xs"
-                  placeholder="10000"
+                  readOnly
+                  className="w-full p-2.5 bg-emerald-50/50 border border-emerald-300 rounded-xl text-emerald-950 font-black text-sm shadow-2xs cursor-not-allowed"
+                  placeholder="Auto-filled from fee component"
                   required
                 />
+                <p className="mt-1 text-[10px] text-slate-500">Auto-filled from the selected fee component, department, and scholarship.</p>
               </div>
 
               {/* Uniform Fees Field */}

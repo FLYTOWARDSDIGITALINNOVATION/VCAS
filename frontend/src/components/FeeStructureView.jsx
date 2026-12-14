@@ -644,6 +644,7 @@ export default function FeeStructureView({ user }) {
       <head>
         <title>VCAS UG Fee Structure & Concession Quotation</title>
         <style>
+          @page { size: A6; margin: 10mm; }
           body { font-family: 'Segoe UI', Arial, sans-serif; margin: 35px; color: #1e293b; }
           .header { text-align: center; border-bottom: 2px solid #2563eb; padding-bottom: 18px; margin-bottom: 20px; }
           .title { font-size: 20px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; margin: 0; }
