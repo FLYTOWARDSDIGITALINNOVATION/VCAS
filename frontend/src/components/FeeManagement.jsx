@@ -2682,135 +2682,142 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     ].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
 
     printWin.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
-          <style>
-            @page { size: A6; margin: 0; }
-            * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; background: #fff; text-align: center; }
-            .receipt-box { box-sizing: border-box; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; position: relative; display: flex; flex-direction: column; }
-            .header { text-align: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 6px; margin-bottom: 8px; }
-            .brand-name { font-size: 11px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: 0.2px; margin-top: 4px; }
-            .affiliation { font-size: 7.5px; font-weight: 600; color: #475569; margin-top: 2px; }
-            .badge { display: inline-block; background: #0f172a; color: #fff; font-size: 8px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; margin-top: 5px; text-transform: uppercase; letter-spacing: 0.3px; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 8.5px; margin-bottom: 8px; background: #f8fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #e2e8f0; }
-            .meta-item { display: flex; justify-content: space-between; gap: 4px; }
-            .meta-item span { color: #64748b; font-weight: 600; }
-            .meta-item strong { color: #0f172a; font-weight: 700; text-align: right; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 8.5px; }
-            th { background: #0f172a; color: #fff; font-weight: 800; text-transform: uppercase; padding: 4px 5px; border: 1px solid #0f172a; text-align: left; font-size: 7.5px; }
-            td { padding: 4px 5px; border: 1px solid #e2e8f0; color: #0f172a; }
-            .total-row td { font-weight: 800; background: #f1f5f9; }
-            .paid-row td { font-weight: 800; color: #047857; background: #ecfdf5; }
-            .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; }
-            .sign-box { text-align: center; min-width: 85px; }
-            .sign-line { border-top: 1px dashed #0f172a; margin-top: 16px; padding-top: 3px; font-size: 7.5px; font-weight: 700; color: #475569; }
-            .note { font-size: 7px; color: #94a3b8; text-align: center; margin-top: 8px; font-style: italic; }
-            @media print {
-              html, body {
-                width: 100%;
-                margin: 0;
-                padding: 4mm;
-                text-align: center;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              .receipt-box {
-                width: 93mm;
-                max-width: 100%;
-                min-height: 140mm;
-                margin: 0 auto;
-                box-sizing: border-box;
-                page-break-inside: avoid;
-                font-size: 9px;
-                border: 1.5px solid #000;
-              }
-            }
-            ${A6_RECEIPT_PRINT_STYLES}
-          </style>
-        </head>
-        <body>
-          <div class="receipt-box">
-            <div class="header">
-              ${getCollegeLogoHtml(38)}
-              <div class="brand-name">Vivekananda College of Arts & Science</div>
-              <div class="affiliation">Affiliated with Manonmaniam Sundaranar University • Vellalankulam, Tamil Nadu</div>
-              <div class="badge">Official Fee Payment Receipt & Billing Voucher</div>
-            </div>
+  <!DOCTYPE html>
+  <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>Fee_Bill_Receipt_${receiptNo}_${rollNo}</title>
+      <style>
+        @page { size: 105mm 148mm; margin: 0; }
+        * { box-sizing: border-box; }
+        html, body {
+          width: 105mm;
+          height: 148mm;
+          margin: 0;
+          padding: 0;
+          background: #fff;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          color: #0f172a;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .receipt-box {
+          width: 97mm;
+          height: 140mm;          /* fixed, so it never spills to page 2 */
+          margin: 4mm auto;
+          border: 1.5px solid #0f172a;
+          border-radius: 8px;
+          padding: 3mm;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          page-break-inside: avoid;
+          break-inside: avoid;
+        }
+        .header { text-align: center; border-bottom: 1px dashed #94a3b8; padding-bottom: 6px; margin-bottom: 6px; }
+        .header img, .header svg { max-height: 38px; width: auto; }
+        .brand-name { font-size: 11px; font-weight: 900; text-transform: uppercase; margin-top: 3px; }
+        .affiliation { font-size: 7px; font-weight: 600; color: #475569; margin-top: 2px; }
+        .badge { display: inline-block; background: #0f172a; color: #fff; font-size: 7.5px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; margin-top: 4px; text-transform: uppercase; }
+        .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 8px; margin-bottom: 6px; background: #f8fafc; padding: 5px 6px; border-radius: 6px; border: 1px solid #e2e8f0; }
+        .meta-item { display: flex; justify-content: space-between; gap: 4px; }
+        .meta-item span { color: #64748b; font-weight: 600; }
+        .meta-item strong { font-weight: 700; text-align: right; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 6px; font-size: 7.5px; }
+        th { background: #0f172a; color: #fff; font-weight: 800; text-transform: uppercase; padding: 3px 3px; border: 1px solid #0f172a; text-align: left; font-size: 6.5px; }
+        td { padding: 3px; border: 1px solid #e2e8f0; word-wrap: break-word; }
+        .total-row td { font-weight: 800; background: #f1f5f9; }
+        .paid-row td { font-weight: 800; color: #047857; background: #ecfdf5; }
+        .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 4px; }
+        .sign-box { text-align: center; min-width: 80px; }
+        .sign-line { border-top: 1px dashed #0f172a; margin-top: 14px; padding-top: 3px; font-size: 7px; font-weight: 700; color: #475569; }
+        .note { font-size: 6.5px; color: #94a3b8; text-align: center; margin-top: 5px; font-style: italic; }
+      </style>
+    </head>
+    <body>
+      <div class="receipt-box">
+        <div class="header">
+          ${getCollegeLogoHtml(38)}
+          <div class="brand-name">Vivekananda College of Arts & Science</div>
+          <div class="affiliation">Affiliated with Manonmaniam Sundaranar University • Vellalankulam, Tamil Nadu</div>
+          <div class="badge">Official Fee Payment Receipt</div>
+        </div>
 
-            <div class="meta-grid">
-              ${metaItems.map(([label, value]) => `<div class="meta-item"><span>${label}:</span> <strong>${value}</strong></div>`).join('')}
-            </div>
+        <div class="meta-grid">
+          ${metaItems.map(([label, value]) => `<div class="meta-item"><span>${label}:</span> <strong>${value}</strong></div>`).join('')}
+        </div>
 
-            <table>
-              <thead>
-                <tr>
-                  <th style="width: 10%;">S.No</th>
-                  <th>Fee Description / Particulars</th>
-                  <th>Due Date</th>
-                  <th style="text-align: right;">Assessed (₹)</th>
-                  <th style="text-align: right;">Paid (₹)</th>
-                  <th style="text-align: right;">Pending (₹)</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${breakdownRows.map((row, index) => `
-                  <tr>
-                    <td style="text-align: center;">${index + 1}</td>
-                    <td>
-                      <strong>${row.label}</strong>
-                      ${row.section && row.section !== row.label ? `<div style="font-size: 7.5px; color: #64748b; font-weight: 600;">${row.section}</div>` : ''}
-                    </td>
-                    <td>${row.dueDate || '—'}</td>
-                    <td style="text-align: right;">₹${Number(row.total || 0).toLocaleString('en-IN')}</td>
-                    <td style="text-align: right;">₹${Number(row.paid || 0).toLocaleString('en-IN')}</td>
-                    <td style="text-align: right;">₹${Number(row.pending || 0).toLocaleString('en-IN')}</td>
-                  </tr>
-                `).join('')}
-                <tr class="total-row">
-                  <td colspan="3" style="text-align: right;">Total Fee Assessed:</td>
-                  <td style="text-align: right;">₹${displayTotalFee.toLocaleString('en-IN')}</td>
-                  <td style="text-align: right;">—</td>
-                  <td style="text-align: right;">—</td>
-                </tr>
-                <tr class="paid-row">
-                  <td colspan="4" style="text-align: right;">Total Amount Received / Paid:</td>
-                  <td style="text-align: right;">₹${effectivePaidFee.toLocaleString('en-IN')}</td>
-                  <td style="text-align: right;">—</td>
-                </tr>
-                <tr>
-                  <td colspan="4" style="text-align: right;">Remaining Balance:</td>
-                  <td style="text-align: right;">₹${Number(summary.pending || 0).toLocaleString('en-IN')}</td>
-                  <td style="text-align: right;">—</td>
-                </tr>
-              </tbody>
-            </table>
+        <table>
+          <colgroup>
+            <col style="width: 8%;" />
+            <col style="width: 30%;" />
+            <col style="width: 16%;" />
+            <col style="width: 16%;" />
+            <col style="width: 15%;" />
+            <col style="width: 15%;" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>S.No</th>
+              <th>Particulars</th>
+              <th>Due Date</th>
+              <th style="text-align: right;">Assessed (₹)</th>
+              <th style="text-align: right;">Paid (₹)</th>
+              <th style="text-align: right;">Pending (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${breakdownRows.map((row, index) => `
+              <tr>
+                <td style="text-align: center;">${index + 1}</td>
+                <td>
+                  <strong>${row.label}</strong>
+                  ${row.section && row.section !== row.label ? `<div style="font-size: 6.5px; color: #64748b;">${row.section}</div>` : ''}
+                </td>
+                <td>${row.dueDate || '—'}</td>
+                <td style="text-align: right;">₹${Number(row.total || 0).toLocaleString('en-IN')}</td>
+                <td style="text-align: right;">₹${Number(row.paid || 0).toLocaleString('en-IN')}</td>
+                <td style="text-align: right;">₹${Number(row.pending || 0).toLocaleString('en-IN')}</td>
+              </tr>
+            `).join('')}
+            <tr class="total-row">
+              <td colspan="3" style="text-align: right;">Total Fee Assessed:</td>
+              <td style="text-align: right;">₹${displayTotalFee.toLocaleString('en-IN')}</td>
+              <td colspan="2"></td>
+            </tr>
+            <tr class="paid-row">
+              <td colspan="3" style="text-align: right;">Total Amount Paid:</td>
+              <td></td>
+              <td style="text-align: right;">₹${effectivePaidFee.toLocaleString('en-IN')}</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td colspan="3" style="text-align: right;"><strong>Remaining Balance:</strong></td>
+              <td colspan="3" style="text-align: right;"><strong>₹${Number(summary.pending || 0).toLocaleString('en-IN')}</strong></td>
+            </tr>
+          </tbody>
+        </table>
 
-            <div class="footer-sign">
-              <div class="sign-box">
-                <div class="sign-line">Student Signature</div>
-              </div>
-              <div class="sign-box">
-                <div style="font-size: 8px; font-weight: bold; color: #047857; margin-bottom: 2px;">✓ VERIFIED & RECORDED</div>
-                <div class="sign-line">Accounts Officer / Cashier</div>
-              </div>
-            </div>
-
-            <div class="note">
-              Computer-generated official receipt issued by Vivekananda College of Arts & Science Finance System.
-            </div>
+        <div class="footer-sign">
+          <div class="sign-box"><div class="sign-line">Student Signature</div></div>
+          <div class="sign-box">
+            <div style="font-size: 7.5px; font-weight: bold; color: #047857;">✓ VERIFIED & RECORDED</div>
+            <div class="sign-line">Accounts Officer / Cashier</div>
           </div>
-          <script>
-            window.onload = function() {
-              window.print();
-            };
-          </script>
-        </body>
-      </html>
-    `);
-    printWin.document.close();
+        </div>
+
+        <div class="note">Computer-generated official receipt issued by Vivekananda College of Arts & Science Finance System.</div>
+      </div>
+
+      <script>
+        window.onload = function () {
+          setTimeout(function () { window.focus(); window.print(); }, 400);
+        };
+      </script>
+    </body>
+  </html>
+`);
+printWin.document.close();
   };
 
   const getFeeBreakdownEntries = (record, resolvedBreakdown = record?.feeBreakdown || {}) => {
