@@ -24,7 +24,16 @@ import {
   Edit2,
   X
 } from 'lucide-react';
-import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, hasScholarship } from '../utils/studentFeeUtils';
+import {
+  getAcademicYearCode,
+  getAcademicYearFromSemester,
+  getSemesterForAcademicYear,
+  getStudentBatch,
+  getStudentSemester,
+  getStudentYear,
+  getSectionFeeAmounts,
+  hasScholarship
+} from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 import { isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
@@ -578,6 +587,24 @@ export default function MiscellaneousFeesManagement({
     return Array.from(set).sort().reverse();
   }, [studentOptions, recordsList]);
 
+  const onYearChange = (e) => {
+    const year = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      year,
+      sem: getSemesterForAcademicYear(year, prev.sem)
+    }));
+  };
+
+  const onSemesterChange = (e) => {
+    const sem = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      sem,
+      year: getAcademicYearFromSemester(sem)
+    }));
+  };
+
   const handleStudentSelect = (selectedKey) => {
     if (!selectedKey) {
       setEntryFormData(prev => ({
@@ -690,12 +717,40 @@ export default function MiscellaneousFeesManagement({
       const fDept = String(tableDeptFilter || '').trim();
       const rCourse = String(r.course || '').trim();
       const rDept = String(r.department || '').trim();
-      matchesDept = departmentMatches(rDept, fDept) || departmentMatches(rCourse, fDept);
+      matchesDept = departmentMatches(rDept, fDept) ||
+        departmentMatches(rCourse, fDept) ||
+        departmentMatches(fDept, rDept) ||
+        departmentMatches(fDept, rCourse);
     }
+    const parseYearNum = (value) => {
+      const year = String(value || '').toLowerCase().trim();
+      if (year === 'iii' || year.includes('3') || year.startsWith('third')) return 3;
+      if (year === 'ii' || year.includes('2') || year.startsWith('second')) return 2;
+      if (year === 'i' || year.includes('1') || year.startsWith('first')) return 1;
+      return 0;
+    };
+    const parseSemNum = (value) => {
+      const semester = String(value || '').toLowerCase().trim();
+      const match = semester.match(/(?:sem(?:ester)?\s*|[^\d]*)(\d+)/i);
+      if (match?.[1]) return Number(match[1]);
+      if (semester.includes('vi') || semester.includes('6')) return 6;
+      if (semester.includes('v') || semester.includes('5')) return 5;
+      if (semester.includes('iv') || semester.includes('4')) return 4;
+      if (semester.includes('iii') || semester.includes('3')) return 3;
+      if (semester.includes('ii') || semester.includes('2')) return 2;
+      if (semester.includes('i') || semester.includes('1')) return 1;
+      return 0;
+    };
+    const matchesYear = tableYearFilter === 'All' || parseYearNum(r.year) === parseYearNum(tableYearFilter);
+    const matchesSem = tableSemFilter === 'All' ||
+      parseSemNum(getStudentSemester(r)) === parseSemNum(tableSemFilter);
+    const recordBatch = getStudentBatch(r) || r.academicYear || '';
+    const matchesBatch = tableBatchFilter === 'All' ||
+      String(recordBatch).toLowerCase().replace(/[–—]/g, '-').includes(tableBatchFilter.toLowerCase().replace(/[–—]/g, '-'));
     const scholarshipApplied = hasScholarship(r);
     const matchesScholarship = tableScholarshipFilter === 'All' ||
       (tableScholarshipFilter === 'Applied' ? scholarshipApplied : !scholarshipApplied);
-    return matchesSearch && matchesDept && matchesScholarship;
+    return matchesSearch && matchesDept && matchesYear && matchesSem && matchesBatch && matchesScholarship;
   });
 
   const handleDownloadReceipt = (r) => {
@@ -761,7 +816,7 @@ export default function MiscellaneousFeesManagement({
             <div class="header">
               ${getCollegeLogoHtml(44)}
               <h1 class="college-title">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h1>
-              <p class="college-sub">Vellalankulam, Sivakasi • Official Fee Receipt</p>
+              <p class="college-sub">Vellalankulam, Tenkasi • Official Fee Receipt</p>
               <div class="badge">MISCELLANEOUS FEES RECEIPT</div>
             </div>
             <div class="meta-grid">
@@ -1150,8 +1205,8 @@ export default function MiscellaneousFeesManagement({
             <div>
               <label className="block text-slate-700 font-bold mb-1.5">Year <span className="text-rose-500">*</span></label>
               <select
-                value={entryFormData.year || 'I'}
-                onChange={(e) => setEntryFormData({ ...entryFormData, year: e.target.value })}
+                value={getAcademicYearCode(entryFormData.year)}
+                onChange={onYearChange}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
               >
                 <option value="I">I Year</option>
@@ -1164,7 +1219,7 @@ export default function MiscellaneousFeesManagement({
               <label className="block text-slate-700 font-bold mb-1.5">Sem <span className="text-rose-500">*</span></label>
               <select
                 value={entryFormData.sem || '1st Sem'}
-                onChange={(e) => setEntryFormData({ ...entryFormData, sem: e.target.value })}
+                onChange={onSemesterChange}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
               >
                 {['1st', '2nd', '3rd', '4th', '5th', '6th'].map(label => (
@@ -1409,12 +1464,12 @@ export default function MiscellaneousFeesManagement({
       {/* 4. MISCELLANEOUS FEE RECORDS TABLE                                        */}
       {/* ========================================================================= */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">Miscellaneous Fee Records</h3>
             <p className="text-xs text-slate-500">Student collections for Lab, Library, Sports & other special fees.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               placeholder="Search records..."
@@ -1422,6 +1477,55 @@ export default function MiscellaneousFeesManagement({
               onChange={(e) => setTableSearchTerm(e.target.value)}
               className="w-full sm:w-64 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
             />
+            <select
+              value={tableDeptFilter}
+              onChange={(e) => setTableDeptFilter(e.target.value)}
+              aria-label="Filter miscellaneous fee records by department"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="All">All Departments</option>
+              {adminDepartments.map(department => (
+                <option key={department._id || department.code || department.name} value={department.name}>
+                  {department.name} {department.code ? `(${department.code})` : ''}
+                </option>
+              ))}
+            </select>
+            <select
+              value={tableYearFilter}
+              onChange={(e) => setTableYearFilter(e.target.value)}
+              aria-label="Filter miscellaneous fee records by year"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="All">All Years</option>
+              <option value="I">I Year</option>
+              <option value="II">II Year</option>
+              <option value="III">III Year</option>
+            </select>
+            <select
+              value={tableSemFilter}
+              onChange={(e) => setTableSemFilter(e.target.value)}
+              aria-label="Filter miscellaneous fee records by semester"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="All">All Sems</option>
+              <option value="1">1st Sem</option>
+              <option value="2">2nd Sem</option>
+              <option value="3">3rd Sem</option>
+              <option value="4">4th Sem</option>
+              <option value="5">5th Sem</option>
+              <option value="6">6th Sem</option>
+            </select>
+            <select
+              value={tableBatchFilter}
+              onChange={(e) => setTableBatchFilter(e.target.value)}
+              aria-label="Filter miscellaneous fee records by batch"
+              className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="All">All Batches</option>
+              {availableBatches.map(batch => (
+                <option key={batch} value={batch}>{batch.replace('-', '–')}</option>
+              ))}
+            </select>
             <select
               value={tableScholarshipFilter}
               onChange={(e) => setTableScholarshipFilter(e.target.value)}
@@ -1491,7 +1595,7 @@ export default function MiscellaneousFeesManagement({
                         {r.name}
                         <span className="block text-[10px] font-normal text-slate-400">{r.regNo || r.registerNumber || r.studentId || r.id}</span>
                       </td>
-                      <td className="p-3 text-slate-600">{r.year || '—'}</td>
+                      <td className="p-3 text-slate-600">{getStudentYear(r)}</td>
                       <td className="p-3 text-slate-600">{getStudentSemester(r)}</td>
                       <td className="p-3 text-slate-600">{r.course}</td>
                       <td className="p-3 font-bold text-cyan-700">

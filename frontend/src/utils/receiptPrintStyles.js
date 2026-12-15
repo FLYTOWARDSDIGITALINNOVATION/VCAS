@@ -26,6 +26,7 @@ export const A6_RECEIPT_PRINT_STYLES = `
       max-width: 95mm !important;
       min-height: 0 !important;
       height: auto !important;
+      display: block !important;
       margin: 5mm auto !important;
       padding: 3mm !important;
       border-radius: 2mm !important;
@@ -69,6 +70,7 @@ export const A6_RECEIPT_PRINT_STYLES = `
 
     .receipt-box .footer-sign {
       padding-top: 2mm !important;
+      margin-top: 4mm !important;
     }
 
     .receipt-box .sign-box {

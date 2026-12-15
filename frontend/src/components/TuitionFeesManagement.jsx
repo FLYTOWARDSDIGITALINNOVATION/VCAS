@@ -3,7 +3,16 @@ import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
 import { getDepartmentFixedFee, getClusterSemFee, normalizeDepartmentCodeKey, UG_FEE_STRUCTURE, SCHOLARSHIP_SLABS } from './FeeStructureView';
 import { FileText, Save, Info, Award, Building2, CheckCircle2, Sparkles, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
-import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, hasScholarship } from '../utils/studentFeeUtils';
+import {
+  getAcademicYearCode,
+  getAcademicYearFromSemester,
+  getSemesterForAcademicYear,
+  getStudentBatch,
+  getStudentSemester,
+  getStudentYear,
+  getSectionFeeAmounts,
+  hasScholarship
+} from '../utils/studentFeeUtils';
 import { getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
 
@@ -308,6 +317,24 @@ export default function TuitionFeesManagement({
     handleCalculateFee(course, feeComponent, concessionCategory, department);
   };
 
+  const onYearChange = (e) => {
+    const year = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      year,
+      sem: getSemesterForAcademicYear(year, prev.sem)
+    }));
+  };
+
+  const onSemesterChange = (e) => {
+    const sem = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      sem,
+      year: getAcademicYearFromSemester(sem)
+    }));
+  };
+
   const onComponentChange = (e) => {
     const comp = e.target.value;
     setFeeComponent(comp);
@@ -329,6 +356,13 @@ export default function TuitionFeesManagement({
   const onConcessionChange = (e) => {
     const conc = e.target.value;
     setConcessionCategory(conc);
+    const scholarship = feeStructure.scholarships.find(slab => slab.id === conc);
+    setEntryFormData(prev => ({
+      ...prev,
+      tuitionScholarshipId: conc,
+      tuitionScholarshipLabel: scholarship?.criteria || '',
+      tuitionScholarshipPercent: scholarship?.discountPercent ?? null
+    }));
     handleCalculateFee(entryFormData.course || 'B.Com', feeComponent, conc, entryFormData.department || entryFormData.course || 'B.Com');
   };
 
@@ -462,6 +496,116 @@ export default function TuitionFeesManagement({
     );
   });
 
+  const getTuitionScholarshipDetails = (record, items) => {
+    const tuitionSection = record.feeBreakdown?.tuition || {};
+    const configuredScholarship = feeStructure.scholarships.find(
+      slab => slab.id === tuitionSection.scholarshipId
+    );
+    const savedScholarshipLabel = tuitionSection.scholarshipLabel ||
+      configuredScholarship?.criteria ||
+      '';
+    const savedPercentValue = tuitionSection.scholarshipPercent;
+    const savedPercent = savedPercentValue !== null && savedPercentValue !== undefined && savedPercentValue !== ''
+      ? Number(savedPercentValue)
+      : null;
+    const hasSavedScholarship = tuitionSection.scholarshipApplied ||
+      (tuitionSection.scholarshipId && tuitionSection.scholarshipId !== 'none');
+
+    if (hasSavedScholarship && savedPercent !== null && Number.isFinite(savedPercent) && savedPercent > 0) {
+      const recordedBaseAmount = Number(record.baseAmount || 0);
+      const expectedPayableAmount = savedPercent < 100
+        ? recordedBaseAmount * (1 - savedPercent / 100)
+        : 0;
+      const matchesExpectedPayable = items.find(item => {
+        const amount = Number(item.amount ?? item.total ?? 0);
+        return expectedPayableAmount > 0 && Math.abs(amount - expectedPayableAmount) < 0.01;
+      });
+      const matchingItem = matchesExpectedPayable || items.find(item => {
+        const amount = Number(item.amount ?? item.total ?? 0);
+        return amount > 0 && recordedBaseAmount > amount;
+      }) || items.find(item =>
+        record.tuitionFeeName &&
+        String(item.feeType || item.name || '').toLowerCase() === String(record.tuitionFeeName).toLowerCase()
+      );
+
+      if (matchingItem) {
+        const payableAmount = Number(matchingItem.amount ?? matchingItem.total ?? 0);
+        const baseAmount = recordedBaseAmount > payableAmount
+          ? recordedBaseAmount
+          : (savedPercent < 100 ? payableAmount / (1 - savedPercent / 100) : 0);
+        return [{
+          itemName: matchingItem.feeType || record.tuitionFeeName || tuitionSection.name || 'Tuition fee',
+          baseAmount,
+          payableAmount,
+          reduction: baseAmount > 0 ? baseAmount - payableAmount : 0,
+          percent: savedPercent,
+          description: [savedScholarshipLabel, configuredScholarship?.detail].filter(Boolean).join(' — ')
+        }];
+      }
+    }
+
+    const details = items.flatMap(item => {
+      const itemName = String(item?.feeType || item?.name || '');
+      const semesterMatch = itemName.match(/semester\s*(\d+)/i);
+      if (!semesterMatch) return [];
+
+      const component = `Sem${semesterMatch[1]}`;
+      const department = record.department || record.course;
+      const baseAmount = calculateTuitionAmount(department, component, 'none', record.year);
+      const payableAmount = Number(item.amount ?? item.total ?? 0);
+      if (!baseAmount || payableAmount <= 0 || payableAmount >= baseAmount) return [];
+
+      const matchesAmount = slab =>
+        slab.id !== 'none' &&
+        Math.abs(calculateTuitionAmount(department, component, slab.id, record.year) - payableAmount) < 0.01;
+      const scholarship = configuredScholarship && matchesAmount(configuredScholarship)
+        ? configuredScholarship
+        : feeStructure.scholarships.find(matchesAmount);
+      if (!scholarship) return [];
+
+      const reduction = Math.max(0, baseAmount - payableAmount);
+      const percent = scholarship.discountPercent !== null && scholarship.discountPercent !== undefined
+        ? Number(scholarship.discountPercent)
+        : Math.round((reduction / baseAmount) * 100);
+
+      return [{
+        itemName,
+        baseAmount,
+        payableAmount,
+        reduction,
+        percent,
+        description: [scholarship.criteria, scholarship.detail].filter(Boolean).join(' — ')
+      }];
+    });
+
+    if (details.length > 0) return details;
+    if (
+      !tuitionSection.scholarshipApplied &&
+      (!tuitionSection.scholarshipId || tuitionSection.scholarshipId === 'none')
+    ) return [];
+
+    const percent = savedPercent;
+    const reducedItem = items.find(item =>
+      Number(item.amount ?? item.total ?? 0) > 0 &&
+      Number(record.baseAmount || 0) > Number(item.amount ?? item.total ?? 0)
+    );
+    const netAmount = reducedItem
+      ? Number(reducedItem.amount ?? reducedItem.total)
+      : Number(record.baseAmount || 0);
+    const hasPercent = percent !== null && Number.isFinite(percent) && percent > 0 && percent < 100;
+    const baseAmount = reducedItem
+      ? Number(record.baseAmount)
+      : (hasPercent && netAmount > 0 ? netAmount / (1 - percent / 100) : 0);
+    return [{
+      itemName: reducedItem?.feeType || record.tuitionFeeName || tuitionSection.name || 'Tuition fee',
+      baseAmount,
+      payableAmount: netAmount,
+      reduction: baseAmount > 0 ? baseAmount - netAmount : 0,
+      percent,
+      description: savedScholarshipLabel
+    }];
+  };
+
   // Filtered tuition records based on table search query and filters
   const searchedTuitionRecords = tuitionRecords.filter(r => {
     const term = (tableSearchTerm || '').toLowerCase().trim();
@@ -507,7 +651,26 @@ export default function TuitionFeesManagement({
     const matchesYear = tableYearFilter === 'All' || parseYearNum(r.year) === parseYearNum(tableYearFilter);
     const matchesSem = tableSemFilter === 'All' || parseSemNum(r.sem || r.semester || (r.year ? (parseYearNum(r.year) * 2 - 1) : 1)) === parseSemNum(tableSemFilter);
     const matchesBatch = tableBatchFilter === 'All' || String(r.batch || r.academicYear || '').toLowerCase().includes(tableBatchFilter.toLowerCase());
-    const scholarshipApplied = hasScholarship(r);
+    const hasDiscountedSemesterItem = getSectionItems(r, 'tuition').some(item => {
+      const itemName = String(item?.feeType || item?.name || '');
+      const semesterMatch = itemName.match(/semester\s*(\d+)/i);
+      if (!semesterMatch) return false;
+      const semesterComponent = `Sem${semesterMatch[1]}`;
+      const amount = Number(item.amount ?? item.total ?? 0);
+      const baseAmount = calculateTuitionAmount(
+        r.department || r.course,
+        semesterComponent,
+        'none',
+        r.year
+      );
+      return amount > 0 &&
+        baseAmount > amount &&
+        feeStructure.scholarships.some(slab =>
+          slab.id !== 'none' &&
+          Math.abs(calculateTuitionAmount(r.department || r.course, semesterComponent, slab.id, r.year) - amount) < 0.01
+        );
+    });
+    const scholarshipApplied = hasScholarship(r) || hasDiscountedSemesterItem;
     const matchesScholarship = tableScholarshipFilter === 'All' ||
       (tableScholarshipFilter === 'Applied' ? scholarshipApplied : !scholarshipApplied);
     return matchesSearch && matchesDept && matchesYear && matchesSem && matchesBatch && matchesScholarship;
@@ -638,7 +801,7 @@ export default function TuitionFeesManagement({
             <div class="header">
               ${getCollegeLogoHtml(44)}
               <h1 class="college-title">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h1>
-              <p class="college-sub">Vellalankulam, Sivakasi • Official Fee Receipt</p>
+              <p class="college-sub">Vellalankulam, Tenkasi • Official Fee Receipt</p>
               <div class="badge">TUITION FEE OFFICIAL RECEIPT</div>
             </div>
             <div class="meta-grid">
@@ -879,8 +1042,8 @@ export default function TuitionFeesManagement({
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5">Year <span className="text-rose-500">*</span></label>
                 <select
-                  value={entryFormData.year || 'I'}
-                  onChange={(e) => setEntryFormData({ ...entryFormData, year: e.target.value })}
+                  value={getAcademicYearCode(entryFormData.year)}
+                  onChange={onYearChange}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
                   <option value="I">I Year</option>
@@ -893,7 +1056,7 @@ export default function TuitionFeesManagement({
                 <label className="block text-slate-700 font-bold mb-1.5">Sem <span className="text-rose-500">*</span></label>
                 <select
                   value={entryFormData.sem || '1st Sem'}
-                  onChange={(e) => setEntryFormData({ ...entryFormData, sem: e.target.value })}
+                  onChange={onSemesterChange}
                   className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
                 >
                   {['1st', '2nd', '3rd', '4th', '5th', '6th'].map(label => (
@@ -1458,7 +1621,7 @@ export default function TuitionFeesManagement({
           </div>
         ) : (
           <div className="max-h-[70vh] overflow-auto">
-            <table className="w-full min-w-[1100px] text-left text-xs">
+            <table className="w-full min-w-[1300px] text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-bold uppercase tracking-wider border-b border-slate-200 text-[11px]">
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">S.No.</th>
@@ -1467,6 +1630,7 @@ export default function TuitionFeesManagement({
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Sem</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Department</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Base Tuition</th>
+                  <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Scholarship / Reduction</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3">Paid By Category</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Total Payable</th>
                   <th className="sticky top-0 z-10 bg-slate-50 py-3 px-3 text-right">Paid Amount</th>
@@ -1481,19 +1645,27 @@ export default function TuitionFeesManagement({
                 {searchedTuitionRecords.map((r, i) => {
                   const sectionKey = 'tuition';
                   const sectionAmounts = getSectionFeeAmounts(r, sectionKey);
-                  const paidVal = sectionAmounts.paid;
-                  const totalVal = sectionAmounts.total > 0 ? sectionAmounts.total : paidVal;
-                  const pendVal = Math.max(0, totalVal - paidVal);
-                  const legacyNonTuitionAmounts = (Number(r.uniformFee) || 0) + (Number(r.bookFee) || 0) + (Number(r.fine) || 0);
-                  const baseVal = Number(r.baseAmount) > 0
-                    ? Number(r.baseAmount)
-                    : Math.max(0, totalVal - legacyNonTuitionAmounts);
                   const tuitionItems = Array.isArray(r.feeBreakdown?.tuition?.items)
                     ? r.feeBreakdown.tuition.items.filter(item =>
                       (Number(item?.amount ?? item?.total ?? 0) > 0 || Number(item?.paid) > 0) &&
                       !isHiddenFeeTableItem(item)
                     )
                     : [];
+                  const itemizedTuitionTotal = tuitionItems.reduce(
+                    (sum, item) => sum + Number(item.amount ?? item.total ?? 0),
+                    0
+                  );
+                  const itemizedTuitionPaid = tuitionItems.reduce(
+                    (sum, item) => sum + Number(item.paid || 0),
+                    0
+                  );
+                  const paidVal = tuitionItems.length > 0 ? itemizedTuitionPaid : sectionAmounts.paid;
+                  const totalVal = tuitionItems.length > 0
+                    ? Math.max(itemizedTuitionTotal, paidVal)
+                    : (sectionAmounts.total > 0 ? sectionAmounts.total : paidVal);
+                  const pendVal = Math.max(0, totalVal - paidVal);
+                  const baseVal = getDepartmentFixedFee(r.department || r.course).totalAnnualFee;
+                  const scholarshipDetails = getTuitionScholarshipDetails(r, tuitionItems);
 
                   return (
                     <tr key={i} className="hover:bg-blue-50/40 transition-colors">
@@ -1509,10 +1681,32 @@ export default function TuitionFeesManagement({
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-slate-600">{r.year || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600">{getStudentYear(r)}</td>
                       <td className="py-3 px-3 text-slate-600">{getStudentSemester(r)}</td>
                       <td className="py-3 px-3 text-slate-600">{r.course || 'UG'}</td>
                       <td className="py-3 px-3 text-right font-semibold text-slate-800">₹{baseVal.toLocaleString('en-IN')}</td>
+                      <td className="py-3 px-3">
+                        {scholarshipDetails.length > 0 ? (
+                          <div className="flex flex-col gap-2 min-w-[220px]">
+                            {scholarshipDetails.map((detail, detailIndex) => (
+                              <div key={`${detail.itemName}-${detailIndex}`} className="rounded-lg bg-violet-50 px-2.5 py-2 text-[10px] leading-4 text-violet-900">
+                                <span className="block font-bold">
+                                  {detail.itemName} · {detail.percent === null ? 'Scholarship' : `${detail.percent}% off`}
+                                </span>
+                                {detail.baseAmount > 0 && (
+                                  <span className="block">
+                                    ₹{detail.baseAmount.toLocaleString('en-IN')} → ₹{detail.payableAmount.toLocaleString('en-IN')}
+                                    {' · '}₹{detail.reduction.toLocaleString('en-IN')} reduced
+                                  </span>
+                                )}
+                                {detail.description && <span className="block text-violet-700">For: {detail.description}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">No scholarship</span>
+                        )}
+                      </td>
                       <td className="py-3 px-3">
                         {tuitionItems.length > 0 ? (
                           <div className="flex flex-col gap-1">

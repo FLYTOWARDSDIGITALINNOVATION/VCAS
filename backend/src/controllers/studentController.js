@@ -888,6 +888,14 @@ exports.recordFeePayment = async (req, res) => {
         name: feeKey === 'tuition' ? 'Tuition Fees' : componentName,
         items: updatedItems,
         lastPaymentDate: payDate,
+        ...(feeKey === 'tuition' && body.tuitionScholarshipId && body.tuitionScholarshipId !== 'none'
+          ? {
+              scholarshipApplied: true,
+              scholarshipId: String(body.tuitionScholarshipId),
+              scholarshipLabel: String(body.tuitionScholarshipLabel || ''),
+              scholarshipPercent: body.tuitionScholarshipPercent ?? null
+            }
+          : {}),
         ...(dueDate ? { dueDate } : {})
       };
     }

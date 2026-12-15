@@ -1650,6 +1650,14 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             paid: nextPaid,
             pending: Math.max(0, nextTotal - nextPaid),
             lastPaymentDate: payDate,
+            ...(key === 'tuition' && feeKey === 'tuition' && entryFormData.tuitionScholarshipId && entryFormData.tuitionScholarshipId !== 'none'
+              ? {
+                  scholarshipApplied: true,
+                  scholarshipId: entryFormData.tuitionScholarshipId,
+                  scholarshipLabel: entryFormData.tuitionScholarshipLabel || '',
+                  scholarshipPercent: entryFormData.tuitionScholarshipPercent
+                }
+              : {}),
             ...(entryFormData.dueDate ? { dueDate: entryFormData.dueDate } : {}),
             ...(activeSummary ? { items: updatedSectionItems, name: key === 'tuition' ? 'Tuition Fees' : sectionComponentName } : {})
           };
@@ -2063,6 +2071,14 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             total: feeKey === 'tuition' ? totalAmount : 0,
             paid: feeKey === 'tuition' ? paidAmount : 0,
             pending: feeKey === 'tuition' ? pendingAmount : 0,
+            ...(feeKey === 'tuition' && entryFormData.tuitionScholarshipId && entryFormData.tuitionScholarshipId !== 'none'
+              ? {
+                  scholarshipApplied: true,
+                  scholarshipId: entryFormData.tuitionScholarshipId,
+                  scholarshipLabel: entryFormData.tuitionScholarshipLabel || '',
+                  scholarshipPercent: entryFormData.tuitionScholarshipPercent
+                }
+              : {}),
             ...(feeKey === 'tuition' ? { name: sectionComponentName, items: initialComponentItems } : {})
           },
           exam: {
@@ -2177,7 +2193,10 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
             vehicleNo: entryFormData.vehicleNo || '',
             driverName: entryFormData.driverName || '',
             dailyPetrol: entryFormData.dailyPetrol || '',
-            mileage: entryFormData.mileage || ''
+            mileage: entryFormData.mileage || '',
+            tuitionScholarshipId: entryFormData.tuitionScholarshipId || '',
+            tuitionScholarshipLabel: entryFormData.tuitionScholarshipLabel || '',
+            tuitionScholarshipPercent: entryFormData.tuitionScholarshipPercent
           })
         });
         const payResult = await payRes.json();

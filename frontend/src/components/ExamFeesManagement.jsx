@@ -2,7 +2,16 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
 import { FileText, Save, User, CreditCard, Clock, AlertCircle, Search, Download, Printer, Trash2 } from 'lucide-react';
-import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, hasScholarship } from '../utils/studentFeeUtils';
+import {
+  getAcademicYearCode,
+  getAcademicYearFromSemester,
+  getSemesterForAcademicYear,
+  getStudentBatch,
+  getStudentSemester,
+  getStudentYear,
+  getSectionFeeAmounts,
+  hasScholarship
+} from '../utils/studentFeeUtils';
 import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
 import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
 import FeeComponentsManager from './FeeComponentsManager';
@@ -85,6 +94,24 @@ export default function ExamFeesManagement({
   }, [studentOptions, recordsList]);
 
   // Auto-fill student details from dropdown
+  const onYearChange = (e) => {
+    const year = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      year,
+      sem: getSemesterForAcademicYear(year, prev.sem)
+    }));
+  };
+
+  const onSemesterChange = (e) => {
+    const sem = e.target.value;
+    setEntryFormData(prev => ({
+      ...prev,
+      sem,
+      year: getAcademicYearFromSemester(sem)
+    }));
+  };
+
   const handleStudentSelect = (selectedKey) => {
     if (!selectedKey) {
       setEntryFormData(prev => ({
@@ -378,7 +405,7 @@ export default function ExamFeesManagement({
             <div class="header">
               ${getCollegeLogoHtml(44)}
               <h1 class="college-title">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h1>
-              <p class="college-sub">Vellalankulam, Sivakasi • Official Fee Receipt</p>
+              <p class="college-sub">Vellalankulam, Tenkasi • Official Fee Receipt</p>
               <div class="badge">EXAMINATION FEE RECEIPT</div>
             </div>
             <div class="meta-grid">
@@ -614,8 +641,8 @@ export default function ExamFeesManagement({
             <div>
               <label className="block text-slate-700 font-bold mb-1.5">Year <span className="text-rose-500">*</span></label>
               <select
-                value={entryFormData.year || 'I'}
-                onChange={(e) => setEntryFormData({ ...entryFormData, year: e.target.value })}
+                value={getAcademicYearCode(entryFormData.year)}
+                onChange={onYearChange}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
               >
                 <option value="I">I Year</option>
@@ -628,7 +655,7 @@ export default function ExamFeesManagement({
               <label className="block text-slate-700 font-bold mb-1.5">Sem <span className="text-rose-500">*</span></label>
               <select
                 value={entryFormData.sem || '1st Sem'}
-                onChange={(e) => setEntryFormData({ ...entryFormData, sem: e.target.value })}
+                onChange={onSemesterChange}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-bold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
               >
                 {['1st', '2nd', '3rd', '4th', '5th', '6th'].map(label => (
@@ -1073,7 +1100,7 @@ export default function ExamFeesManagement({
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-slate-600">{r.year || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600">{getStudentYear(r)}</td>
                       <td className="py-3 px-3 text-slate-600">{getStudentSemester(r)}</td>
                       <td className="py-3 px-3 text-slate-600">{r.course || 'Degree'}</td>
                       <td className="py-3 px-3">
