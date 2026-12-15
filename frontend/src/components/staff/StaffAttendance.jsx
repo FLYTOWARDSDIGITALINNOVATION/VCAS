@@ -456,23 +456,49 @@ export default function StaffAttendance({ staffUser }) {
     }
   }, [selectedDepartment, selectedYear]);
 
-  // Derived available departments
+  // Derived available departments (case-insensitive deduplication preferring official adminDepartments casing)
   const availableDepartments = useMemo(() => {
-    const set = new Set();
-    getKnownDepartments().forEach(d => { if (d) set.add(d); });
-    adminDepartments.forEach(d => {
-      const name = typeof d === 'string' ? d : d?.name;
-      if (name) set.add(name);
-    });
-    allRegisteredStudents.forEach(s => {
-      if (s.department) set.add(s.department);
-    });
-    classes.forEach(c => {
-      if (c.dept) set.add(c.dept);
-    });
-    if (staffUser?.department) set.add(staffUser.department);
-    return Array.from(set).sort();
+    const map = new Map();
+    const addDept = (raw) => {
+      const name = String(raw || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!map.has(key)) map.set(key, name);
+    };
+
+    // Priority 1: Official admin departments & cached departments
+    adminDepartments.forEach(d => addDept(typeof d === 'string' ? d : d?.name));
+    getKnownDepartments().forEach(d => addDept(d));
+
+    // Priority 2: Staff, student, and class records (fallback only if key not present)
+    allRegisteredStudents.forEach(s => addDept(s.department));
+    classes.forEach(c => addDept(c.dept));
+    if (staffUser?.department) addDept(staffUser.department);
+
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [adminDepartments, allRegisteredStudents, classes, staffUser?.department]);
+
+  // Keep department dropdown values aligned with canonical casing from availableDepartments
+  useEffect(() => {
+    if (availableDepartments.length === 0) return;
+    const resolveCanonical = (val) => {
+      if (!val || val === 'All' || val === 'ALL') return val;
+      const key = String(val).trim().toLowerCase().replace(/\s+/g, ' ');
+      return availableDepartments.find(d => d.toLowerCase().replace(/\s+/g, ' ') === key) || val;
+    };
+    setSelectedDepartment(prev => {
+      const next = resolveCanonical(prev);
+      return next !== prev ? next : prev;
+    });
+    setDownloadDept(prev => {
+      const next = resolveCanonical(prev);
+      return next !== prev ? next : prev;
+    });
+    setHistoryDeptFilter(prev => {
+      const next = resolveCanonical(prev);
+      return next !== prev ? next : prev;
+    });
+  }, [availableDepartments]);
 
   // Quick Add a registered student directly to this class
   const handleQuickAddStudentToClass = async (roll) => {
@@ -600,10 +626,12 @@ export default function StaffAttendance({ staffUser }) {
     if (normC && normC === normTarget) return true;
     if (normCA && normCA === normTarget) return true;
 
-    // Longer value contains shorter — only if target is a meaningful substring (len >= 3)
-    if (normTarget.length >= 3) {
-      if (normD && normD.includes(normTarget)) return true;
-      if (normC && normC.includes(normTarget)) return true;
+    // Longer value contains shorter — bidirectional check when both are meaningful strings
+    if (normTarget.length >= 4 && normD.length >= 4) {
+      if (normD.includes(normTarget) || normTarget.includes(normD)) return true;
+    }
+    if (normTarget.length >= 4 && normC.length >= 4) {
+      if (normC.includes(normTarget) || normTarget.includes(normC)) return true;
     }
 
     // Abbreviation aliases — strict word-boundary approach

@@ -12,7 +12,7 @@ import {
   getSectionFeeAmounts,
   hasScholarship
 } from '../utils/studentFeeUtils';
-import { findFeeComponent, getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { findFeeComponent, getSectionItems, isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
 import FeeComponentsManager from './FeeComponentsManager';
 
@@ -331,17 +331,18 @@ export default function TransportFeesManagement({
       transport: { total: 0, paid: 0, pending: 0 }
     };
     const feeSection = breakdown.transport || { total: safeNumber(r.totalFee, 0), paid: safeNumber(r.paidFee, 0), pending: safeNumber(r.pendingFee, 0) };
-    const totalFee = safeNumber(feeSection.total ?? r.totalFee ?? 0, 0);
-    const paidFee = getSectionFeeAmounts(r, 'transport').paid;
-    const pendingFee = Math.max(0, totalFee - paidFee);
+    const sectionTotalFee = safeNumber(feeSection.total ?? r.totalFee ?? 0, 0);
+    const sectionPaidFee = getSectionFeeAmounts(r, 'transport').paid;
+    const sectionPendingFee = Math.max(0, sectionTotalFee - sectionPaidFee);
     const receiptNo = safeText(r.receiptNo, '');
     const txnRef = safeText(r.referenceNo || r.paymentRef || r.transactionRef || r.paymentRefNo, '');
     const payMode = safeText(r.paymentMode, 'UPI');
     const payDate = safeText(r.lastPaymentDate || r.paymentDate, new Date().toISOString().split('T')[0]);
-    const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
-    const paidSectionItems = getSectionItems(r, 'transport').filter(item => Number(item.paid || 0) > 0);
-    const breakdownRows = paidSectionItems.length > 0
-      ? paidSectionItems.map(item => {
+    // Print only the items collected in the current bill. Past bill payments stay
+    // stored on the record but are never shown on this receipt.
+    const currentBillItems = getCurrentBillSectionItems(r, 'transport').filter(item => Number(item.paid || 0) > 0);
+    const breakdownRows = currentBillItems.length > 0
+      ? currentBillItems.map(item => {
         const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
         const rowPaid = Number(item.paid) || 0;
         return {
@@ -356,11 +357,21 @@ export default function TransportFeesManagement({
       : [{
         label: `Transport Fees${r.routeStop ? ` (${r.routeStop})` : ''}`,
         section: '',
-        total: totalFee,
-        paid: paidFee,
-        pending: pendingFee,
+        total: sectionTotalFee,
+        paid: sectionPaidFee,
+        pending: sectionPendingFee,
         dueDate: r.dueDate || '—'
       }];
+    const totalFee = currentBillItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.total, 0)
+      : sectionTotalFee;
+    const paidFee = currentBillItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.paid, 0)
+      : sectionPaidFee;
+    const pendingFee = currentBillItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.pending, 0)
+      : sectionPendingFee;
+    const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
 
     const metaItems = [
       ['Payment Date', payDate],
@@ -383,7 +394,7 @@ export default function TransportFeesManagement({
       effectivePaidFee: paidFee,
       pendingAmount: pendingFee,
       paperMode: 'A6',
-      badgeText: 'Transport Fee Official Receipt',
+      badgeText: 'Total Fees',
       affiliationText: 'Vellalankulam, Tenkasi • Official Fee Receipt',
       signerTitle: 'Cashier / Finance Officer'
     });

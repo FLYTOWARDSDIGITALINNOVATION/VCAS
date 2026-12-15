@@ -158,18 +158,24 @@ export default function StaffQuestionPaper({ staffUser }) {
     }
   };
 
-  // Dynamically aggregate all available departments for dropdowns
+  // Dynamically aggregate all available departments for dropdowns (case-insensitive deduplication)
   const allDepartments = useMemo(() => {
-    const set = new Set();
-    getKnownDepartments().forEach(d => { if (d) set.add(d); });
-    if (staffUser?.department) set.add(staffUser.department);
-    departmentsList.forEach(d => { if (d) set.add(typeof d === 'string' ? d : d?.name); });
-    subjectCatalog.forEach(s => { if (s.department) set.add(s.department); });
-    papers.forEach(p => { if (p.department) set.add(p.department); });
-    if (set.size === 0) {
-      ["Computer Science", "Information Technology", "Commerce", "Business Administration", "Mathematics", "English", "Physics", "Chemistry"].forEach(d => set.add(d));
+    const map = new Map();
+    const addDept = (raw) => {
+      const name = String(raw || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!map.has(key)) map.set(key, name);
+    };
+    departmentsList.forEach(d => addDept(typeof d === 'string' ? d : d?.name));
+    getKnownDepartments().forEach(addDept);
+    subjectCatalog.forEach(s => addDept(s.department));
+    papers.forEach(p => addDept(p.department));
+    if (staffUser?.department) addDept(staffUser.department);
+    if (map.size === 0) {
+      ["Computer Science", "Information Technology", "Commerce", "Business Administration", "Mathematics", "English", "Physics", "Chemistry"].forEach(addDept);
     }
-    return Array.from(set).filter(Boolean).sort();
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [staffUser?.department, departmentsList, subjectCatalog, papers]);
 
   // Filtered Question Papers based on Department, Year, Status, and Search

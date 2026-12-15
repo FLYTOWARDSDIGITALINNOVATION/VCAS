@@ -187,6 +187,86 @@ export function getSectionItems(record, sectionKey) {
   return normalizeSectionItems(breakdown?.[sectionKey]?.items);
 }
 
+// ── Current bill (latest payment) helpers ──────────────────────────────
+// Every fee component line item keeps the payment it was collected under
+// (`receiptNo`, `paidAt`, `date`). A printed bill must show only the items that
+// belong to the payment being billed. Earlier bills stay stored on the record
+// but must never appear on a new receipt.
+
+const toPaymentTime = (value) => {
+  const time = new Date(value || '').getTime();
+  return Number.isFinite(time) ? time : 0;
+};
+
+export function getSectionKeyForPayment(payment = {}) {
+  const raw = String(payment.feeKey || payment.feeType || '').toLowerCase();
+  if (raw.includes('exam')) return 'exam';
+  if (raw.includes('transport') || raw.includes('bus')) return 'transport';
+  if (raw.includes('misc')) return 'misc';
+  if (
+    raw.includes('tuition') || raw.includes('semester') || raw.includes('registration') ||
+    raw.includes('course fee') || raw.includes('annual') || raw.includes('admission')
+  ) return 'tuition';
+  return '';
+}
+
+export function getLatestSectionPayment(record, sectionKey) {
+  const history = (Array.isArray(record?.paymentHistory) ? record.paymentHistory : [])
+    .filter(Boolean)
+    .map((payment, index) => ({ payment, index }));
+  const sectionHistory = history.filter(({ payment }) => getSectionKeyForPayment(payment) === sectionKey);
+  const pool = sectionHistory.length > 0 ? sectionHistory : history;
+  if (pool.length === 0) return null;
+  return [...pool].sort((a, b) => {
+    const paidAtDiff = toPaymentTime(b.payment.paidAt) - toPaymentTime(a.payment.paidAt);
+    if (paidAtDiff !== 0) return paidAtDiff;
+    const dateDiff = toPaymentTime(b.payment.date) - toPaymentTime(a.payment.date);
+    if (dateDiff !== 0) return dateDiff;
+    return b.index - a.index;
+  })[0].payment;
+}
+
+// Return only the line items that belong to the most recent payment (the
+// "current bill"). Falls back to every item when nothing identifies the current
+// payment so a receipt is never left blank.
+export function getCurrentBillSectionItems(record, sectionKey) {
+  const allItems = normalizeSectionItems(record?.feeBreakdown?.[sectionKey]?.items);
+  if (allItems.length === 0) return allItems;
+
+  const latest = getLatestSectionPayment(record, sectionKey);
+
+  const receipts = Array.from(new Set([
+    String(record?.receiptNo || '').trim(),
+    String(latest?.receiptNo || '').trim()
+  ].filter(Boolean)));
+  const latestPaidAt = String(latest?.paidAt || '').trim();
+  const latestFeeType = String(latest?.feeType || '').trim().toLowerCase();
+  const latestDate = String(latest?.date || record?.lastPaymentDate || '').trim();
+
+  const pick = (predicate) => {
+    const matched = allItems.filter(predicate);
+    return matched.length > 0 ? matched : null;
+  };
+
+  if (receipts.length > 0) {
+    const matched = pick(item => receipts.includes(String(item.receiptNo || '').trim()));
+    if (matched) return matched;
+  }
+  if (latestPaidAt) {
+    const matched = pick(item => String(item.paidAt || '').trim() === latestPaidAt);
+    if (matched) return matched;
+  }
+  if (latestFeeType) {
+    const matched = pick(item => String(item.feeType || item.name || '').trim().toLowerCase() === latestFeeType);
+    if (matched) return matched;
+  }
+  if (latestDate) {
+    const matched = pick(item => String(item.date || '').trim() === latestDate);
+    if (matched) return matched;
+  }
+  return allItems;
+}
+
 export function isHiddenFeeTableItem(item) {
   const feeType = String(item?.feeType || item?.name || '')
     .toLowerCase()

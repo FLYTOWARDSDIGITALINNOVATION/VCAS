@@ -22,8 +22,14 @@ export const getKnownDepartments = () => {
     if (raw !== null) {
       const cached = JSON.parse(raw);
       if (Array.isArray(cached)) {
-        const names = cached.map(d => (typeof d === 'string' ? d : d?.name || '')).filter(Boolean);
-        return Array.from(new Set(names));
+        const map = new Map();
+        cached.forEach(d => {
+          const name = String(typeof d === 'string' ? d : d?.name || '').trim();
+          if (!name) return;
+          const key = name.toLowerCase().replace(/\s+/g, ' ');
+          if (!map.has(key)) map.set(key, name);
+        });
+        return Array.from(map.values());
       }
     }
   } catch (_) {}

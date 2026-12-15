@@ -365,21 +365,23 @@ export default function StaffInternalMarks({ staffUser }) {
 
   // Filter dropdown lists
   const departmentsList = useMemo(() => {
+    const map = new Map();
+    const addDept = (raw) => {
+      const name = String(raw || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!map.has(key)) map.set(key, name);
+    };
+
+    adminDepartments.forEach(d => addDept(typeof d === 'string' ? d : d?.name));
+    if (staffUser?.department) addDept(staffUser.department);
+
     if ((isHod || isStaffOnly) && staffUser?.department) {
-      return [staffUser.department];
-    }
-    const set = new Set();
-
-    adminDepartments.forEach(d => {
-      const name = typeof d === 'string' ? d : d?.name;
-      if (name && String(name).trim()) set.add(String(name).trim());
-    });
-
-    if (staffUser?.department && String(staffUser.department).trim()) {
-      set.add(String(staffUser.department).trim());
+      const staffKey = String(staffUser.department).trim().toLowerCase().replace(/\s+/g, ' ');
+      return [map.get(staffKey) || staffUser.department.trim()];
     }
 
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [adminDepartments, staffUser?.department, isHod, isStaffOnly]);
 
   const yearsList = useMemo(() => {

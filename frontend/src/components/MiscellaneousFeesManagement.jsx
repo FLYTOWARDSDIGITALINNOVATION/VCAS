@@ -35,7 +35,7 @@ import {
   hasScholarship
 } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
-import { isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
 
 const DEFAULT_MISC_FEES = [
@@ -759,7 +759,31 @@ export default function MiscellaneousFeesManagement({
     const studentName = r.name || 'Student';
     const rollNo = r.regNo || r.registerNo || r.studentId || r.admNo || r.rollNo || r.id || 'N/A';
     const dept = r.department || r.course || 'UG Program';
-    const feeItems = getMiscFeeItems(r, miscFeeStructure);
+    // Only the misc items collected in the current bill are printed. Past bill
+    // payments stay stored on the record but never appear on this receipt.
+    const rawMiscItems = (Array.isArray(r.allMiscItems) && r.allMiscItems.length > 0)
+      ? r.allMiscItems
+      : (Array.isArray(r.feeBreakdown?.misc?.items) ? r.feeBreakdown.misc.items : []);
+    const miscSource = {
+      ...r,
+      feeBreakdown: {
+        ...(r.feeBreakdown || {}),
+        misc: { ...(r.feeBreakdown?.misc || {}), items: rawMiscItems }
+      }
+    };
+    const currentMiscItems = getCurrentBillSectionItems(miscSource, 'misc')
+      .filter(item => Number(item.paid || 0) > 0);
+    const receiptRecord = currentMiscItems.length > 0
+      ? {
+        ...r,
+        allMiscItems: currentMiscItems,
+        feeBreakdown: {
+          ...(r.feeBreakdown || {}),
+          misc: { ...(r.feeBreakdown?.misc || {}), items: currentMiscItems }
+        }
+      }
+      : r;
+    const feeItems = getMiscFeeItems(receiptRecord, miscFeeStructure);
 
     let totalFee = feeItems.reduce((acc, it) => acc + Number(it.amount || 0), 0);
     let paidFee = feeItems.reduce((acc, it) => {
@@ -812,7 +836,7 @@ export default function MiscellaneousFeesManagement({
       effectivePaidFee: paidFee,
       pendingAmount: pendingFee,
       paperMode: 'A6',
-      badgeText: 'Miscellaneous Fees Receipt',
+      badgeText: 'Total Fees',
       affiliationText: 'Vellalankulam, Tenkasi • Official Fee Receipt',
       signerTitle: 'Cashier / Finance Officer'
     });

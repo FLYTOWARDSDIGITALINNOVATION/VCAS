@@ -158,7 +158,7 @@ export function buildFeeReceiptHtml({
   effectivePaidFee = 0,
   pendingAmount = 0,
   paperMode = 'A6',              // 'A6' (direct A6 paper) or 'A4BOX' (A6-sized box on A4 sheet)
-  badgeText = 'Tuition Fee Official Receipt',      // e.g. 'Exam Fee Official Receipt'
+  badgeText = 'Total Fees',      // e.g. 'Total Fees'
   affiliationText = 'Vellalankulam, Tenkasi • Official Fee Receipt',
   signerTitle = 'Cashier / Finance Officer',
 }) {

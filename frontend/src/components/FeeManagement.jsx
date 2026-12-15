@@ -44,7 +44,8 @@ import {
   upsertSectionItem,
   normalizeSectionItems,
   sumSectionItems,
-  getSectionItems
+  getSectionItems,
+  getCurrentBillSectionItems
 } from '../utils/feeComponentUtils';
 
 export default function FeeManagement({ defaultFeeType = 'All', user }) {
@@ -2642,14 +2643,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       },
       fixedAnnualFee
     );
-    const breakdown = summary.breakdown;
-    const displayTotalFee = summary.total;
-    const effectivePaidFee = summary.paid;
-    const pendingAmount = Number(summary.pending || 0);
     const payMode = studentRec.paymentMode || 'Online / UPI';
     const txnRef = String(studentRec.paymentRef || studentRec.referenceNo || studentRec.transactionRef || '').trim();
     const payDate = studentRec.date || studentRec.lastPaymentDate || new Date().toLocaleDateString('en-IN');
-    const statusLabel = summary.status || (effectivePaidFee > 0 && pendingAmount <= 0 ? 'Paid' : effectivePaidFee > 0 ? 'Partial' : 'Pending');
     const receiptHeadLabels = {
       tuition: 'Tuition Fees',
       exam: 'Exam Fees',
@@ -2657,55 +2653,49 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       misc: 'Miscellaneous Fees'
     };
 
-    const feeEntries = getFeeBreakdownEntries(studentRec, breakdown);
-    const paidRows = effectivePaidFee > 0
-      ? feeEntries.flatMap(section =>
-          buildItemizedReceiptRows(
-            receiptHeadLabels[section.key] || section.label,
-            section,
-            section.items,
-            { paidOnly: true }
-          )
-        )
-      : [];
-    const allSectionRows = feeEntries
-      .filter(section => Number(section.total || 0) > 0 || Number(section.paid || 0) > 0 || (section.items && section.items.length > 0))
-      .flatMap(section =>
-        buildItemizedReceiptRows(
-          receiptHeadLabels[section.key] || section.label,
-          section,
-          section.items,
-          { paidOnly: false }
-        )
-      );
-    const breakdownRows = paidRows.length > 0
-      ? paidRows
-      : (allSectionRows.length > 0
-        ? allSectionRows
-        : [{
-            label: feeCategory,
-            section: '',
-            dueDate: studentRec.dueDate || '—',
-            total: displayTotalFee,
-            paid: effectivePaidFee,
-            pending: pendingAmount
-          }]);
+    // Build the receipt from the current bill (latest payment) items only. Past
+    // bill payments remain stored on the record but are never printed here.
+    const currentRows = [];
+    ['tuition', 'exam', 'transport', 'misc'].forEach((sectionKey) => {
+      const paidItems = getCurrentBillSectionItems(studentRec, sectionKey)
+        .filter(item => Number(item.paid || 0) > 0);
+      paidItems.forEach(item => {
+        const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
+        const rowPaid = Number(item.paid || 0);
+        currentRows.push({
+          label: item.feeType || item.name || receiptHeadLabels[sectionKey],
+          section: receiptHeadLabels[sectionKey],
+          total: rowTotal,
+          paid: rowPaid,
+          pending: Math.max(0, rowTotal - rowPaid),
+          dueDate: item.dueDate || studentRec.dueDate || '—'
+        });
+      });
+    });
+    const breakdownRows = currentRows.length > 0
+      ? currentRows
+      : [{
+          label: feeCategory,
+          section: '',
+          dueDate: studentRec.dueDate || '—',
+          total: summary.total,
+          paid: summary.paid,
+          pending: Number(summary.pending || 0)
+        }];
+    const displayTotalFee = currentRows.length > 0
+      ? currentRows.reduce((sum, row) => sum + row.total, 0)
+      : summary.total;
+    const effectivePaidFee = currentRows.length > 0
+      ? currentRows.reduce((sum, row) => sum + row.paid, 0)
+      : summary.paid;
+    const pendingAmount = currentRows.length > 0
+      ? currentRows.reduce((sum, row) => sum + row.pending, 0)
+      : Number(summary.pending || 0);
+    const statusLabel = (effectivePaidFee > 0 && pendingAmount <= 0)
+      ? 'Paid'
+      : (effectivePaidFee > 0 ? 'Partial' : 'Pending');
 
-    const resolveBadgeText = () => {
-      const explicitKey = String(studentRec._feeKey || '').trim().toLowerCase();
-      const rawType = String(studentRec.feeType || getLatestPaymentCategory(studentRec) || '').trim().toLowerCase();
-      if (explicitKey === 'exam' || rawType.includes('exam')) return 'Examination Fee Official Receipt';
-      if (explicitKey === 'transport' || rawType.includes('transport') || rawType.includes('bus')) return 'Transport Fee Official Receipt';
-      if (explicitKey === 'misc' || rawType.includes('misc')) return 'Miscellaneous Fees Receipt';
-      if (explicitKey === 'tuition' || rawType.includes('tuition') || rawType.includes('semester') || rawType.includes('registration')) return 'Tuition Fee Official Receipt';
-      const paidSections = feeEntries.filter(s => Number(s.paid || 0) > 0);
-      if (paidSections.length === 1) {
-        if (paidSections[0].key === 'exam') return 'Examination Fee Official Receipt';
-        if (paidSections[0].key === 'transport') return 'Transport Fee Official Receipt';
-        if (paidSections[0].key === 'misc') return 'Miscellaneous Fees Receipt';
-      }
-      return 'Tuition Fee Official Receipt';
-    };
+    const resolveBadgeText = () => 'Total Fees';
 
     const metaItems = [
       ['Payment Date', payDate],
@@ -2822,12 +2812,23 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     // Receipts print only the components that were actually collected; any
     // component/head with nothing paid is left out (misc-receipt style).
     const paidOnly = options.paidOnly === true;
-    const usableItems = paidOnly
-      ? items.filter(item => Number(item.paid || 0) > 0)
-      : items;
+    const currentReceiptNo = options.currentReceiptNo;
+    // Only the current bill's items are printed. Past bill payments (stored in
+    // feeBreakdown items under a different receiptNo) are excluded so they do
+    // not appear on the individual receipt while remaining stored in the record.
+    let usableItems = items;
+    if (currentReceiptNo) {
+      usableItems = usableItems.filter(item => String(item.receiptNo || '').trim() === currentReceiptNo);
+    }
+    usableItems = paidOnly
+      ? usableItems.filter(item => Number(item.paid || 0) > 0)
+      : usableItems;
 
     if (usableItems.length === 0) {
       if (paidOnly && Number(amounts.paid || 0) <= 0) return [];
+      // When filtering to the current receipt and nothing matches, do not
+      // surface past-bill section totals on the receipt.
+      if (currentReceiptNo) return [];
       return [{
         label,
         section: '',

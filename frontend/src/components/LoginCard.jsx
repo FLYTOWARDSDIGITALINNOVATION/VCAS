@@ -60,7 +60,14 @@ export default function LoginCard({ onLoginSuccess, initialRole = 'Student' }) {
       .then(r => r.json())
       .then(d => {
         if (d.success && Array.isArray(d.data) && d.data.length > 0) {
-          const names = d.data.map(item => item.name).filter(Boolean);
+          const map = new Map();
+          d.data.forEach(item => {
+            const raw = String(item?.name || '').trim();
+            if (!raw) return;
+            const key = raw.toLowerCase().replace(/\s+/g, ' ');
+            if (!map.has(key)) map.set(key, raw);
+          });
+          const names = Array.from(map.values());
           setDepartmentsList(names.length > 0 ? names : getKnownDepartments());
         }
       })

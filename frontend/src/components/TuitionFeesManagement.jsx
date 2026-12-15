@@ -13,7 +13,7 @@ import {
   getSectionFeeAmounts,
   hasScholarship
 } from '../utils/studentFeeUtils';
-import { getSectionItems, isHiddenFeeTableItem } from '../utils/feeComponentUtils';
+import { getSectionItems, isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
 
 export default function TuitionFeesManagement({
@@ -715,38 +715,25 @@ export default function TuitionFeesManagement({
     const txnRef = safeText(r.referenceNo || r.paymentRef || r.transactionRef || r.paymentRefNo, '');
     const payMode = safeText(r.paymentMode, 'UPI');
     const payDate = safeText(r.lastPaymentDate || r.paymentDate, new Date().toLocaleDateString('en-IN'));
-    const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
     const tuitionSection = r.feeBreakdown?.tuition || {};
     const tuitionCategory = safeText(tuitionSection.name, 'Tuition Fees');
-    // Print only the fee components that were actually collected, each labelled
-    // with its own name and the head name as a subtitle (same as misc receipts).
-    const paidTuitionItems = getSectionItems(r, 'tuition')
+    // Print only the fee components collected in this bill. Past bill payments
+    // stay stored on the record but are never shown on this receipt.
+    const currentTuitionItems = getCurrentBillSectionItems(r, 'tuition')
       .filter(item => item && Number(item.paid || 0) > 0);
-    const itemizedPaidTotal = paidTuitionItems.reduce((sum, item) => sum + Number(item.paid || 0), 0);
-    const unitemizedPaid = Math.max(0, paidFee - itemizedPaidTotal);
-    const breakdownRows = paidTuitionItems.length > 0
-      ? [
-          ...paidTuitionItems.map(item => {
-            const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
-            const rowPaid = Number(item.paid || 0);
-            return {
-              label: safeText(item.feeType || item.name, tuitionCategory),
-              section: 'Tuition Fees',
-              total: rowTotal,
-              paid: rowPaid,
-              pending: Math.max(0, rowTotal - rowPaid),
-              dueDate: item.dueDate || tuitionSection.dueDate || r.dueDate || '—'
-            };
-          }),
-          ...(unitemizedPaid > 0 ? [{
-            label: 'Tuition Fees (additional recorded payment)',
+    const breakdownRows = currentTuitionItems.length > 0
+      ? currentTuitionItems.map(item => {
+          const rowTotal = Number(item.amount ?? item.total ?? item.paid ?? 0);
+          const rowPaid = Number(item.paid || 0);
+          return {
+            label: safeText(item.feeType || item.name, tuitionCategory),
             section: 'Tuition Fees',
-            total: unitemizedPaid,
-            paid: unitemizedPaid,
-            pending: 0,
-            dueDate: tuitionSection.dueDate || r.dueDate || '—'
-          }] : [])
-        ]
+            total: rowTotal,
+            paid: rowPaid,
+            pending: Math.max(0, rowTotal - rowPaid),
+            dueDate: item.dueDate || tuitionSection.dueDate || r.dueDate || '—'
+          };
+        })
       : [{
         label: tuitionCategory,
         section: '',
@@ -755,6 +742,16 @@ export default function TuitionFeesManagement({
         pending: pendingFee,
         dueDate: tuitionSection.dueDate || r.dueDate || '—'
       }];
+    const displayTotalFee = currentTuitionItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.total, 0)
+      : totalFee;
+    const displayPaidFee = currentTuitionItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.paid, 0)
+      : paidFee;
+    const displayPendingFee = currentTuitionItems.length > 0
+      ? breakdownRows.reduce((sum, row) => sum + row.pending, 0)
+      : pendingFee;
+    const statusLabel = displayPaidFee > 0 && displayPendingFee <= 0 ? 'Fully Paid' : displayPaidFee > 0 ? 'Partial / Pending' : 'Pending';
 
     const metaItems = [
       ['Payment Date', payDate],
@@ -773,11 +770,11 @@ export default function TuitionFeesManagement({
       logoHtml: getCollegeLogoHtml(38),
       metaItems,
       breakdownRows,
-      displayTotalFee: totalFee,
-      effectivePaidFee: paidFee,
-      pendingAmount: pendingFee,
+      displayTotalFee,
+      effectivePaidFee: displayPaidFee,
+      pendingAmount: displayPendingFee,
       paperMode: 'A6',
-      badgeText: 'Tuition Fee Official Receipt',
+      badgeText: 'Total Fees',
       affiliationText: 'Vellalankulam, Tenkasi • Official Fee Receipt',
       signerTitle: 'Cashier / Finance Officer'
     });

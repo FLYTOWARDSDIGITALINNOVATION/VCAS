@@ -169,176 +169,207 @@ export default function AttendanceManagement({ user }) {
   const [staffAttendanceToDate, setStaffAttendanceToDate] = useState('');
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [dbSessions, setDbSessions] = useState([]);
+  const dbSessionsRef = React.useRef([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [availableDepartments, setAvailableDepartments] = useState([]);
+  const [subjectsCatalog, setSubjectsCatalog] = useState([]);
+  const [classesCatalog, setClassesCatalog] = useState([]);
+  const [rollCallOverrides, setRollCallOverrides] = useState({});
 
-  // Fetch all real attendance sessions, students, staff, leaves, and departments from backend
+  // Fetch all real attendance sessions, students, staff, leaves, departments, subjects, and classes from backend
   const fetchAllAttendanceData = async () => {
     try {
       setIsSyncing(true);
-      const [resSessions, resStudents, resStaff, resLeaves, resDepartments] = await Promise.allSettled([
+      const [resSessions, resStudents, resStaff, resLeaves, resDepartments, resSubjects, resClasses] = await Promise.allSettled([
         fetch(`${API_BASE}/attendance`),
         fetch(`${API_BASE}/students`),
         fetch(`${API_BASE}/staff`),
         fetch(`${API_BASE}/leave`),
-        fetch(`${API_BASE}/departments`)
+        fetch(`${API_BASE}/departments`),
+        fetch(`${API_BASE}/subjects`),
+        fetch(`${API_BASE}/classes`)
       ]);
 
-      if (resDepartments.status === 'fulfilled' && resDepartments.value.ok) {
-        const d = await resDepartments.value.json();
-        if (d.success && Array.isArray(d.data)) {
-          const deptNames = d.data.map(dept => dept.name).filter(Boolean);
-          setAvailableDepartments(deptNames);
-          if (deptNames.length > 0) {
-            setRollDept(prev => {
-              if (prev && deptNames.includes(prev)) return prev;
-              return deptNames[0];
-            });
-          }
+      // Parse all JSON payloads first so all state updates happen in a single React batch
+      const [
+        sessionsJson,
+        studentsJson,
+        staffJson,
+        leavesJson,
+        departmentsJson,
+        subjectsJson,
+        classesJson
+      ] = await Promise.all([
+        resSessions.status === 'fulfilled' && resSessions.value.ok ? resSessions.value.json().catch(() => null) : Promise.resolve(null),
+        resStudents.status === 'fulfilled' && resStudents.value.ok ? resStudents.value.json().catch(() => null) : Promise.resolve(null),
+        resStaff.status === 'fulfilled' && resStaff.value.ok ? resStaff.value.json().catch(() => null) : Promise.resolve(null),
+        resLeaves.status === 'fulfilled' && resLeaves.value.ok ? resLeaves.value.json().catch(() => null) : Promise.resolve(null),
+        resDepartments.status === 'fulfilled' && resDepartments.value.ok ? resDepartments.value.json().catch(() => null) : Promise.resolve(null),
+        resSubjects.status === 'fulfilled' && resSubjects.value.ok ? resSubjects.value.json().catch(() => null) : Promise.resolve(null),
+        resClasses.status === 'fulfilled' && resClasses.value.ok ? resClasses.value.json().catch(() => null) : Promise.resolve(null)
+      ]);
+
+      if (departmentsJson && departmentsJson.success && Array.isArray(departmentsJson.data)) {
+        const deptMap = new Map();
+        departmentsJson.data.forEach(dept => {
+          const raw = String(dept?.name || '').trim();
+          if (!raw) return;
+          const key = raw.toLowerCase().replace(/\s+/g, ' ');
+          if (!deptMap.has(key)) deptMap.set(key, raw);
+        });
+        const deptNames = Array.from(deptMap.values());
+        setAvailableDepartments(deptNames);
+        if (deptNames.length > 0) {
+          setRollDept(prev => {
+            if (prev && deptNames.includes(prev)) return prev;
+            return deptNames[0];
+          });
         }
       }
 
-      let sessionsList = [];
-      if (resSessions.status === 'fulfilled' && resSessions.value.ok) {
-        const d = await resSessions.value.json();
-        if (d.success && Array.isArray(d.sessions)) {
-          sessionsList = d.sessions;
-          setDbSessions(d.sessions);
-          /* Keep selectedDate on today / user selection */
+      if (subjectsJson) {
+        const rawSubs = subjectsJson.subjects || subjectsJson.data || (Array.isArray(subjectsJson) ? subjectsJson : []);
+        if (Array.isArray(rawSubs)) {
+          setSubjectsCatalog(rawSubs);
         }
       }
 
-      if (resStudents.status === 'fulfilled' && resStudents.value.ok) {
-        const d = await resStudents.value.json();
-        if (d.success && Array.isArray(d.data)) {
-          const mappedStudents = d.data.map(stu => {
-            const roll = (stu.rollNo || stu.regNo || stu.studentId || stu.admissionNo || '').trim().toUpperCase();
-            const reg = (stu.regNo || stu.admissionNo || stu.admNo || stu.studentId || stu.rollNo || '').trim().toUpperCase();
-            let attended = 0;
-            let total = 0;
-            const subMap = {};
+      if (classesJson) {
+        const rawCls = classesJson.classes || classesJson.data || (Array.isArray(classesJson) ? classesJson : []);
+        if (Array.isArray(rawCls)) {
+          setClassesCatalog(rawCls);
+        }
+      }
 
-            sessionsList.forEach(sess => {
-              if (Array.isArray(sess.records)) {
-                const rec = sess.records.find(r => {
-                  const rRoll = (r.rollNo || '').trim().toUpperCase();
-                  return rRoll && (rRoll === roll || rRoll === reg);
-                });
-                if (rec) {
-                  total++;
-                  const status = String(rec.status || '').trim();
-                  const isPresent = status === 'Present' || status === 'Late' || status === 'On Duty' || status === 'OD';
-                  if (isPresent) attended++;
-                  const subCode = sess.classCode || 'General';
-                  if (!subMap[subCode]) {
-                    subMap[subCode] = { code: subCode, name: sess.className || subCode, total: 0, attended: 0 };
-                  }
-                  subMap[subCode].total++;
-                  if (isPresent) subMap[subCode].attended++;
+      let sessionsList = dbSessionsRef.current;
+      if (sessionsJson && sessionsJson.success && Array.isArray(sessionsJson.sessions)) {
+        sessionsList = sessionsJson.sessions;
+        dbSessionsRef.current = sessionsList;
+        setDbSessions(sessionsList);
+      }
+
+      if (studentsJson && studentsJson.success && Array.isArray(studentsJson.data)) {
+        const mappedStudents = studentsJson.data.map(stu => {
+          const roll = (stu.rollNo || stu.regNo || stu.studentId || stu.admissionNo || '').trim().toUpperCase();
+          const reg = (stu.regNo || stu.admissionNo || stu.admNo || stu.studentId || stu.rollNo || '').trim().toUpperCase();
+          let attended = 0;
+          let total = 0;
+          const subMap = {};
+
+          sessionsList.forEach(sess => {
+            if (Array.isArray(sess.records)) {
+              const rec = sess.records.find(r => {
+                const rRoll = (r.rollNo || '').trim().toUpperCase();
+                return rRoll && (rRoll === roll || rRoll === reg);
+              });
+              if (rec) {
+                total++;
+                const status = String(rec.status || '').trim();
+                const isPresent = status === 'Present' || status === 'Late' || status === 'On Duty' || status === 'OD';
+                if (isPresent) attended++;
+                const subCode = (sess.classCode || 'General').trim().toUpperCase();
+                if (!subMap[subCode]) {
+                  subMap[subCode] = { code: subCode, name: sess.className || subCode, total: 0, attended: 0 };
                 }
+                subMap[subCode].total++;
+                if (isPresent) subMap[subCode].attended++;
               }
-            });
-
-            const percent = total > 0
-              ? parseFloat(((attended / total) * 100).toFixed(1))
-              : (stu.attendance ? parseFloat(stu.attendance) : 0);
-
-            const subjectWise = Object.values(subMap).map(s => ({
-              ...s,
-              percent: s.total > 0 ? parseFloat(((s.attended / s.total) * 100).toFixed(1)) : 0
-            }));
-
-            // Derive year number: prioritise the student's stored year string first
-            let yearNum = 1;
-            const semStr = (stu.sem || stu.semester || '').toLowerCase();
-            const yrStr = (stu.year || '').toLowerCase();
-            // Parse from explicit year field (e.g. "1st Year", "I Year", "2nd Year", "2", etc.)
-            if (yrStr.includes('4') || yrStr.includes('iv') || yrStr.startsWith('fourth')) yearNum = 4;
-            else if (yrStr.includes('3') || yrStr.includes('iii') || yrStr.startsWith('third')) yearNum = 3;
-            else if (yrStr.includes('2') || yrStr.includes('ii') || yrStr.startsWith('second')) yearNum = 2;
-            else if (yrStr.includes('1') || yrStr.includes('i ') || yrStr === 'i' || yrStr.startsWith('first')) yearNum = 1;
-            // Fall back to semester if year string is ambiguous
-            else if (semStr.includes('7') || semStr.includes('8')) yearNum = 4;
-            else if (semStr.includes('5') || semStr.includes('6')) yearNum = 3;
-            else if (semStr.includes('3') || semStr.includes('4')) yearNum = 2;
-
-            return {
-              id: stu._id || stu.id,
-              rollNo: roll || stu.rollNo,
-              regNo: reg || stu.regNo,
-              name: stu.name || stu.fullName,
-              department: stu.department || 'Computer Science',
-              year: yearNum,
-              sem: stu.sem || stu.semester || 'Sem 1',
-              section: stu.section || 'A',
-              totalClasses: total,
-              attendedClasses: attended,
-              attendancePercent: percent,
-              parentName: stu.fatherName || stu.motherName || 'Parent',
-              parentPhone: stu.fatherMobile || stu.phone || stu.mobile || 'N/A',
-              parentEmail: stu.parentEmail || stu.email || 'parent@vcas.edu',
-              status: 'Not Marked',
-              periodsAttended: attended > 0 ? attended : 0,
-              totalPeriodsToday: total > 0 ? total : 0,
-              subjectWise: subjectWise
-            };
+            }
           });
-          setStudents(mappedStudents);
-        }
+
+          const percent = total > 0
+            ? parseFloat(((attended / total) * 100).toFixed(1))
+            : (stu.attendance ? parseFloat(stu.attendance) : 0);
+
+          const subjectWise = Object.values(subMap).map(s => ({
+            ...s,
+            percent: s.total > 0 ? parseFloat(((s.attended / s.total) * 100).toFixed(1)) : 0
+          }));
+
+          // Derive year number: prioritise the student's stored year string first
+          let yearNum = 1;
+          const semStr = (stu.sem || stu.semester || '').toLowerCase();
+          const yrStr = (stu.year || '').toLowerCase();
+          // Parse from explicit year field (e.g. "1st Year", "I Year", "2nd Year", "2", etc.)
+          if (yrStr.includes('4') || yrStr.includes('iv') || yrStr.startsWith('fourth')) yearNum = 4;
+          else if (yrStr.includes('3') || yrStr.includes('iii') || yrStr.startsWith('third')) yearNum = 3;
+          else if (yrStr.includes('2') || yrStr.includes('ii') || yrStr.startsWith('second')) yearNum = 2;
+          else if (yrStr.includes('1') || yrStr.includes('i ') || yrStr === 'i' || yrStr.startsWith('first')) yearNum = 1;
+          // Fall back to semester if year string is ambiguous
+          else if (semStr.includes('7') || semStr.includes('8')) yearNum = 4;
+          else if (semStr.includes('5') || semStr.includes('6')) yearNum = 3;
+          else if (semStr.includes('3') || semStr.includes('4')) yearNum = 2;
+
+          return {
+            id: stu._id || stu.id,
+            rollNo: roll || stu.rollNo,
+            regNo: reg || stu.regNo,
+            name: stu.name || stu.fullName,
+            department: stu.department || 'Computer Science',
+            year: yearNum,
+            sem: stu.sem || stu.semester || 'Sem 1',
+            section: stu.section || 'A',
+            totalClasses: total,
+            attendedClasses: attended,
+            attendancePercent: percent,
+            parentName: stu.fatherName || stu.motherName || 'Parent',
+            parentPhone: stu.fatherMobile || stu.phone || stu.mobile || 'N/A',
+            parentEmail: stu.parentEmail || stu.email || 'parent@vcas.edu',
+            status: 'Not Marked',
+            periodsAttended: attended > 0 ? attended : 0,
+            totalPeriodsToday: total > 0 ? total : 0,
+            subjectWise: subjectWise
+          };
+        });
+        setStudents(mappedStudents);
       }
 
-      if (resStaff.status === 'fulfilled' && resStaff.value.ok) {
-        const d = await resStaff.value.json();
-        if (d.success && Array.isArray(d.data)) {
-          const staffList = d.data.map((s, idx) => {
-            const sid = (s.staffId || s.empId || `STF${idx + 1}`).toUpperCase();
-            const cat = (s.role === 'Office Staff' || s.designation?.toLowerCase().includes('office') || s.department?.toLowerCase().includes('office'))
-              ? 'Office Staff'
-              : (s.role === 'Accountant' || s.designation?.toLowerCase().includes('account') || s.department?.toLowerCase().includes('account'))
-                ? 'Accountant'
-                : 'Faculty';
-            const savedPunches = JSON.parse(localStorage.getItem('vcas_staff_punches') || '{}');
-            const todayStr = new Date().toISOString().split('T')[0];
-            const punch = savedPunches[`${sid}_${todayStr}`] || s.todayPunch || null;
-            const hasPunched = Boolean(punch && punch.inTime);
-            const attendanceDate = s.attendanceDate || s.date || s.lastPunchDate || todayStr;
+      if (staffJson && staffJson.success && Array.isArray(staffJson.data)) {
+        const staffList = staffJson.data.map((s, idx) => {
+          const sid = (s.staffId || s.empId || `STF${idx + 1}`).toUpperCase();
+          const cat = (s.role === 'Office Staff' || s.designation?.toLowerCase().includes('office') || s.department?.toLowerCase().includes('office'))
+            ? 'Office Staff'
+            : (s.role === 'Accountant' || s.designation?.toLowerCase().includes('account') || s.department?.toLowerCase().includes('account'))
+              ? 'Accountant'
+              : 'Faculty';
+          const savedPunches = JSON.parse(localStorage.getItem('vcas_staff_punches') || '{}');
+          const todayStr = new Date().toISOString().split('T')[0];
+          const punch = savedPunches[`${sid}_${todayStr}`] || s.todayPunch || null;
+          const hasPunched = Boolean(punch && punch.inTime);
+          const attendanceDate = s.attendanceDate || s.date || s.lastPunchDate || todayStr;
 
-            return {
-              id: s._id || sid,
-              empId: sid,
-              name: s.name,
-              department: s.department || '',
-              designation: s.designation || cat,
-              category: cat,
-              date: attendanceDate,
-              inTime: hasPunched ? punch.inTime : '--',
-              outTime: hasPunched ? (punch.outTime || '--') : '--',
-              status: s.status === 'Inactive' ? 'On Leave' : (hasPunched ? 'Present' : 'Not Punched In'),
-              workHours: hasPunched ? (punch.workHours || 'Active') : '--',
-              mode: hasPunched ? (punch.mode || 'Biometric Face ID') : '--'
-            };
-          });
-          setStaffAttendance(staffList);
-        }
+          return {
+            id: s._id || sid,
+            empId: sid,
+            name: s.name,
+            department: s.department || '',
+            designation: s.designation || cat,
+            category: cat,
+            date: attendanceDate,
+            inTime: hasPunched ? punch.inTime : '--',
+            outTime: hasPunched ? (punch.outTime || '--') : '--',
+            status: s.status === 'Inactive' ? 'On Leave' : (hasPunched ? 'Present' : 'Not Punched In'),
+            workHours: hasPunched ? (punch.workHours || 'Active') : '--',
+            mode: hasPunched ? (punch.mode || 'Biometric Face ID') : '--'
+          };
+        });
+        setStaffAttendance(staffList);
       }
 
-      if (resLeaves.status === 'fulfilled' && resLeaves.value.ok) {
-        const d = await resLeaves.value.json();
-        if (d.success && Array.isArray(d.data)) {
-          setLeaveRequests(d.data.map(l => ({
-            id: l._id || l.id,
-            applicantName: l.applicantName || l.staffName || 'Staff Member',
-            role: l.role || 'Faculty',
-            department: l.department || 'General',
-            type: l.leaveType || l.type || 'Casual Leave (CL)',
-            from: l.fromDate || l.from,
-            to: l.toDate || l.to,
-            days: l.days || 1,
-            reason: l.reason || 'Personal Work',
-            status: l.status || 'Pending',
-            appliedOn: l.appliedOn || (l.createdAt ? l.createdAt.split('T')[0] : '2026-09-01')
-          })));
-        }
+      if (leavesJson && leavesJson.success && Array.isArray(leavesJson.data)) {
+        setLeaveRequests(leavesJson.data.map(l => ({
+          id: l._id || l.id,
+          applicantName: l.applicantName || l.staffName || 'Staff Member',
+          role: l.role || 'Faculty',
+          department: l.department || 'General',
+          type: l.leaveType || l.type || 'Casual Leave (CL)',
+          from: l.fromDate || l.from,
+          to: l.toDate || l.to,
+          days: l.days || 1,
+          reason: l.reason || 'Personal Work',
+          status: l.status || 'Pending',
+          appliedOn: l.appliedOn || (l.createdAt ? l.createdAt.split('T')[0] : '2026-09-01')
+        })));
       }
     } catch (err) {
       console.error('Failed to sync all attendance data:', err);
@@ -432,7 +463,7 @@ export default function AttendanceManagement({ user }) {
     return status;
   };
 
-  const resolveStudentAttendanceForDate = (student, dateStr) => {
+  const resolveStudentAttendanceForDate = (student, dateStr, subjectCodeFilter = 'ALL') => {
     // 1. Sunday check
     const targetDate = (dateStr || '').split('T')[0].trim();
     const parts = targetDate.split('-');
@@ -464,10 +495,18 @@ export default function AttendanceManagement({ user }) {
       return false;
     };
 
-    // 2. Match sessions submitted by staff or admin for this date
+    const cleanSubFilter = (subjectCodeFilter && subjectCodeFilter !== 'ALL')
+      ? String(subjectCodeFilter).trim().toUpperCase()
+      : '';
+
+    // 2. Match sessions submitted by staff or admin for this date (and subject if filtered)
     const matchingSessions = dbSessions.filter(s => {
       const sDate = (s.date || '').split('T')[0].trim();
       if (sDate !== targetDate) return false;
+      if (cleanSubFilter) {
+        const sessCode = String(s.classCode || '').trim().toUpperCase();
+        if (sessCode !== cleanSubFilter) return false;
+      }
       return Array.isArray(s.records) && s.records.some(matchesRecord);
     });
 
@@ -528,6 +567,7 @@ export default function AttendanceManagement({ user }) {
   const [rollDept, setRollDept] = useState('');
   const [rollYear, setRollYear] = useState('ALL');
   const [rollSem, setRollSem] = useState('ALL');
+  const [rollSubjectFilter, setRollSubjectFilter] = useState('ALL');
   const [rollSubject, setRollSubject] = useState('');
   const [rollPeriod, setRollPeriod] = useState('Period 1 (09:30 AM - 10:30 AM)');
   const [classTopic, setClassTopic] = useState('');
@@ -546,40 +586,17 @@ export default function AttendanceManagement({ user }) {
     }
   }, [buildSessionCode, rollSubject]);
 
-  // Restore saved statuses for roll call; new sessions start unmarked.
+  // Clear temporary unsaved roll-call toggles when the user changes date or subject filter
   React.useEffect(() => {
-    const code = (rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase();
-    const existing = dbSessions.find(s =>
-      s.date === selectedDate &&
-      s.classCode === code
-    );
-    if (existing && Array.isArray(existing.records) && existing.records.length > 0) {
-      const statusMap = {};
-      existing.records.forEach(r => {
-        if (r.rollNo) statusMap[r.rollNo.trim().toUpperCase()] = normalizeAttendanceStatus(r.status);
-      });
-      setStudents(prev => prev.map(s => {
-        const saved = statusMap[s.rollNo?.trim().toUpperCase()] || statusMap[s.regNo?.trim().toUpperCase()];
-        const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
-        const staffMarkedStatus = dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked';
-        return { ...s, status: saved || staffMarkedStatus };
-      }));
-    } else {
-      setStudents(prev => prev.map(s => {
-        const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
-        return {
-          ...s,
-          status: dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked'
-        };
-      }));
-    }
-  }, [selectedDate, rollSubject, dbSessions, buildSessionCode]);
+    setRollCallOverrides({});
+  }, [selectedDate, rollSubjectFilter]);
 
   // Student Register Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDept, setFilterDept] = useState('All Departments');
   const [filterYear, setFilterYear] = useState('ALL');
   const [filterSem, setFilterSem] = useState('ALL');
+  const [filterSubject, setFilterSubject] = useState('ALL');
   const [filterAttendanceRange, setFilterAttendanceRange] = useState('ALL');
 
   const normalizeYear = (val) => {
@@ -605,6 +622,139 @@ export default function AttendanceManagement({ user }) {
     const match = s.match(/\d+/);
     return match ? parseInt(match[0], 10) : 0;
   };
+
+  // Unified Subject Catalog for Admin Attendance Filter Dropdowns
+  const allSubjectsList = useMemo(() => {
+    const map = new Map();
+    const upsertSubject = (codeRaw, nameRaw, deptRaw, yearRaw, semRaw, enrolledStudents = []) => {
+      const code = String(codeRaw || '').trim().toUpperCase();
+      if (!code || code === 'CS101') return;
+      const existing = map.get(code);
+      const yr = normalizeYear(yearRaw);
+      const sem = normalizeSemester(semRaw);
+      if (!existing) {
+        map.set(code, {
+          code,
+          name: String(nameRaw || code).trim(),
+          department: String(deptRaw || '').trim(),
+          year: yr,
+          semester: sem,
+          enrolledRolls: new Set(
+            (Array.isArray(enrolledStudents) ? enrolledStudents : [])
+              .map(st => String(st?.rollNo || st?.regNo || '').trim().toUpperCase())
+              .filter(Boolean)
+          )
+        });
+      } else {
+        if ((!existing.name || existing.name === existing.code) && nameRaw) existing.name = String(nameRaw).trim();
+        if (!existing.department && deptRaw) existing.department = String(deptRaw).trim();
+        if (!existing.year && yr) existing.year = yr;
+        if (!existing.semester && sem) existing.semester = sem;
+        if (Array.isArray(enrolledStudents)) {
+          enrolledStudents.forEach(st => {
+            const r = String(st?.rollNo || st?.regNo || '').trim().toUpperCase();
+            if (r) existing.enrolledRolls.add(r);
+          });
+        }
+      }
+    };
+
+    classesCatalog.forEach(c => upsertSubject(c.code || c.classCode, c.name || c.className, c.dept || c.department, c.year, c.semester || c.sem, c.students || c.enrolledStudents));
+    subjectsCatalog.forEach(s => upsertSubject(s.code || s.subjectCode, s.name || s.subjectName || s.title, s.department || s.dept, s.year, s.sem || s.semester));
+    dbSessions.forEach(sess => upsertSubject(sess.classCode, sess.className, sess.department, sess.year, sess.semester));
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [classesCatalog, subjectsCatalog, dbSessions]);
+
+  // Subject options scoped to the active Department / Year / Semester filters in Daily Log & Shortage Monitor
+  const filteredSubjectOptions = useMemo(() => {
+    const selYearNum = normalizeYear(filterYear);
+    const selSemNum = normalizeSemester(filterSem);
+    return allSubjectsList.filter(sub => {
+      if (filterDept && filterDept !== 'All Departments' && sub.department && !checkDepartmentMatch(sub.department, filterDept)) {
+        return false;
+      }
+      if (selYearNum > 0 && sub.year > 0 && sub.year !== selYearNum) {
+        return false;
+      }
+      if (selSemNum > 0 && sub.semester > 0 && sub.semester !== selSemNum) {
+        return false;
+      }
+      return true;
+    });
+  }, [allSubjectsList, filterDept, filterYear, filterSem]);
+
+  // Subject options scoped to the Roll Call selector filters
+  const rollSubjectOptions = useMemo(() => {
+    const selYearNum = normalizeYear(rollYear);
+    const selSemNum = normalizeSemester(rollSem);
+    return allSubjectsList.filter(sub => {
+      if (rollDept && rollDept !== 'All Departments' && sub.department && !checkDepartmentMatch(sub.department, rollDept)) {
+        return false;
+      }
+      if (selYearNum > 0 && sub.year > 0 && sub.year !== selYearNum) {
+        return false;
+      }
+      if (selSemNum > 0 && sub.semester > 0 && sub.semester !== selSemNum) {
+        return false;
+      }
+      return true;
+    });
+  }, [allSubjectsList, rollDept, rollYear, rollSem]);
+
+  // Reset subject filter to ALL if changing dept/year/sem removes the currently selected subject
+  React.useEffect(() => {
+    if (filterSubject !== 'ALL' && !filteredSubjectOptions.some(s => s.code === filterSubject)) {
+      setFilterSubject('ALL');
+    }
+  }, [filteredSubjectOptions, filterSubject]);
+
+  React.useEffect(() => {
+    if (rollSubjectFilter !== 'ALL' && !rollSubjectOptions.some(s => s.code === rollSubjectFilter)) {
+      setRollSubjectFilter('ALL');
+    }
+  }, [rollSubjectOptions, rollSubjectFilter]);
+
+  // Helper to check if a student belongs to a selected subject code
+  const matchesSelectedSubject = React.useCallback((student, subjectCode) => {
+    if (!subjectCode || subjectCode === 'ALL') return true;
+    const codeUpper = String(subjectCode).trim().toUpperCase();
+    const sRoll = (student.rollNo || '').trim().toUpperCase();
+    const sReg = (student.regNo || student.registerNumber || '').trim().toUpperCase();
+
+    // 1. Student already has attendance recorded under this subject code
+    const hasRecordInSession = dbSessions.some(sess =>
+      String(sess.classCode || '').trim().toUpperCase() === codeUpper &&
+      Array.isArray(sess.records) &&
+      sess.records.some(r => {
+        const rRoll = String(r.rollNo || '').trim().toUpperCase();
+        return rRoll && (rRoll === sRoll || rRoll === sReg);
+      })
+    );
+    if (hasRecordInSession) return true;
+
+    const subMeta = allSubjectsList.find(sub => sub.code === codeUpper);
+    if (!subMeta) return true;
+
+    // 2. Class roster explicitly lists this student
+    if (subMeta.enrolledRolls && subMeta.enrolledRolls.size > 0) {
+      return (sRoll && subMeta.enrolledRolls.has(sRoll)) || (sReg && subMeta.enrolledRolls.has(sReg));
+    }
+
+    // 3. Otherwise match by the subject's department and year/semester
+    if (subMeta.department && !checkDepartmentMatch(student.department, subMeta.department)) {
+      return false;
+    }
+    const stuYearNum = normalizeYear(student.year) || Math.ceil(normalizeSemester(student.sem || student.semester) / 2) || 0;
+    if (subMeta.year > 0 && stuYearNum > 0 && subMeta.year !== stuYearNum) {
+      return false;
+    }
+    const stuSemNum = normalizeSemester(student.sem || student.semester);
+    if (subMeta.semester > 0 && stuSemNum > 0 && subMeta.semester !== stuSemNum) {
+      return false;
+    }
+    return true;
+  }, [allSubjectsList, dbSessions]);
 
   // Modals state
   const [viewingStudentProfile, setViewingStudentProfile] = useState(null);
@@ -726,7 +876,7 @@ export default function AttendanceManagement({ user }) {
   // -------------------------------------------------------------
   const dailyDateAttendees = useMemo(() => {
     return students.map(student => {
-      const dayInfo = resolveStudentAttendanceForDate(student, selectedDate);
+      const dayInfo = resolveStudentAttendanceForDate(student, selectedDate, filterSubject);
       return {
         ...student,
         dayStatus: dayInfo.status,
@@ -757,6 +907,9 @@ export default function AttendanceManagement({ user }) {
       const stuSemNum = normalizeSemester(s.sem || s.semester);
       const matchesSem = selSemNum === 0 || stuSemNum === selSemNum;
 
+      // Subject match
+      const matchesSubject = matchesSelectedSubject(s, filterSubject);
+
       let matchesStatus = true;
       if (effectiveStatusFilter === 'Present') {
         matchesStatus = s.dayStatus === 'Present';
@@ -773,13 +926,16 @@ export default function AttendanceManagement({ user }) {
         matchesStatus = s.dayStatus !== 'Present';
       }
 
-      return matchesSearch && matchesDept && matchesYear && matchesSem && matchesStatus;
+      return matchesSearch && matchesDept && matchesYear && matchesSem && matchesSubject && matchesStatus;
     });
-  }, [students, selectedDate, searchQuery, filterDept, filterYear, filterSem, effectiveStatusFilter, dbSessions]);
+  }, [students, selectedDate, searchQuery, filterDept, filterYear, filterSem, filterSubject, effectiveStatusFilter, dbSessions, matchesSelectedSubject]);
 
   // Daily Date Tally Summary
   const dateTally = useMemo(() => {
-    const all = students.map(s => resolveStudentAttendanceForDate(s, selectedDate));
+    const scopedStudents = filterSubject !== 'ALL'
+      ? students.filter(s => matchesSelectedSubject(s, filterSubject))
+      : students;
+    const all = scopedStudents.map(s => resolveStudentAttendanceForDate(s, selectedDate, filterSubject));
     const total = all.length;
     const marked = all.filter(a => a.isMarked);
     const present = all.filter(a => normalizeAttendanceStatus(a.status) === 'Present').length;
@@ -800,25 +956,66 @@ export default function AttendanceManagement({ user }) {
       percent,
       isMarked: marked.length > 0
     };
-  }, [students, selectedDate, dbSessions]);
+  }, [students, selectedDate, dbSessions, filterSubject, matchesSelectedSubject]);
 
   // -------------------------------------------------------------
-  // Handlers for Roll Call & Actions
+  // Handlers for Roll Call & Actions (status derived directly from dbSessions + manual overrides)
   // -------------------------------------------------------------
+  const getStudentOverrideKey = (s) => String(s?.id || s?._id || s?.rollNo || s?.regNo || '');
+
   const rollCallStudents = useMemo(() => {
-    return students.filter(s => {
-      const matchDept = checkDepartmentMatch(s.department, rollDept);
-      const selYearNum = normalizeYear(rollYear);
-      const stuYearNum = normalizeYear(s.year) || Math.ceil(normalizeSemester(s.sem || s.semester) / 2) || 0;
-      const matchYear = selYearNum === 0 || stuYearNum === selYearNum;
+    const activeCode = rollSubjectFilter !== 'ALL'
+      ? rollSubjectFilter.trim().toUpperCase()
+      : (rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase();
 
-      const selSemNum = normalizeSemester(rollSem);
-      const stuSemNum = normalizeSemester(s.sem || s.semester);
-      const matchSem = selSemNum === 0 || stuSemNum === selSemNum;
+    const existing = dbSessions.find(s =>
+      (s.date || '').split('T')[0].trim() === selectedDate &&
+      String(s.classCode || '').trim().toUpperCase() === activeCode
+    );
 
-      return matchDept && matchYear && matchSem;
-    });
-  }, [students, rollDept, rollYear, rollSem]);
+    const statusMap = {};
+    if (existing && Array.isArray(existing.records)) {
+      existing.records.forEach(r => {
+        if (r.rollNo) statusMap[r.rollNo.trim().toUpperCase()] = normalizeAttendanceStatus(r.status);
+      });
+    }
+
+    return students
+      .filter(s => {
+        const matchDept = checkDepartmentMatch(s.department, rollDept);
+        const selYearNum = normalizeYear(rollYear);
+        const stuYearNum = normalizeYear(s.year) || Math.ceil(normalizeSemester(s.sem || s.semester) / 2) || 0;
+        const matchYear = selYearNum === 0 || stuYearNum === selYearNum;
+
+        const selSemNum = normalizeSemester(rollSem);
+        const stuSemNum = normalizeSemester(s.sem || s.semester);
+        const matchSem = selSemNum === 0 || stuSemNum === selSemNum;
+
+        const matchSub = matchesSelectedSubject(s, rollSubjectFilter);
+
+        return matchDept && matchYear && matchSem && matchSub;
+      })
+      .map(s => {
+        const overrideKey = getStudentOverrideKey(s);
+        if (overrideKey && rollCallOverrides[overrideKey]) {
+          return { ...s, status: rollCallOverrides[overrideKey] };
+        }
+
+        const rollUpper = s.rollNo?.trim().toUpperCase();
+        const regUpper = s.regNo?.trim().toUpperCase();
+        const saved = (rollUpper && statusMap[rollUpper]) || (regUpper && statusMap[regUpper]);
+
+        if (rollSubjectFilter !== 'ALL') {
+          if (saved) return { ...s, status: saved };
+          const subAttendance = resolveStudentAttendanceForDate(s, selectedDate, rollSubjectFilter);
+          return { ...s, status: subAttendance.isMarked ? subAttendance.status : 'Not Marked' };
+        }
+
+        const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
+        const staffMarkedStatus = dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked';
+        return { ...s, status: saved || staffMarkedStatus };
+      });
+  }, [students, rollDept, rollYear, rollSem, rollSubjectFilter, rollSubject, buildSessionCode, dbSessions, selectedDate, rollCallOverrides, matchesSelectedSubject]);
 
   const rollTally = useMemo(() => {
     const total = rollCallStudents.length;
@@ -832,56 +1029,66 @@ export default function AttendanceManagement({ user }) {
 
   const filteredRegisterStudents = useMemo(() => {
     const q = (searchQuery || '').toLowerCase().trim();
-    return students.filter(s => {
-      // ONLY students with attendance less than 75% alone must be visible
-      const att = Number(s.attendancePercent ?? 0);
-      if (att >= 75) return false;
+    const cleanFilterSub = filterSubject !== 'ALL' ? filterSubject.trim().toUpperCase() : '';
+    return students
+      .map(s => {
+        if (!cleanFilterSub) return { ...s, displayPercent: s.attendancePercent };
+        const subEntry = (s.subjectWise || []).find(sub => String(sub.code || '').trim().toUpperCase() === cleanFilterSub);
+        return {
+          ...s,
+          displayPercent: subEntry ? subEntry.percent : s.attendancePercent,
+          hasSubjectRecord: Boolean(subEntry)
+        };
+      })
+      .filter(s => {
+        if (cleanFilterSub && !matchesSelectedSubject(s, filterSubject) && !s.hasSubjectRecord) {
+          return false;
+        }
+        // ONLY students with attendance less than 75% alone must be visible
+        const att = Number(s.displayPercent ?? s.attendancePercent ?? 0);
+        if (att >= 75) return false;
 
-      const matchesSearch = !q || (
-        String(s.name || '').toLowerCase().includes(q) ||
-        String(s.rollNo || '').toLowerCase().includes(q) ||
-        String(s.regNo || s.registerNumber || '').toLowerCase().includes(q) ||
-        String(s.department || '').toLowerCase().includes(q)
-      );
+        const matchesSearch = !q || (
+          String(s.name || '').toLowerCase().includes(q) ||
+          String(s.rollNo || '').toLowerCase().includes(q) ||
+          String(s.regNo || s.registerNumber || '').toLowerCase().includes(q) ||
+          String(s.department || '').toLowerCase().includes(q)
+        );
 
-      const matchesDept = checkDepartmentMatch(s.department, filterDept);
+        const matchesDept = checkDepartmentMatch(s.department, filterDept);
 
-      const selYearNum = normalizeYear(filterYear);
-      const stuYearNum = normalizeYear(s.year) || Math.ceil(normalizeSemester(s.sem || s.semester) / 2) || 0;
-      const matchesYear = selYearNum === 0 || stuYearNum === selYearNum;
+        const selYearNum = normalizeYear(filterYear);
+        const stuYearNum = normalizeYear(s.year) || Math.ceil(normalizeSemester(s.sem || s.semester) / 2) || 0;
+        const matchesYear = selYearNum === 0 || stuYearNum === selYearNum;
 
-      const selSemNum = normalizeSemester(filterSem);
-      const stuSemNum = normalizeSemester(s.sem || s.semester);
-      const matchesSem = selSemNum === 0 || stuSemNum === selSemNum;
+        const selSemNum = normalizeSemester(filterSem);
+        const stuSemNum = normalizeSemester(s.sem || s.semester);
+        const matchesSem = selSemNum === 0 || stuSemNum === selSemNum;
 
-      return matchesSearch && matchesDept && matchesYear && matchesSem;
-    });
-  }, [students, searchQuery, filterDept, filterYear, filterSem]);
+        return matchesSearch && matchesDept && matchesYear && matchesSem;
+      });
+  }, [students, searchQuery, filterDept, filterYear, filterSem, filterSubject, matchesSelectedSubject]);
 
   const shortageCount = useMemo(() => {
     return students.filter(s => s.attendancePercent < 75).length;
   }, [students]);
 
   const handleToggleRollStatus = (id, newStatus) => {
-    setStudents(prev => prev.map(s => s.id === id ? { ...s, status: newStatus } : s));
+    const targetStudent = rollCallStudents.find(s => s.id === id || getStudentOverrideKey(s) === String(id));
+    const key = targetStudent ? getStudentOverrideKey(targetStudent) : String(id);
+    if (!key) return;
+    setRollCallOverrides(prev => ({ ...prev, [key]: newStatus }));
   };
 
   const handleMarkAll = (status) => {
-    setStudents(prev => prev.map(s => {
-      const matchDept = checkDepartmentMatch(s.department, rollDept);
-      const selYearNum = normalizeYear(rollYear);
-      const stuYearNum = normalizeYear(s.year) || Math.ceil(normalizeSemester(s.sem || s.semester) / 2) || 0;
-      const matchYear = selYearNum === 0 || stuYearNum === selYearNum;
-
-      const selSemNum = normalizeSemester(rollSem);
-      const stuSemNum = normalizeSemester(s.sem || s.semester);
-      const matchSem = selSemNum === 0 || stuSemNum === selSemNum;
-
-      if (matchDept && matchYear && matchSem) {
-        return { ...s, status };
-      }
-      return s;
-    }));
+    setRollCallOverrides(prev => {
+      const next = { ...prev };
+      rollCallStudents.forEach(s => {
+        const key = getStudentOverrideKey(s);
+        if (key) next[key] = status;
+      });
+      return next;
+    });
     showToast(`Marked all students as ${status} for this session.`);
   };
 
@@ -899,7 +1106,12 @@ export default function AttendanceManagement({ user }) {
         showToast('Mark an attendance status for every student before saving.');
         return;
       }
-      const code = ((rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase()) || buildSessionCode();
+      const selectedSubMeta = rollSubjectFilter !== 'ALL'
+        ? allSubjectsList.find(sub => sub.code === rollSubjectFilter.trim().toUpperCase())
+        : null;
+      const code = selectedSubMeta
+        ? selectedSubMeta.code
+        : (((rollSubject || buildSessionCode()).split(' ')[0].trim().toUpperCase()) || buildSessionCode());
       const records = rollCallStudents.map(s => ({
         rollNo: s.rollNo || s.regNo || '',
         name: s.name,
@@ -910,7 +1122,7 @@ export default function AttendanceManagement({ user }) {
         staffId: 'ADMIN',
         staffName: 'Academic Administrator',
         classCode: code,
-        className: rollSubject || `${rollDept || 'Department'} - Year ${rollYear} (${rollSem})`,
+        className: selectedSubMeta ? selectedSubMeta.name : (rollSubject || `${rollDept || 'Department'} - Year ${rollYear} (${rollSem})`),
         department: rollDept && rollDept !== 'All Departments' ? rollDept : 'General',
         date: selectedDate,
         slot: rollPeriod,
@@ -925,6 +1137,7 @@ export default function AttendanceManagement({ user }) {
       const data = await res.json();
 
       if (res.ok && data.success && data.session) {
+        setRollCallOverrides({});
         showToast(`Attendance for ${payload.className} (${payload.date}) saved successfully!`);
         fetchAllAttendanceData();
         try {
@@ -996,10 +1209,17 @@ export default function AttendanceManagement({ user }) {
     const headers = ['Date', 'Roll No', 'Register No', 'Student Name', 'Department', 'Day Status', 'Overall Attendance %'];
 
     const rows = [];
+    const scopedStudents = filterSubject !== 'ALL'
+      ? students.filter(s => matchesSelectedSubject(s, filterSubject))
+      : students;
     rangeDates.forEach(dateStr => {
-      students.forEach(student => {
-        const dayInfo = resolveStudentAttendanceForDate(student, dateStr);
+      scopedStudents.forEach(student => {
+        const dayInfo = resolveStudentAttendanceForDate(student, dateStr, filterSubject);
         if (dayInfo.status === 'Holiday (Sunday)' || !dayInfo.isMarked) return;
+        const subEntry = filterSubject !== 'ALL'
+          ? (student.subjectWise || []).find(sub => String(sub.code || '').trim().toUpperCase() === filterSubject.trim().toUpperCase())
+          : null;
+        const pct = subEntry ? subEntry.percent : (student.attendancePercent ?? 0);
         rows.push([
           `"${dateStr}"`,
           `"${student.rollNo || ''}"`,
@@ -1007,7 +1227,7 @@ export default function AttendanceManagement({ user }) {
           `"${student.name || ''}"`,
           `"${student.department || ''}"`,
           `"${dayInfo.status || 'Not Marked'}"`,
-          `${student.attendancePercent ?? 0}%`
+          `${pct}%`
         ]);
       });
     });
@@ -1406,7 +1626,7 @@ export default function AttendanceManagement({ user }) {
                 {formatReadableDate(selectedDate)}
               </h2>
               <p className="text-xs text-slate-300 mt-0.5">
-                Viewing {effectiveStatusFilter === 'ALL' ? 'absent students list' : `${effectiveStatusFilter} students`} for this date.
+                Viewing {effectiveStatusFilter === 'ALL' ? 'absent students list' : `${effectiveStatusFilter} students`} for this date{filterSubject !== 'ALL' ? ` • Subject: ${allSubjectsList.find(s => s.code === filterSubject)?.name || filterSubject}` : ''}.
               </p>
             </div>
 
@@ -1554,6 +1774,19 @@ export default function AttendanceManagement({ user }) {
                       return sems.map(s => <option key={s} value={s}>{s}</option>);
                     })()}
                   </select>
+
+                  <select
+                    value={filterSubject}
+                    onChange={(e) => setFilterSubject(e.target.value)}
+                    className="w-full sm:w-48 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Subjects</option>
+                    {filteredSubjectOptions.map(sub => (
+                      <option key={sub.code} value={sub.code}>
+                        {sub.code} — {sub.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -1665,7 +1898,7 @@ export default function AttendanceManagement({ user }) {
             <div className="space-y-5">
               {/* Class Session Selector Card */}
               <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Department</label>
                     <select
@@ -1723,6 +1956,22 @@ export default function AttendanceManagement({ user }) {
                                 ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4', 'Sem 5', 'Sem 6'];
                         return sems.map(s => <option key={s} value={s}>{s}</option>);
                       })()}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Subject</label>
+                    <select
+                      value={rollSubjectFilter}
+                      onChange={(e) => setRollSubjectFilter(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                    >
+                      <option value="ALL">All Subjects (General)</option>
+                      {rollSubjectOptions.map(sub => (
+                        <option key={sub.code} value={sub.code}>
+                          {sub.code} — {sub.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -1819,29 +2068,29 @@ export default function AttendanceManagement({ user }) {
                           <td className="py-3 px-5 text-center">
                             <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl gap-1 border border-slate-200/80">
                               <button
-                                onClick={() => handleToggleRollStatus(s.id, 'Present')}
-                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${s.status === 'Present' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
+                                onClick={() => handleToggleRollStatus(getStudentOverrideKey(s), 'Present')}
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${normalizeAttendanceStatus(s.status) === 'Present' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
                                   }`}
                               >
                                 Present
                               </button>
                               <button
-                                onClick={() => handleToggleRollStatus(s.id, 'Absent')}
-                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${s.status === 'Absent' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600'
+                                onClick={() => handleToggleRollStatus(getStudentOverrideKey(s), 'Absent')}
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${normalizeAttendanceStatus(s.status) === 'Absent' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600'
                                   }`}
                               >
                                 Absent
                               </button>
                               <button
-                                onClick={() => handleToggleRollStatus(s.id, 'Late')}
-                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${s.status === 'Late' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600'
+                                onClick={() => handleToggleRollStatus(getStudentOverrideKey(s), 'Late')}
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${normalizeAttendanceStatus(s.status) === 'Late' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600'
                                   }`}
                               >
                                 Late
                               </button>
                               <button
-                                onClick={() => handleToggleRollStatus(s.id, 'On Duty')}
-                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${s.status === 'On Duty' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600'
+                                onClick={() => handleToggleRollStatus(getStudentOverrideKey(s), 'On Duty')}
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all ${normalizeAttendanceStatus(s.status) === 'On Duty' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600'
                                   }`}
                               >
                                 OD
@@ -1874,8 +2123,88 @@ export default function AttendanceManagement({ user }) {
                   </div>
                 </div>
                 <span className="text-xs font-black text-rose-700 bg-white px-3 py-1.5 rounded-xl border border-rose-200 shadow-xs">
-                  {shortageCount} Critical Students
+                  {filteredRegisterStudents.length} Critical Students
                 </span>
+              </div>
+
+              {/* Filter Bar for Shortage Monitor */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="relative flex-1 w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search shortage list by name, roll no, or department..."
+                    className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  />
+                  {searchQuery && (
+                    <button onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <select
+                    value={filterDept}
+                    onChange={(e) => setFilterDept(e.target.value)}
+                    className="w-full sm:w-44 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="All Departments">All Departments</option>
+                    {availableDepartments.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={filterYear}
+                    onChange={(e) => {
+                      const yr = e.target.value;
+                      setFilterYear(yr);
+                      if (filterSem !== 'ALL') {
+                        const num = normalizeSemester(filterSem);
+                        if (yr === '1st Year' && (num < 1 || num > 2)) setFilterSem('ALL');
+                        else if (yr === '2nd Year' && (num < 3 || num > 4)) setFilterSem('ALL');
+                        else if (yr === '3rd Year' && (num < 5 || num > 6)) setFilterSem('ALL');
+                      }
+                    }}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Years</option>
+                    <option value="1st Year">1st Year</option>
+                    <option value="2nd Year">2nd Year</option>
+                    <option value="3rd Year">3rd Year</option>
+                  </select>
+
+                  <select
+                    value={filterSem}
+                    onChange={(e) => setFilterSem(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Semesters</option>
+                    {(() => {
+                      const sems = filterYear === '1st Year' ? ['1st Sem', '2nd Sem'] :
+                        filterYear === '2nd Year' ? ['3rd Sem', '4th Sem'] :
+                          filterYear === '3rd Year' ? ['5th Sem', '6th Sem'] :
+                            ['1st Sem', '2nd Sem', '3rd Sem', '4th Sem', '5th Sem', '6th Sem'];
+                      return sems.map(s => <option key={s} value={s}>{s}</option>);
+                    })()}
+                  </select>
+
+                  <select
+                    value={filterSubject}
+                    onChange={(e) => setFilterSubject(e.target.value)}
+                    className="w-full sm:w-48 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Subjects</option>
+                    {filteredSubjectOptions.map(sub => (
+                      <option key={sub.code} value={sub.code}>
+                        {sub.code} — {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
@@ -1908,7 +2237,7 @@ export default function AttendanceManagement({ user }) {
                           </td>
                           <td className="py-3.5 px-4">
                             <span className="font-black text-xs text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                              {s.attendancePercent}%
+                              {s.displayPercent ?? s.attendancePercent}%
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-xs text-slate-600">

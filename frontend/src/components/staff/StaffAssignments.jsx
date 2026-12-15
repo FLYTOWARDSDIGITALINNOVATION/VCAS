@@ -335,12 +335,17 @@ export default function StaffAssignments({ staffUser }) {
   }, [assignments, subjectCatalog]);
 
   const departmentsList = useMemo(() => {
-    const values = [
-      ...(departmentCatalog || []),
-      ...(assignments.map((a) => a.department).filter(Boolean)),
-      ...(staffUser?.department ? [staffUser.department] : [])
-    ];
-    return [...new Set(values)].sort();
+    const map = new Map();
+    const addDept = (raw) => {
+      const name = String(raw || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!map.has(key)) map.set(key, name);
+    };
+    (departmentCatalog || []).forEach(addDept);
+    assignments.forEach((a) => addDept(a.department));
+    if (staffUser?.department) addDept(staffUser.department);
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [assignments, departmentCatalog, staffUser?.department]);
 
   const studentBatches = useStudentBatches();

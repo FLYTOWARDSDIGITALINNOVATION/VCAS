@@ -863,8 +863,153 @@ export default function BonafideManagement({ user = {} }) {
       {/* EXACTLY MATCHING USER'S PHYSICAL CERTIFICATE IMAGE             */}
       {/* ─────────────────────────────────────────────────────────────── */}
       {viewingCert && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="relative bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-10 shadow-2xl my-auto animate-scaleUp print:p-0 print:m-0 print:shadow-none print:border-none print:max-w-none">
+        <div className="bonafide-print-modal fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <style>{`
+            @media print {
+              @page {
+                size: A5 portrait;
+                margin: 7mm;
+              }
+              html, body, #root {
+                width: 100% !important;
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+              }
+              body *:has(#bonafide-print-sheet) > *:not(:has(#bonafide-print-sheet)):not(#bonafide-print-sheet) {
+                display: none !important;
+              }
+              body *:has(#bonafide-print-sheet) {
+                position: static !important;
+                inset: auto !important;
+                display: block !important;
+                width: 100% !important;
+                max-width: none !important;
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+                border: none !important;
+                box-shadow: none !important;
+                transform: none !important;
+                animation: none !important;
+                backdrop-filter: none !important;
+              }
+              #bonafide-print-sheet {
+                width: 100% !important;
+                min-height: 194mm !important;
+                max-height: 195mm !important;
+                margin: 0 !important;
+                padding: 6mm 7mm !important;
+                border: 2.5px solid #0f172a !important;
+                box-sizing: border-box !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-between !important;
+                background: #ffffff !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+              }
+              #bonafide-print-sheet .bonafide-header {
+                gap: 3mm !important;
+                padding-bottom: 2.5mm !important;
+                border-bottom-width: 1.5px !important;
+              }
+              #bonafide-print-sheet .bonafide-logo-box {
+                width: 15mm !important;
+                height: 15mm !important;
+              }
+              #bonafide-print-sheet .bonafide-logo-box > div,
+              #bonafide-print-sheet .bonafide-logo-box > div > div {
+                width: 15mm !important;
+                height: 15mm !important;
+              }
+              #bonafide-print-sheet .bonafide-college-title {
+                font-size: 15pt !important;
+                line-height: 1.1 !important;
+              }
+              #bonafide-print-sheet .bonafide-college-subtitle {
+                font-size: 9.5pt !important;
+                line-height: 1.2 !important;
+              }
+              #bonafide-print-sheet .bonafide-college-affil {
+                font-size: 7pt !important;
+                line-height: 1.25 !important;
+              }
+              #bonafide-print-sheet .bonafide-college-place {
+                font-size: 7.5pt !important;
+                line-height: 1.25 !important;
+              }
+              #bonafide-print-sheet .bonafide-college-contact {
+                font-size: 6.5pt !important;
+                line-height: 1.25 !important;
+              }
+              #bonafide-print-sheet .bonafide-vcas-badge-wrap {
+                width: auto !important;
+              }
+              #bonafide-print-sheet .bonafide-vcas-badge {
+                font-size: 7.5pt !important;
+                padding: 1.5px 5px !important;
+              }
+              #bonafide-print-sheet .bonafide-meta-bar {
+                font-size: 8.5pt !important;
+                padding-top: 3mm !important;
+                padding-bottom: 2mm !important;
+              }
+              #bonafide-print-sheet .bonafide-title-wrap {
+                margin: 2mm 0 !important;
+              }
+              #bonafide-print-sheet .bonafide-title {
+                font-size: 11.5pt !important;
+                text-underline-offset: 4px !important;
+              }
+              #bonafide-print-sheet .bonafide-body {
+                margin: 3mm 0 !important;
+                padding: 0 1mm !important;
+                font-size: 9.5pt !important;
+                line-height: 1.65 !important;
+              }
+              #bonafide-print-sheet .bonafide-body p {
+                line-height: 1.65 !important;
+                margin-top: 0 !important;
+              }
+              #bonafide-print-sheet .bonafide-body p + p {
+                margin-top: 3.5mm !important;
+              }
+              #bonafide-print-sheet .bonafide-body p:first-child {
+                text-indent: 8mm !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-row {
+                padding-top: 8mm !important;
+                padding-bottom: 1mm !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-space {
+                height: 12mm !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-box {
+                min-width: 52mm !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-principal {
+                font-size: 8.5pt !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-college {
+                font-size: 7pt !important;
+              }
+              #bonafide-print-sheet .bonafide-sign-place {
+                font-size: 6.5pt !important;
+              }
+            }
+          `}</style>
+          <div className="bonafide-print-card relative bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-10 shadow-2xl my-auto animate-scaleUp print:p-0 print:m-0 print:shadow-none print:border-none print:max-w-none">
 
             {/* Action Bar (Hidden when printing) */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200 print:hidden">
@@ -873,6 +1018,9 @@ export default function BonafideManagement({ user = {} }) {
                   {viewingCert.refNo}
                 </span>
                 <span className="text-xs text-slate-500 font-bold">• Bonafide Certificate</span>
+                <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 text-blue-700 border border-blue-200">
+                  A5 Print Size
+                </span>
 
                 {/* Live Father / Mother Selector */}
                 <div className="flex items-center gap-1.5 ml-1 sm:ml-2 bg-purple-50/70 border border-purple-200 px-2.5 py-1 rounded-xl">
@@ -929,9 +1077,10 @@ export default function BonafideManagement({ user = {} }) {
                   type="button"
                   onClick={() => window.print()}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition cursor-pointer"
+                  title="Print Official Bonafide Certificate (A5)"
                 >
                   <Printer className="w-4 h-4" />
-                  Print Certificate
+                  Print Certificate (A5)
                 </button>
                 <button
                   type="button"
@@ -944,43 +1093,43 @@ export default function BonafideManagement({ user = {} }) {
             </div>
 
             {/* ═════════════════════════════════════════════════════════════ */}
-            {/* OFFICIAL PRINTABLE CERTIFICATE SHEET                          */}
+            {/* OFFICIAL PRINTABLE CERTIFICATE SHEET (A5 PORTRAIT)            */}
             {/* ═════════════════════════════════════════════════════════════ */}
-            <div className="border-4 border-slate-900 p-6 sm:p-10 font-serif text-slate-900 relative bg-white">
+            <div id="bonafide-print-sheet" className="border-4 border-slate-900 p-6 sm:p-10 font-serif text-slate-900 relative bg-white">
 
               {/* College Header */}
-              <div className="flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-900">
-                <div className="w-20 h-20 shrink-0 flex items-center justify-center">
+              <div className="bonafide-header flex items-center justify-between gap-4 pb-3 border-b-2 border-slate-900">
+                <div className="bonafide-logo-box w-20 h-20 shrink-0 flex items-center justify-center">
                   <CollegeLogo size="lg" showText={false} />
                 </div>
 
                 <div className="text-center flex-1 space-y-0.5">
-                  <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-950 font-sans">
+                  <h1 className="bonafide-college-title text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-950 font-sans">
                     VIVEKANANDA
                   </h1>
-                  <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-widest text-slate-900 font-sans">
+                  <h2 className="bonafide-college-subtitle text-base sm:text-lg font-extrabold uppercase tracking-widest text-slate-900 font-sans">
                     COLLEGE OF ARTS AND SCIENCE
                   </h2>
-                  <p className="text-[10px] sm:text-[11px] font-semibold text-slate-700 italic">
+                  <p className="bonafide-college-affil text-[10px] sm:text-[11px] font-semibold text-slate-700 italic">
                     Affiliated to Manonmaniam Sundaranar University, Tirunelveli - 627 012
                   </p>
-                  <p className="text-[11px] sm:text-xs font-black uppercase text-slate-900">
+                  <p className="bonafide-college-place text-[11px] sm:text-xs font-black uppercase text-slate-900">
                     VELLALANKULAM, TENKASI (Dt) - 627 857
                   </p>
-                  <p className="text-[10px] text-slate-800 font-sans pt-0.5">
+                  <p className="bonafide-college-contact text-[10px] text-slate-800 font-sans pt-0.5">
                     Email: <span className="font-bold">vivekanandacas@gmail.com</span> &nbsp;•&nbsp; Ph: 04636 245198 &nbsp;•&nbsp; Mobile: 70944 62393 / 70944 62394
                   </p>
                 </div>
 
-                <div className="w-16 shrink-0 text-right">
-                  <span className="inline-block border-2 border-slate-900 font-sans font-black text-xs px-2 py-1">
+                <div className="bonafide-vcas-badge-wrap w-16 shrink-0 text-right">
+                  <span className="bonafide-vcas-badge inline-block border-2 border-slate-900 font-sans font-black text-xs px-2 py-1">
                     VCAS
                   </span>
                 </div>
               </div>
 
               {/* Reference & Date Bar */}
-              <div className="flex items-center justify-between font-sans text-xs sm:text-sm font-bold pt-4 pb-6">
+              <div className="bonafide-meta-bar flex items-center justify-between font-sans text-xs sm:text-sm font-bold pt-4 pb-6">
                 <div>
                   Ref No: <span className="font-extrabold">{viewingCert.refNo}</span>
                 </div>
@@ -990,14 +1139,14 @@ export default function BonafideManagement({ user = {} }) {
               </div>
 
               {/* Certificate Title */}
-              <div className="text-center my-4">
-                <h3 className="text-base sm:text-xl font-black uppercase tracking-widest underline decoration-2 underline-offset-8">
+              <div className="bonafide-title-wrap text-center my-4">
+                <h3 className="bonafide-title text-base sm:text-xl font-black uppercase tracking-widest underline decoration-2 underline-offset-8">
                   BONAFIDE CERTIFICATE
                 </h3>
               </div>
 
               {/* Certificate Official Paragraph Matching Image */}
-              <div className="my-8 text-sm sm:text-base leading-relaxed text-justify space-y-5 px-2">
+              <div className="bonafide-body my-8 text-sm sm:text-base leading-relaxed text-justify space-y-5 px-2">
                 <p className="indent-8 leading-8">
                   This is to certify that <span className="font-bold">{viewingCert.prefix} {viewingCert.studentName}</span>, <span className="font-bold">{viewingCert.parentRelation} {viewingCert.parentName}</span>, residing at <span className="font-bold">{viewingCert.address}</span>, is a bonafide student of <span className="font-bold">{viewingCert.year} {viewingCert.course}</span> at <span className="font-bold">Vivekananda College of Arts and Science, Vellalankulam</span> for the academic year <span className="font-bold">{viewingCert.academicYear}</span>. {viewingCert.conduct || (viewingCert.gender === 'Female' ? 'Her conduct and character are good.' : 'His conduct and character are good.')}
                 </p>
@@ -1008,21 +1157,21 @@ export default function BonafideManagement({ user = {} }) {
               </div>
 
               {/* Signatures & Seal Block Matching Image */}
-              <div className="flex items-end justify-between pt-16 pb-4 font-sans">
+              <div className="bonafide-sign-row flex items-end justify-between pt-16 pb-4 font-sans">
                 {/* Empty left block for manual seal if needed */}
                 <div></div>
 
                 {/* Principal Signature Block (Without pre-printed name/stamp) */}
                 <div className="text-center flex flex-col items-center">
-                  <div className="h-14"></div>
-                  <div className="border-t-2 border-slate-900 pt-1 text-center font-sans min-w-[220px]">
-                    <p className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-950">
+                  <div className="bonafide-sign-space h-14"></div>
+                  <div className="bonafide-sign-box border-t-2 border-slate-900 pt-1 text-center font-sans min-w-[220px]">
+                    <p className="bonafide-sign-principal text-xs sm:text-sm font-black uppercase tracking-wider text-slate-950">
                       PRINCIPAL
                     </p>
-                    <p className="text-[10px] font-black uppercase text-blue-900 leading-tight">
+                    <p className="bonafide-sign-college text-[10px] font-black uppercase text-blue-900 leading-tight">
                       VIVEKANANDA COLLEGE OF ARTS & SCIENCE
                     </p>
-                    <p className="text-[9px] font-bold text-slate-700 uppercase">
+                    <p className="bonafide-sign-place text-[9px] font-bold text-slate-700 uppercase">
                       VELLALANKULAM. TENKASI (DT) - 627857
                     </p>
                   </div>
