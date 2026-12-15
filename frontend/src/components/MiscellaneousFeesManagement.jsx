@@ -36,7 +36,7 @@ import {
 } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 import { isHiddenFeeTableItem } from '../utils/feeComponentUtils';
-import { A6_RECEIPT_PRINT_STYLES } from '../utils/receiptPrintStyles';
+import { printFeeReceipt } from '../utils/feeReceiptPrint';
 
 const DEFAULT_MISC_FEES = [
   { feeType: 'Lab Fees', amount: 2500 },
@@ -755,11 +755,6 @@ export default function MiscellaneousFeesManagement({
 
   const handleDownloadReceipt = (r) => {
     if (!r) return;
-    const printWin = window.open('', '_blank');
-    if (!printWin) {
-      alert('Please allow popups to download or print receipt.');
-      return;
-    }
 
     const studentName = r.name || 'Student';
     const rollNo = r.regNo || r.registerNo || r.studentId || r.admNo || r.rollNo || r.id || 'N/A';
@@ -775,116 +770,52 @@ export default function MiscellaneousFeesManagement({
     const pendingFee = Math.max(0, totalFee - paidFee);
     const receiptNo = r.receiptNo || '';
     const txnRef = r.referenceNo || r.paymentRef || '';
+    const payMode = String(r.paymentMode || '').trim() || 'UPI';
     const payDate = r.lastPaymentDate || r.paymentDate || new Date().toISOString().split('T')[0];
+    const statusLabel = paidFee > 0 && pendingFee <= 0 ? 'Fully Paid' : paidFee > 0 ? 'Partial / Pending' : 'Pending';
 
-    printWin.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Fee Bill Receipt - ${studentName} (${rollNo})</title>
-          <style>
-            @page { size: A6; margin: 6mm; }
-            * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 6px; text-align: center; }
-            .receipt-box { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 8px; padding: 10px; width: 100%; max-width: 93mm; min-height: 136mm; margin: 0 auto; display: flex; flex-direction: column; }
-            @media print {
-              html, body { width: 100%; margin: 0; padding: 0; }
-              body { display: block; }
-              .receipt-box { width: 93mm; max-width: 100%; margin: 0 auto; }
-            }
-            .header { text-align: center; border-bottom: 1px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
-            .college-title { font-size: 12px; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase; margin: 0; }
-            .college-sub { font-size: 8px; font-weight: 700; color: #475569; margin: 2px 0 0 0; }
-            .badge { display: inline-block; background: #0284c7; color: white; font-size: 8px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; margin-top: 6px; letter-spacing: 0.3px; }
-            .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 9px; margin-bottom: 10px; padding: 8px; background: #f8fafc; border-radius: 6px; }
-            .meta-item span { color: #64748b; font-weight: 500; }
-            .meta-item strong { color: #0f172a; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 9px; }
-            th { background: #0f172a; color: white; padding: 5px 6px; text-align: left; font-size: 8px; text-transform: uppercase; }
-            td { padding: 5px 6px; border-bottom: 1px solid #e2e8f0; }
-            .total-row td { font-weight: bold; background: #f1f5f9; }
-            .paid-row td { font-weight: bold; color: #047857; background: #ecfdf5; }
-            .due-row td { font-weight: bold; color: #b91c1c; background: #fef2f2; }
-            .footer-sign { display: flex; justify-content: space-between; margin-top: auto; padding-top: 8px; }
-            .sign-box { text-align: center; min-width: 90px; }
-            .sign-line { border-top: 1px dashed #0f172a; margin-top: 18px; padding-top: 3px; font-size: 8px; font-weight: bold; color: #475569; }
-            ${A6_RECEIPT_PRINT_STYLES}
-          </style>
-        </head>
-        <body>
-          <div class="receipt-box">
-            <div class="header">
-              ${getCollegeLogoHtml(44)}
-              <h1 class="college-title">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h1>
-              <p class="college-sub">Vellalankulam, Tenkasi • Official Fee Receipt</p>
-              <div class="badge">MISCELLANEOUS FEES RECEIPT</div>
-            </div>
-            <div class="meta-grid">
-              ${receiptNo ? `<div class="meta-item"><span>Receipt No:</span> <strong>${receiptNo}</strong></div>` : ''}
-              ${txnRef ? `<div class="meta-item"><span>Transaction Ref:</span> <strong>${txnRef}</strong></div>` : ''}
-              <div class="meta-item"><span>Payment Date:</span> <strong>${payDate}</strong></div>
-              <div class="meta-item"><span>Student Name:</span> <strong>${studentName}</strong></div>
-              <div class="meta-item"><span>Reg No:</span> <strong>${rollNo}</strong></div>
-              <div class="meta-item"><span>Department:</span> <strong>${dept}</strong></div>
-            </div>
-            <table>
-              <thead>
-                <tr>
-                  <th style="width: 8%;">#</th>
-                  <th>Miscellaneous Fee Particulars</th>
-                  <th>Due Date</th>
-                  <th style="text-align: right;">Assessed (₹)</th>
-                  <th style="text-align: right;">Paid (₹)</th>
-                  <th style="text-align: right;">Pending (₹)</th>
-                  <th style="text-align: center;">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${feeItems.map((item, idx) => {
-                  const itemTotal = Number(item.amount || 0);
-                  const itemPaid = (item.paid !== undefined && item.paid !== null && item.paid !== '' ? Number(item.paid) : 0);
-                  return `
-                  <tr>
-                    <td style="text-align: center;">${idx + 1}</td>
-                    <td>
-                      <strong>${item.feeType}</strong>
-                      ${item.section && item.section !== item.feeType ? `<div style="font-size: 7.5px; color: #64748b;">${item.section}</div>` : ''}
-                    </td>
-                    <td>${item.dueDate || r.dueDate || '—'}</td>
-                    <td style="text-align: right;">₹${itemTotal.toLocaleString('en-IN')}</td>
-                    <td style="text-align: right; font-weight: bold; color: #047857;">₹${itemPaid.toLocaleString('en-IN')}</td>
-                    <td style="text-align: right; color: #b91c1c;">₹${Math.max(0, itemTotal - itemPaid).toLocaleString('en-IN')}</td>
-                    <td style="text-align: center; font-size: 7.5px; font-weight: bold;">${item.status}</td>
-                  </tr>
-                `}).join('')}
-                <tr class="total-row">
-                  <td colspan="3" style="text-align: right;">Total Miscellaneous Fees:</td>
-                  <td colspan="4" style="text-align: right;">₹${totalFee.toLocaleString('en-IN')}</td>
-                </tr>
-                <tr class="paid-row">
-                  <td colspan="3" style="text-align: right;">Total Amount Paid:</td>
-                  <td colspan="4" style="text-align: right;">₹${paidFee.toLocaleString('en-IN')}</td>
-                </tr>
-                ${pendingFee > 0 ? `
-                <tr class="due-row">
-                  <td colspan="3" style="text-align: right;">Balance Outstanding:</td>
-                  <td colspan="4" style="text-align: right;">₹${pendingFee.toLocaleString('en-IN')}</td>
-                </tr>` : ''}
-              </tbody>
-            </table>
-            <div class="footer-sign">
-              <div class="sign-box"><div class="sign-line">Student Signature</div></div>
-              <div class="sign-box">
-                <div style="font-size: 11px; font-weight: bold; color: #047857; margin-bottom: 4px;">✓ VERIFIED & RECORDED</div>
-                <div class="sign-line">Cashier / Office Seal</div>
-              </div>
-            </div>
-          </div>
-          <script>window.onload = function() { window.print(); };</script>
-        </body>
-      </html>
-    `);
-    printWin.document.close();
+    const breakdownRows = feeItems.map((item) => {
+      const itemTotal = Number(item.amount || 0);
+      const itemPaid = (item.paid !== undefined && item.paid !== null && item.paid !== '' ? Number(item.paid) : 0);
+      const itemPending = Math.max(0, itemTotal - itemPaid);
+      const subParts = [];
+      if (item.section && item.section !== item.feeType) subParts.push(item.section);
+      if (item.status) subParts.push(`Status: ${item.status}`);
+      return {
+        label: item.feeType || 'Miscellaneous Fees',
+        section: subParts.join(' • '),
+        dueDate: item.dueDate || r.dueDate || '—',
+        total: itemTotal,
+        paid: itemPaid,
+        pending: itemPending
+      };
+    });
+
+    const metaItems = [
+      ['Payment Date', payDate],
+      ['Student Name', studentName],
+      ['Reg No', rollNo],
+      ['Department', dept],
+      ['Payment Mode', payMode],
+      ['Status', statusLabel],
+      ['Receipt No', receiptNo],
+      ['Transaction Ref', txnRef]
+    ].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+
+    printFeeReceipt({
+      receiptNo,
+      rollNo,
+      logoHtml: getCollegeLogoHtml(38),
+      metaItems,
+      breakdownRows,
+      displayTotalFee: totalFee,
+      effectivePaidFee: paidFee,
+      pendingAmount: pendingFee,
+      paperMode: 'A6',
+      badgeText: 'Miscellaneous Fees Receipt',
+      affiliationText: 'Vellalankulam, Tenkasi • Official Fee Receipt',
+      signerTitle: 'Cashier / Finance Officer'
+    });
   };
 
   return (
