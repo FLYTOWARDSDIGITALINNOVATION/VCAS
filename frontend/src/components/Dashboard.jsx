@@ -84,11 +84,20 @@ function formatTimeAgo(dateInput) {
 
 export default function Dashboard({ user, onLogout, onSwitchPortal }) {
   const [activePortal, setActivePortal] = useState(user?.role || 'Admin');
-  const isFinanceUser = user?.role === 'Accountant' || user?.role === 'Office Staff' || user?.canViewFees === true;
+  const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin === true || user?.designation === 'Principal';
+  const isFinanceUser = !isAdminRole && Boolean(
+    user?.role === 'Accountant' ||
+    user?.role === 'Office Staff' ||
+    user?.designation === 'Accountant' ||
+    user?.designation === 'Office Staff' ||
+    user?.canViewFees === true ||
+    (user?.department && (user?.department.toLowerCase().includes('account') || user?.department.toLowerCase().includes('office')))
+  );
 
   // Restore active page and fee tab from sessionStorage on refresh
   const [activeNav, setActiveNav] = useState(() => {
     const saved = sessionStorage.getItem('vcas_activeNav');
+    if (isFinanceUser && (!saved || saved === 'Dashboard')) return 'Fees';
     if (saved) return saved;
     return isFinanceUser ? 'Fees' : 'Dashboard';
   });
@@ -700,8 +709,12 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
 
   // Save activeNav & selectedFeeType to sessionStorage
   React.useEffect(() => {
+    if (isFinanceUser && activeNav === 'Dashboard') {
+      setActiveNav('Fees');
+      return;
+    }
     sessionStorage.setItem('vcas_activeNav', activeNav);
-  }, [activeNav]);
+  }, [activeNav, isFinanceUser]);
 
   React.useEffect(() => {
     sessionStorage.setItem('vcas_selectedFeeType', selectedFeeType);
@@ -729,13 +742,14 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
     setMobileMenuOpen(false);
   };
 
-  const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin || JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin';
-  const isAdminUser = user?.role === 'Admin' || user?.role === 'Super Admin' || user?.isSuperAdmin === true;
+  const isSuperAdmin = user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin || JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin';
+  const isAdminUser = user?.role === 'Admin' || user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin === true || user?.designation === 'Principal';
   const isFinanceOrOffice = user?.role === 'Accountant' ||
     user?.role === 'Office Staff' ||
     user?.designation === 'Accountant' ||
     user?.designation === 'Office Staff' ||
     (user?.department && (user?.department.toLowerCase().includes('account') || user?.department.toLowerCase().includes('office')));
+  const isRestrictedFinanceOrOffice = isFinanceOrOffice && !isAdminUser;
 
   // Fees visibility is enabled for Super Admin alone among admins, plus Accountant and Office Staff
   const canViewFees = isSuperAdmin || isFinanceOrOffice || user?.canViewFees === true;
@@ -743,12 +757,12 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
 
   // Nav categories
   const navSections = [
-    {
+    ...(!isRestrictedFinanceOrOffice ? [{
       title: 'MAIN',
       items: [
         { name: 'Dashboard', icon: LayoutDashboard }
       ]
-    },
+    }] : []),
     ...(!isFinanceOrOffice ? [{
       title: 'ACADEMIC',
       items: [
@@ -1402,10 +1416,10 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                   Fee details and collection records are strictly restricted to <strong>Super Admin</strong>, <strong>Accountant</strong> and <strong>Office Staff</strong> personnel only.
                 </p>
                 <button
-                  onClick={() => setActiveNav('Dashboard')}
+                  onClick={() => setActiveNav(isRestrictedFinanceOrOffice ? 'Fees' : 'Dashboard')}
                   className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all"
                 >
-                  Return to Dashboard
+                  {isRestrictedFinanceOrOffice ? 'Go to Fees' : 'Return to Dashboard'}
                 </button>
               </div>
             </main>
@@ -1426,10 +1440,10 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                   Expenditure records and budget allocations are restricted to <strong>Super Admin</strong>, <strong>Accountant</strong> and <strong>Office Staff</strong> personnel only.
                 </p>
                 <button
-                  onClick={() => setActiveNav('Dashboard')}
+                  onClick={() => setActiveNav(isRestrictedFinanceOrOffice ? 'Fees' : 'Dashboard')}
                   className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all"
                 >
-                  Return to Dashboard
+                  {isRestrictedFinanceOrOffice ? 'Go to Fees' : 'Return to Dashboard'}
                 </button>
               </div>
             </main>
@@ -1450,14 +1464,18 @@ export default function Dashboard({ user, onLogout, onSwitchPortal }) {
                   Driver records are restricted to <strong>Super Admin</strong>, <strong>Admin</strong>, <strong>Accountant</strong> and <strong>Office Staff</strong> personnel only.
                 </p>
                 <button
-                  onClick={() => setActiveNav('Dashboard')}
+                  onClick={() => setActiveNav(isRestrictedFinanceOrOffice ? 'Fees' : 'Dashboard')}
                   className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all"
                 >
-                  Return to Dashboard
+                  {isRestrictedFinanceOrOffice ? 'Go to Fees' : 'Return to Dashboard'}
                 </button>
               </div>
             </main>
           )
+        ) : isRestrictedFinanceOrOffice ? (
+          <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">
+            <FeeManagement defaultFeeType={selectedFeeType || 'Fee Structure'} user={user} />
+          </main>
         ) : (
           /* DEFAULT DASHBOARD VIEW */
           <main className="flex-1 p-4 sm:p-6 space-y-6 w-full">

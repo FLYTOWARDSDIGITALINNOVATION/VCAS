@@ -3,17 +3,25 @@ const Class = require('../models/Class');
 const Staff = require('../models/Staff');
 const Student = require('../models/Student');
 
-function normalizeAttendanceStatus(value = 'Present') {
-  const rawStatus = String(value || 'Present').trim();
-  if (!rawStatus) return 'Present';
+function normalizeAttendanceStatus(value = 'Not Marked') {
+  const rawStatus = String(value || 'Not Marked').trim();
+  if (!rawStatus) return 'Not Marked';
 
   const normalized = rawStatus.toLowerCase();
   if (normalized === 'present') return 'Present';
   if (normalized === 'absent') return 'Absent';
   if (normalized === 'late') return 'Late';
   if (normalized === 'od' || normalized === 'on duty') return 'On Duty';
+  if (normalized === 'not marked') return 'Not Marked';
 
   return rawStatus;
+}
+
+function normalizeAttendanceSlot(value = '') {
+  const rawSlot = String(value || '').trim();
+  const time = rawSlot.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\b/i);
+  if (!time) return rawSlot;
+  return `${Number(time[1])}:${time[2]} ${time[3].toUpperCase()}`;
 }
 
 // Helper to compute counts from records array
@@ -24,7 +32,7 @@ function computeCounts(records = []) {
   let odCount = 0;
 
   const normalizedRecords = records.map(r => {
-    const status = normalizeAttendanceStatus(r.status || 'Present');
+    const status = normalizeAttendanceStatus(r.status);
 
     if (status === 'Present') presentCount++;
     else if (status === 'Absent') absentCount++;
@@ -66,7 +74,7 @@ exports.getAllAttendance = async (req, res) => {
       if (endDate) filter.date.$lte = endDate.trim();
     }
 
-    const sessions = await Attendance.find(filter).sort({ date: -1, createdAt: -1 });
+    const sessions = await Attendance.find(filter).sort({ date: -1, updatedAt: -1, createdAt: -1 });
 
     res.status(200).json({
       success: true,
@@ -84,12 +92,17 @@ exports.getStaffSessions = async (req, res) => {
   try {
     const { staffId } = req.params;
     const { classCode, date } = req.query;
-    const filter = { staffId: staffId.trim() };
+    const filter = {
+      $or: [
+        { staffId: staffId.trim() },
+        { staffId: 'ADMIN' }
+      ]
+    };
 
     if (classCode) filter.classCode = classCode.trim().toUpperCase();
     if (date) filter.date = date.trim();
 
-    const sessions = await Attendance.find(filter).sort({ date: -1, createdAt: -1 });
+    const sessions = await Attendance.find(filter).sort({ date: -1, updatedAt: -1, createdAt: -1 });
 
     res.status(200).json({
       success: true,
@@ -138,7 +151,7 @@ exports.saveSession = async (req, res) => {
     const finalStaffId = (staffId || staffIdParam || '').trim();
     const finalClassCode = (classCode || '').trim().toUpperCase();
     const finalDate = (date || '').trim();
-    const finalSlot = (slot || '').trim();
+    const finalSlot = normalizeAttendanceSlot(slot);
 
     if (!finalStaffId || !finalClassCode || !finalDate || !Array.isArray(records)) {
       return res.status(400).json({
@@ -177,18 +190,33 @@ exports.saveSession = async (req, res) => {
 
     const computed = computeCounts(records);
 
-    const filter = {
+    let filter = {
       staffId: finalStaffId,
       classCode: finalClassCode,
       date: finalDate,
       slot: finalSlot
     };
 
+    if (finalStaffId.toUpperCase() === 'ADMIN') {
+      const matchingSessions = await Attendance.find({
+        classCode: finalClassCode,
+        date: finalDate
+      }).sort({ updatedAt: -1 });
+      const existingSession = matchingSessions.find(
+        session => normalizeAttendanceSlot(session.slot) === finalSlot
+      );
+
+      if (existingSession) {
+        filter = { _id: existingSession._id };
+      }
+    }
+
     const update = {
       classId: resolvedClassId,
       className: resolvedClassName,
       department: resolvedDepartment,
       year: resolvedYear,
+      slot: finalSlot,
       staffName: resolvedStaffName,
       topic: (topic || '').trim(),
       records: computed.records,
@@ -397,33 +425,35 @@ exports.getStudentAttendance = async (req, res) => {
         const rLower = (r.rollNo || '').toLowerCase();
         return rLower === sRollLower || rLower === sRegLower || rLower === rawLower;
       });
-      const status = rec ? rec.status : 'Absent';
+      const status = rec ? normalizeAttendanceStatus(rec.status) : 'Absent';
       const st = status.toLowerCase();
 
-      total++;
-      if (st === 'present') present++;
-      else if (st === 'absent') absent++;
-      else if (st === 'late') late++;
-      else if (st === 'od' || st === 'on duty') onDuty++;
+      if (['present', 'absent', 'late', 'od', 'on duty'].includes(st)) {
+        total++;
+        if (st === 'present') present++;
+        else if (st === 'absent') absent++;
+        else if (st === 'late') late++;
+        else onDuty++;
 
-      const subKey = sess.classCode || sess.className || 'General';
-      if (!subjectMap[subKey]) {
-        subjectMap[subKey] = {
-          code: sess.classCode,
-          name: sess.className || sess.classCode,
-          staffName: sess.staffName,
-          total: 0,
-          present: 0,
-          absent: 0,
-          late: 0,
-          onDuty: 0
-        };
+        const subKey = sess.classCode || sess.className || 'General';
+        if (!subjectMap[subKey]) {
+          subjectMap[subKey] = {
+            code: sess.classCode,
+            name: sess.className || sess.classCode,
+            staffName: sess.staffName,
+            total: 0,
+            present: 0,
+            absent: 0,
+            late: 0,
+            onDuty: 0
+          };
+        }
+        subjectMap[subKey].total++;
+        if (st === 'present') subjectMap[subKey].present++;
+        else if (st === 'absent') subjectMap[subKey].absent++;
+        else if (st === 'late') subjectMap[subKey].late++;
+        else subjectMap[subKey].onDuty++;
       }
-      subjectMap[subKey].total++;
-      if (st === 'present') subjectMap[subKey].present++;
-      else if (st === 'absent') subjectMap[subKey].absent++;
-      else if (st === 'late') subjectMap[subKey].late++;
-      else if (st === 'od' || st === 'on duty') subjectMap[subKey].onDuty++;
 
       return {
         sessionId: sess._id,
@@ -496,7 +526,7 @@ exports.bulkSaveAttendance = async (req, res) => {
         groupMap[key].records.push({
           rollNo: (r.rollNo || r.regNo || '').trim().toUpperCase(),
           name: (r.name || r.studentName || '').trim(),
-          status: (r.status || 'Present').trim(),
+          status: (r.status || 'Not Marked').trim(),
           remarks: (r.remarks || '').trim()
         });
       });
@@ -690,8 +720,10 @@ exports.getFilteredAttendance = async (req, res) => {
         }
 
         const entry = studentMap[roll];
+        const st = String(r.status || 'Not Marked').toLowerCase();
+        if (!['present', 'absent', 'late', 'od', 'on duty'].includes(st)) return;
+
         entry.totalClasses += 1;
-        const st = (r.status || 'Present').toLowerCase();
         if (st === 'present') entry.present += 1;
         else if (st === 'absent') entry.absent += 1;
         else if (st === 'late') entry.late += 1;

@@ -5,15 +5,16 @@
 export const A6_RECEIPT_PRINT_STYLES = `
   @page {
     size: 105mm 148mm;
-    margin: 4mm;          /* keeps content inside the printer's unprintable edge */
+    margin: 0;
   }
 
   * { box-sizing: border-box; }
 
   html, body {
-    width: 97mm;
+    width: 105mm;
+    height: 148mm;
     margin: 0;
-    padding: 0;
+    padding: 4mm;
     background: #fff;
     color: #0f172a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
@@ -131,8 +132,8 @@ export const A6_RECEIPT_PRINT_STYLES = `
 
 // Fallback when the printer cannot take A6 paper: prints a 105x148mm receipt on an A4 sheet.
 export const A4_BOX_OVERRIDE_STYLES = `
-  @page { size: A4 portrait; margin: 10mm; }
-  html, body { width: 190mm; }
+  @page { size: A4 portrait; margin: 0; }
+  html, body { width: 210mm; height: 297mm; padding: 10mm; }
   .receipt-box { width: 105mm; max-width: 105mm; margin: 0; outline: 1px dashed #94a3b8; outline-offset: 2mm; }
 `;
 

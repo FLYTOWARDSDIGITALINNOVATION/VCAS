@@ -52,3 +52,48 @@ exports.createBatch = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+exports.deleteBatch = async (req, res) => {
+  try {
+    const rawName = req.params.name || req.body?.name || req.query?.name;
+    const name = normalizeBatchName(rawName);
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Batch name is required.' });
+    }
+
+    const normalizedName = name.toLowerCase();
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[-–—]');
+    const batchRegex = new RegExp(`^\\s*${escaped}\\s*$`, 'i');
+
+    const assignedStudentsCount = await Student.countDocuments({
+      $or: [
+        { batch: batchRegex },
+        { batch: { $in: ['', null] }, academicYear: batchRegex }
+      ]
+    });
+
+    if (assignedStudentsCount > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot delete batch "${name}" because ${assignedStudentsCount} student(s) are assigned to it. Reassign or remove those students first.`
+      });
+    }
+
+    let deleted = await Batch.findOneAndDelete({ normalizedName });
+    if (!deleted) {
+      deleted = await Batch.findOneAndDelete({ name: batchRegex });
+    }
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: `Batch "${name}" not found.` });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Batch "${deleted.name || name}" deleted successfully.`,
+      data: deleted
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};

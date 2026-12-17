@@ -160,12 +160,20 @@ export default function NoticesManagement({ user }) {
     }
   })();
 
+  const isAdminUser = activeUser?.role === 'Admin' ||
+    activeUser?.role === 'Super Admin' ||
+    activeUser?.role === 'SuperAdmin' ||
+    activeUser?.isSuperAdmin === true ||
+    activeUser?.designation === 'Principal';
+
   const [notices, setNotices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedPriority, setSelectedPriority] = useState('All');
   const [selectedAudience, setSelectedAudience] = useState('All');
+  const [selectedDepartment, setSelectedDepartment] = useState('All');
+  const [departmentsList, setDepartmentsList] = useState([]);
   const [staffMembers, setStaffMembers] = useState([]);
 
   // Modals
@@ -225,9 +233,37 @@ export default function NoticesManagement({ user }) {
     }
   };
 
+  // Fetch departments strictly from Super Admin departments collection
+  const fetchDepartments = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/departments`);
+      const data = await res.json();
+      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.departments) ? data.departments : (Array.isArray(data) ? data : []));
+      const uniqueMap = new Map();
+      list.forEach(d => {
+        const name = (typeof d === 'string' ? d : d?.name || '').trim();
+        if (!name) return;
+        const lower = name.toLowerCase();
+        if (lower === 'all' || lower === 'all departments') return;
+        if (!uniqueMap.has(lower)) uniqueMap.set(lower, name);
+      });
+      setDepartmentsList(Array.from(uniqueMap.values()).sort());
+    } catch (err) {
+      console.warn('Could not fetch departments for notices:', err);
+    }
+  };
+
   useEffect(() => {
     fetchNotices();
     fetchStaffMembers();
+    fetchDepartments();
+    const handleDeptSync = () => fetchDepartments();
+    window.addEventListener('vcas_departments_updated', handleDeptSync);
+    window.addEventListener('focus', handleDeptSync);
+    return () => {
+      window.removeEventListener('vcas_departments_updated', handleDeptSync);
+      window.removeEventListener('focus', handleDeptSync);
+    };
   }, []);
 
   // Lock background scroll when any modal is open
@@ -252,6 +288,7 @@ export default function NoticesManagement({ user }) {
     title: '',
     reason: '',
     targetAudience: 'All',
+    targetDept: 'All',
     assignedToStaffId: '',
     assignedToStaffName: '',
     assignedTo: null,
@@ -267,7 +304,12 @@ export default function NoticesManagement({ user }) {
     setTimeout(() => setToastMessage(''), 3500);
   };
 
-  // Base visible notices restricted by targetAudience for the logged-in role
+  // Strictly use departments added in Super Admin Departments section
+  const availableDepartments = useMemo(() => {
+    return departmentsList;
+  }, [departmentsList]);
+
+  // Base visible notices restricted by targetAudience and department for the logged-in role
   const visibleNotices = useMemo(() => {
     return notices.filter(n => isNoticeVisible(n, activeUser));
   }, [notices, activeUser]);
@@ -283,7 +325,8 @@ export default function NoticesManagement({ user }) {
         String(item.author || item.postedBy || '').toLowerCase().includes(q) ||
         String(item.assignedToStaffName || item.assignedTo?.name || '').toLowerCase().includes(q) ||
         String(item.content || item.body || '').toLowerCase().includes(q) ||
-        String(item.category || item.tag || '').toLowerCase().includes(q)
+        String(item.category || item.tag || '').toLowerCase().includes(q) ||
+        String(item.targetDept || item.department || '').toLowerCase().includes(q)
       );
 
       const itemCat = item.category || item.tag || '';
@@ -295,10 +338,13 @@ export default function NoticesManagement({ user }) {
       const matchAudience = selectedAudience === 'All' ||
         item.targetAudience === selectedAudience ||
         String(item.targetAudience || '').toLowerCase() === selectedAudience.toLowerCase();
+      const itemDept = (item.targetDept || item.department || 'All').trim();
+      const matchDepartment = selectedDepartment === 'All' ||
+        itemDept.toLowerCase() === selectedDepartment.toLowerCase();
 
-      return matchSearch && matchCategory && matchPriority && matchAudience;
+      return matchSearch && matchCategory && matchPriority && matchAudience && matchDepartment;
     });
-  }, [visibleNotices, searchTerm, selectedCategory, selectedPriority, selectedAudience]);
+  }, [visibleNotices, searchTerm, selectedCategory, selectedPriority, selectedAudience, selectedDepartment]);
 
   // Pinned Notices
   const pinnedNotices = useMemo(() => {
@@ -317,6 +363,7 @@ export default function NoticesManagement({ user }) {
       title: '',
       reason: '',
       targetAudience: 'All',
+      targetDept: 'All',
       assignedToStaffId: '',
       assignedToStaffName: '',
       assignedTo: null,
@@ -421,7 +468,7 @@ export default function NoticesManagement({ user }) {
           assignedTo: formData.assignedTo || null,
           postedBy: activeUser?.name ? `${activeUser.name} (${activeUser.role || 'Staff'})` : 'Admin Office',
           postedByStaffId: activeUser?.staffId || '',
-          department: activeUser?.department || 'All Departments',
+          department: formData.targetDept || 'All',
           attachments: formData.attachments || []
         })
       });
@@ -452,6 +499,7 @@ export default function NoticesManagement({ user }) {
       customCategory: isStandard ? '' : existingCat,
       urgent: Boolean(notice.urgent || notice.priority === 'Urgent'),
       targetAudience: notice.targetAudience || 'All Students',
+      targetDept: (!notice.targetDept || notice.targetDept === 'All Departments' || notice.targetDept === 'All') ? 'All' : notice.targetDept,
       assignedToStaffId: notice.assignedToStaffId || notice.assignedTo?.staffId || '',
       assignedToStaffName: notice.assignedToStaffName || notice.assignedTo?.name || '',
       assignedTo: notice.assignedTo || null,
@@ -486,6 +534,7 @@ export default function NoticesManagement({ user }) {
             tag: resolvedCategory,
             urgent: Boolean(formData.urgent),
             targetAudience: formData.targetAudience || 'All Students',
+            department: formData.targetDept || 'All',
             assignedToStaffId: formData.assignedToStaffId || '',
             assignedToStaffName: formData.assignedToStaffName || '',
             assignedTo: formData.assignedTo || null,
@@ -505,6 +554,8 @@ export default function NoticesManagement({ user }) {
       urgent: Boolean(formData.urgent),
       priority: formData.urgent ? 'Urgent' : 'Normal',
       targetAudience: formData.targetAudience || 'All Students',
+      targetDept: (!formData.targetDept || formData.targetDept === 'All') ? 'All Departments' : formData.targetDept,
+      department: formData.targetDept || 'All',
       assignedToStaffId: formData.assignedToStaffId || '',
       assignedToStaffName: formData.assignedToStaffName || '',
       assignedTo: formData.assignedTo || null,
@@ -564,40 +615,42 @@ export default function NoticesManagement({ user }) {
         </div>
       </div>
 
-      {/* STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Notices</p>
-            <p className="text-2xl font-black text-slate-900 mt-1">{visibleNotices.length}</p>
+      {/* STAT CARDS (Admins only) */}
+      {isAdminUser && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Notices</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{visibleNotices.length}</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <FileText className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <FileText className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pinned Bulletins</p>
-            <p className="text-2xl font-black text-amber-600 mt-1">{pinnedNotices.length}</p>
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pinned Bulletins</p>
+              <p className="text-2xl font-black text-amber-600 mt-1">{pinnedNotices.length}</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Pin className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <Pin className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Urgent Alerts</p>
-            <p className="text-2xl font-black text-rose-600 mt-1">
-              {visibleNotices.filter(n => n.priority === 'Urgent').length}
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Urgent Alerts</p>
+              <p className="text-2xl font-black text-rose-600 mt-1">
+                {visibleNotices.filter(n => n.priority === 'Urgent').length}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* TOP PINNED NOTICES BANNER */}
       {pinnedNotices.length > 0 && (
@@ -682,6 +735,18 @@ export default function NoticesManagement({ user }) {
                 <option key={a} value={a}>Audience: {a}</option>
               ))}
             </select>
+
+            {/* Department Filter */}
+            <select
+              value={selectedDepartment}
+              onChange={(e) => setSelectedDepartment(e.target.value)}
+              className="bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 px-3 py-2 rounded-xl focus:outline-none focus:border-blue-500"
+            >
+              <option value="All">Dept: All Departments</option>
+              {availableDepartments.map(dept => (
+                <option key={dept} value={dept}>Dept: {dept}</option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -692,8 +757,8 @@ export default function NoticesManagement({ user }) {
               key={cat}
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${selectedCategory === cat
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
             >
               {cat}
@@ -730,10 +795,10 @@ export default function NoticesManagement({ user }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     {/* Priority Badge */}
                     <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1 ${isUrgent
-                        ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                        : isHigh
-                          ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                          : 'bg-blue-100 text-blue-700 border border-blue-200'
+                      ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                      : isHigh
+                        ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                        : 'bg-blue-100 text-blue-700 border border-blue-200'
                       }`}>
                       {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></span>}
                       {notice.priority}
@@ -744,10 +809,10 @@ export default function NoticesManagement({ user }) {
                       {notice.category}
                     </span>
 
-                    {/* Target Audience */}
+                    {/* Target Audience & Department */}
                     <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200/60">
                       <Users className="w-3 h-3 text-slate-400" />
-                      {notice.targetAudience} • {notice.targetDept}
+                      {notice.targetAudience} • {(notice.targetDept === 'All' || !notice.targetDept) ? 'All Departments' : notice.targetDept}
                     </span>
 
                     {/* Assigned Staff Badge if assigned */}
@@ -781,8 +846,8 @@ export default function NoticesManagement({ user }) {
                       onClick={(e) => handleTogglePin(notice.id, e)}
                       title={notice.isPinned ? "Unpin notice" : "Pin notice"}
                       className={`p-1.5 rounded-lg transition-all ${notice.isPinned
-                          ? 'bg-amber-100 text-amber-600 hover:bg-amber-200'
-                          : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                        ? 'bg-amber-100 text-amber-600 hover:bg-amber-200'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
                         }`}
                     >
                       <Pin className={`w-4 h-4 ${notice.isPinned ? 'fill-amber-600' : ''}`} />
@@ -883,10 +948,14 @@ export default function NoticesManagement({ user }) {
             </div>
 
             {/* Circular Info Meta */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl text-xs border border-slate-100">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl text-xs border border-slate-100">
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Target Audience</p>
                 <p className="font-bold text-slate-800 mt-0.5">{showViewModal.targetAudience}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase">Department</p>
+                <p className="font-bold text-slate-800 mt-0.5">{(!showViewModal.targetDept || showViewModal.targetDept === 'All') ? 'All Departments' : showViewModal.targetDept}</p>
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase">Publish Date</p>
@@ -1011,23 +1080,46 @@ export default function NoticesManagement({ user }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-                      📢 Broadcast To
+                      🏛️ Target Department
+                    </label>
+                    <select
+                      value={formData.targetDept || 'All'}
+                      onChange={(e) => setFormData({ ...formData, targetDept: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
+                    >
+                      <option value="All">🏛️ All Departments</option>
+                      {availableDepartments.map(dept => (
+                        <option key={dept} value={dept}>{dept}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                      📢 Broadcast To (Role / Group)
                     </label>
                     <select
                       value={formData.targetAudience}
                       onChange={(e) => setFormData({ ...formData, targetAudience: e.target.value })}
                       className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
                     >
-                      <option value="All">📢 Everyone (All Staff & Students)</option>
-                      <option value="Students">🎓 All Students</option>
-                      <option value="Staff">👨‍🏫 All Faculty & Staff</option>
+                      <option value="All">📢 Everyone (Staff & Students)</option>
+                      <option value="Students">🎓 Students Only</option>
+                      <option value="Staff">👨‍🏫 Staff / Faculty Only</option>
                       <option value="HODs">🏛️ Heads of Department (HODs)</option>
                       <option value="Administration">🏢 Administration & Office</option>
                       <option value="Accountant">💰 Accountant / Accounts Office</option>
                     </select>
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2 bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-[11px] font-semibold text-blue-900 flex items-center gap-2">
+                    <Building className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>
+                      Delivering to: <strong>{(!formData.targetDept || formData.targetDept === 'All') ? 'All Departments' : formData.targetDept}</strong> → <strong>{formData.targetAudience === 'All' ? 'Everyone (Staff & Students)' : formData.targetAudience}</strong>
+                    </span>
+                  </div>
+
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
                       🏷️ Category Tag
                     </label>

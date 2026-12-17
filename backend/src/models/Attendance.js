@@ -5,8 +5,8 @@ const attendanceRecordSchema = new mongoose.Schema({
   name:    { type: String, required: true, trim: true },
   status:  {
     type: String,
-    enum: ['Present', 'Absent', 'Late', 'On Duty', 'OD', 'present', 'absent', 'late', 'on duty', 'od'],
-    default: 'Present'
+    enum: ['Present', 'Absent', 'Late', 'On Duty', 'OD', 'Not Marked', 'present', 'absent', 'late', 'on duty', 'od', 'not marked'],
+    default: 'Not Marked'
   },
   remarks: { type: String, default: '', trim: true }
 }, { _id: true });

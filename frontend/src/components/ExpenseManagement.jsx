@@ -51,6 +51,7 @@ const CATEGORY_COLORS = {
 };
 
 export default function ExpenseManagement({ user }) {
+  const isAdminUser = user?.role === 'Admin' || user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin === true || user?.designation === 'Principal';
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -532,84 +533,86 @@ export default function ExpenseManagement({ user }) {
         </div>
       </div>
 
-      {/* 4 SUMMARY STAT CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-        
-        {/* 1. Total Expenditure */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
-              TOTAL EXPENDITURE
-            </p>
-            <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-none">
-              ₹{totalExpenditure.toLocaleString('en-IN')}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-2 font-medium">
-              Across all categories
-            </p>
+      {/* 4 SUMMARY STAT CARDS (Admins only) */}
+      {isAdminUser && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+          
+          {/* 1. Total Expenditure */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                TOTAL EXPENDITURE
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-none">
+                ₹{totalExpenditure.toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-2 font-medium">
+                Across all categories
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+              <DollarSign className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-            <DollarSign className="w-5 h-5" />
-          </div>
-        </div>
 
-        {/* 2. Events & Culturals */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
-              EVENTS &amp; FUNCTIONS
-            </p>
-            <p className="text-2xl sm:text-3xl font-extrabold text-purple-600 leading-none">
-              ₹{eventsSpending.toLocaleString('en-IN')}
-            </p>
-            <p className="text-[11px] text-purple-600/80 mt-2 font-medium flex items-center gap-1">
-              <PartyPopper className="w-3.5 h-3.5" />
-              <span>Campus fest &amp; sports</span>
-            </p>
+          {/* 2. Events & Culturals */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                EVENTS &amp; FUNCTIONS
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-purple-600 leading-none">
+                ₹{eventsSpending.toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-purple-600/80 mt-2 font-medium flex items-center gap-1">
+                <PartyPopper className="w-3.5 h-3.5" />
+                <span>Campus fest &amp; sports</span>
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-purple-50 border border-purple-100 text-purple-600 flex items-center justify-center shrink-0">
+              <PartyPopper className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-purple-50 border border-purple-100 text-purple-600 flex items-center justify-center shrink-0">
-            <PartyPopper className="w-5 h-5" />
-          </div>
-        </div>
 
-        {/* 3. Student Welfare & Supplies */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
-              STUDENT SUPPLIES &amp; WELFARE
-            </p>
-            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600 leading-none">
-              ₹{studentSuppliesSpending.toLocaleString('en-IN')}
-            </p>
-            <p className="text-[11px] text-emerald-600/80 mt-2 font-medium flex items-center gap-1">
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Uniforms, books &amp; kits</span>
-            </p>
+          {/* 3. Student Welfare & Supplies */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                STUDENT SUPPLIES &amp; WELFARE
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-emerald-600 leading-none">
+                ₹{studentSuppliesSpending.toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-emerald-600/80 mt-2 font-medium flex items-center gap-1">
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Uniforms, books &amp; kits</span>
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-            <ShoppingBag className="w-5 h-5" />
-          </div>
-        </div>
 
-        {/* 4. This Month Spending */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
-              THIS MONTH'S OUTFLOW
-            </p>
-            <p className="text-2xl sm:text-3xl font-extrabold text-amber-600 leading-none">
-              ₹{thisMonthSpending.toLocaleString('en-IN')}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-2 font-medium">
-              Current billing cycle
-            </p>
+          {/* 4. This Month Spending */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex items-start justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                THIS MONTH'S OUTFLOW
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-amber-600 leading-none">
+                ₹{thisMonthSpending.toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-2 font-medium">
+                Current billing cycle
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-        </div>
 
-      </div>
+        </div>
+      )}
 
       {/* FILTER & SEARCH BAR */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row items-center justify-between gap-4">

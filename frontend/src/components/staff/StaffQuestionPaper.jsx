@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useMemo } from "react";
+import html2canvas from "html2canvas";
+import { jsPDF } from "jspdf";
 import { API_BASE, BACKEND_URL, getKnownDepartments } from '../../apiConfig';
+import { getCollegeLogoSrc } from '../CollegeLogo';
 import {
   FileText, Plus, Trash2, Edit3, Eye, Save, CheckCircle,
   ChevronDown, ChevronRight, BookOpen, Layers, X, AlertCircle,
-  Archive, Send, RotateCcw, List, Clock, Award, Download,
+  Archive, Send, RotateCcw, List, Clock, Award, Download, Printer,
   Table as TableIcon, Image as ImageIcon, UploadCloud, Check,
-  MinusCircle, PlusCircle, Filter, Search
+  MinusCircle, PlusCircle, Filter, Search, Sparkles
 } from "lucide-react";
 
 const API = `${API_BASE}/question-papers`;
@@ -41,8 +44,10 @@ const blankQuestion = (no, type = "MCQ") => ({
   marks: type === "MCQ" ? 1 : (type === "8 Mark" ? 8 : 5),
   unit: "",
   type: type,
-  options: type === "MCQ" ? ["Option A", "Option B", "Option C", "Option D"] : [],
+  options: type === "MCQ" ? ["", "", "", ""] : [],
   answer: "",
+  hasOrOption: false,
+  orText: "",
   hasTable: false,
   tableData: {
     headers: ["Parameter", "Description / Value"],
@@ -53,12 +58,16 @@ const blankQuestion = (no, type = "MCQ") => ({
   imageCaption: ""
 });
 
-const blankSection = () => ({
-  sectionLabel: "Section A",
-  instructions: "Answer all questions.",
-  totalMarks: 0,
-  questions: [blankQuestion(1, "MCQ")]
-});
+const blankSection = (index = 0, startNo = 1) => {
+  const letter = String.fromCharCode(65 + index);
+  return {
+    sectionLabel: `PART - ${letter}`,
+    instructions: index === 0 ? "Choose the correct answer" : "Answer the following question",
+    questionsToAnswer: 0,
+    totalMarks: 0,
+    questions: [blankQuestion(startNo, index === 0 ? "MCQ" : (index >= 2 ? "8 Mark" : "5 Mark"))]
+  };
+};
 
 const blankPaper = (staffUser) => ({
   staffId: staffUser?.staffId || "",
@@ -70,12 +79,13 @@ const blankPaper = (staffUser) => ({
   year: 1,
   section: "A",
   examType: "internal1",
-  duration: "3 Hours",
-  totalMarks: 100,
-  instructions: "1. Answer all questions.\n2. Use blue/black ink pen.",
+  examDate: new Date().toISOString().slice(0, 10),
+  duration: "1 Hr 30 Mins",
+  totalMarks: 20,
+  instructions: "",
   status: "Draft",
-  sections: [blankSection()],
-  academicYear: "2025-2026"
+  sections: [blankSection(0, 1)],
+  academicYear: String(new Date().getFullYear())
 });
 
 export default function StaffQuestionPaper({ staffUser }) {
@@ -435,7 +445,7 @@ export default function StaffQuestionPaper({ staffUser }) {
   };
 
   if (view === "preview" && current) {
-    return <PreviewView paper={current} onBack={() => setView(papers.length ? "list" : "editor")} />;
+    return <PreviewView paper={current} papers={papers} onBack={() => setView(papers.length ? "list" : "editor")} />;
   }
 
   if (view === "editor" && current) {
@@ -1316,130 +1326,489 @@ export default function StaffQuestionPaper({ staffUser }) {
   );
 }
 
-// PREVIEW & PRINT COMPONENT
-function PreviewView({ paper, onBack }) {
-  const handlePrint = () => {
-    const w = window.open("", "_blank");
-    if (!w) {
-      alert("Please allow popups to print question paper.");
-      return;
-    }
+const escapePaperHtml = (value) => String(value ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
 
-    const sectionsHtml = (paper.sections || []).map(sec => {
-      const tot = sec.questions.reduce((a, q) => a + Number(q.marks || 0), 0);
-      const qsHtml = sec.questions.map(q => {
+function QuestionPaperSheet({ targetPaper, compact = false }) {
+  const yearLabel = targetPaper.year || (targetPaper.semester <= 2 ? 1 : targetPaper.semester <= 4 ? 2 : targetPaper.semester <= 6 ? 3 : 4);
+  return (
+    <div className={`bg-white font-serif text-slate-900 ${compact ? "p-4 sm:p-5 space-y-3 text-[11px]" : "p-8 sm:p-12 space-y-6"}`}>
+      {/* Header */}
+      <div className={`text-center border-b-2 border-slate-900 ${compact ? "pb-2.5 space-y-0.5" : "pb-5 space-y-1"}`}>
+        <h1 className={`${compact ? "text-sm" : "text-xl"} font-black uppercase tracking-wider text-slate-900`}>
+          Vivekananda College of Arts and Science
+        </h1>
+        <h2 className={`${compact ? "text-xs" : "text-base"} font-bold text-slate-700`}>
+          {targetPaper.examType} Examination — {targetPaper.academicYear || "2025-2026"}
+        </h2>
+        <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${compact ? "pt-1.5 mt-1.5 text-[10px]" : "pt-3 mt-3 text-xs"} font-bold text-slate-700 border-t border-slate-200 font-sans`}>
+          <span>Subject: {targetPaper.subjectCode} – {targetPaper.subjectName}</span>
+          <span>Department: {targetPaper.department}</span>
+          <span>Year: {yearLabel}</span>
+          <span>Semester: {targetPaper.semester}</span>
+          <span>Duration: {targetPaper.duration}</span>
+          <span>Max Marks: {targetPaper.totalMarks}</span>
+        </div>
+      </div>
+
+      {targetPaper.instructions && (
+        <div className={`border border-slate-300 rounded-xl ${compact ? "p-2 text-[10px]" : "p-3.5 text-xs"} bg-slate-50/70 font-sans`}>
+          <strong className="block mb-0.5">Instructions:</strong>
+          {targetPaper.instructions.split("\n").map((l, i) => <span key={i} className="block text-slate-700">{l}</span>)}
+        </div>
+      )}
+
+      {/* Sections */}
+      {(targetPaper.sections || []).map((sec, si) => {
+        const tot = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
+        return (
+          <div key={si} className={`${compact ? "space-y-2 pt-1" : "space-y-4 pt-2"}`}>
+            <div className="border-b border-slate-800 pb-0.5 flex justify-between items-end gap-2">
+              <h3 className={`font-black ${compact ? "text-[11px]" : "text-sm"} uppercase tracking-wider text-slate-900`}>
+                {sec.sectionLabel} {sec.instructions && <span className={`font-normal normal-case text-slate-500 ${compact ? "text-[10px]" : "text-xs"}`}>— {sec.instructions}</span>}
+              </h3>
+              <span className={`${compact ? "text-[10px]" : "text-xs"} font-bold text-slate-700 shrink-0`}>({tot} Marks)</span>
+            </div>
+
+            <div className={`${compact ? "space-y-2" : "space-y-4"}`}>
+              {(sec.questions || []).map((q, qi) => (
+                <div key={qi} className={`flex items-start ${compact ? "gap-2 text-[11px] leading-snug" : "gap-3 text-xs leading-relaxed"}`}>
+                  <span className={`font-black text-slate-900 shrink-0 ${compact ? "w-5" : "w-6"}`}>{q.questionNo}.</span>
+                  <div className={`flex-1 ${compact ? "space-y-1" : "space-y-2"}`}>
+                    <div className="text-slate-900 font-medium">
+                      {q.text || <span className="italic text-slate-400">Empty question statement</span>}
+                    </div>
+
+                    {/* MCQ Options Display */}
+                    {q.type === "MCQ" && q.options?.length > 0 && (
+                      <div className={`grid grid-cols-2 ${compact ? "gap-1 pt-0.5" : "gap-2 pt-1"} font-sans`}>
+                        {q.options.map((opt, oi) => (
+                          <div key={oi} className={`flex items-center gap-1 ${compact ? "text-[10px]" : "text-xs"} text-slate-700`}>
+                            <span className="font-bold">({String.fromCharCode(97 + oi)})</span>
+                            <span>{opt}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Table Display */}
+                    {q.hasTable && q.tableData?.headers?.length > 0 && (
+                      <div className={`${compact ? "pt-1" : "pt-2"} font-sans overflow-x-auto`}>
+                        <table className={`border-collapse border border-slate-400 ${compact ? "text-[10px]" : "text-xs"}`}>
+                          <thead>
+                            <tr className="bg-slate-100">
+                              {q.tableData.headers.map((h, hi) => (
+                                <th key={hi} className={`border border-slate-400 ${compact ? "px-2 py-0.5" : "px-3 py-1"} font-bold text-slate-800`}>
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(q.tableData.rows || []).map((row, ri) => (
+                              <tr key={ri}>
+                                {row.map((cell, ci) => (
+                                  <td key={ci} className={`border border-slate-400 ${compact ? "px-2 py-0.5" : "px-3 py-1"} text-center text-slate-700`}>
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Image / Diagram Display */}
+                    {q.hasImage && q.imageUrl && (
+                      <div className={`${compact ? "pt-1" : "pt-2"} font-sans`}>
+                        <img src={q.imageUrl} alt="Diagram" className={`${compact ? "max-w-[180px] max-h-28" : "max-w-xs max-h-48"} border border-slate-300 rounded-lg p-1 bg-white`} />
+                        {q.imageCaption && (
+                          <p className={`${compact ? "text-[10px]" : "text-[11px]"} text-slate-500 italic mt-1 font-sans`}>{q.imageCaption}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <span className={`font-bold italic text-slate-600 shrink-0 self-start ${compact ? "ml-1 text-[10px]" : "ml-2"}`}>[{q.marks}M]</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// PREVIEW & PRINT COMPONENT
+function PreviewView({ paper, papers = [], onBack }) {
+  const [printLayout, setPrintLayout] = useState("2up"); // "2up" (Left & Right sets on 1 A4 sheet) | "single" (1 A4 portrait)
+  const [rightPaperId, setRightPaperId] = useState("SAME");
+
+  const rightPaper = useMemo(() => {
+    if (rightPaperId === "SAME") return paper;
+    return papers.find(p => p._id === rightPaperId) || paper;
+  }, [paper, papers, rightPaperId]);
+
+  const buildPaperBodyHtml = (targetPaper) => {
+    const sectionsHtml = (targetPaper.sections || []).map(sec => {
+      const tot = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
+      const qsHtml = (sec.questions || []).map(q => {
         let extraContent = "";
-        
-        // MCQ Options
+
         if (q.type === "MCQ" && q.options?.length) {
-          extraContent += `<div class="mcq-grid">${q.options.map((opt, oi) => `<span>(${String.fromCharCode(97+oi)}) ${opt}</span>`).join("")}</div>`;
+          extraContent += `<div class="mcq-grid">${q.options.map((opt, oi) => `<span>(${String.fromCharCode(97 + oi)}) ${escapePaperHtml(opt)}</span>`).join("")}</div>`;
         }
 
-        // Table
         if (q.hasTable && q.tableData?.headers?.length) {
           extraContent += `
             <table class="q-table">
               <thead>
-                <tr>${q.tableData.headers.map(h => `<th>${h}</th>`).join("")}</tr>
+                <tr>${q.tableData.headers.map(h => `<th>${escapePaperHtml(h)}</th>`).join("")}</tr>
               </thead>
               <tbody>
-                ${(q.tableData.rows || []).map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}
+                ${(q.tableData.rows || []).map(row => `<tr>${row.map(cell => `<td>${escapePaperHtml(cell)}</td>`).join("")}</tr>`).join("")}
               </tbody>
             </table>
           `;
         }
 
-        // Image
         if (q.hasImage && q.imageUrl) {
           extraContent += `
             <div class="q-image-box">
               <img src="${q.imageUrl}" class="q-img" />
-              ${q.imageCaption ? `<div class="q-caption">${q.imageCaption}</div>` : ""}
+              ${q.imageCaption ? `<div class="q-caption">${escapePaperHtml(q.imageCaption)}</div>` : ""}
             </div>
           `;
         }
 
         return `
           <div class="question-row">
-            <span class="q-no">${q.questionNo}.</span>
+            <span class="q-no">${escapePaperHtml(q.questionNo)}.</span>
             <div class="q-body">
-              <div class="q-text">${q.text}</div>
+              <div class="q-text">${escapePaperHtml(q.text)}</div>
               ${extraContent}
             </div>
-            <span class="q-marks">[${q.marks}M]</span>
+            <span class="q-marks">[${escapePaperHtml(q.marks)}M]</span>
           </div>
         `;
       }).join("");
 
       return `
         <div class="section-block">
-          <div class="section-heading">${sec.sectionLabel}${sec.instructions ? " — " + sec.instructions : ""} (${tot} Marks)</div>
+          <div class="section-heading">${escapePaperHtml(sec.sectionLabel)}${sec.instructions ? " — " + escapePaperHtml(sec.instructions) : ""} (${tot} Marks)</div>
           ${qsHtml}
         </div>
       `;
     }).join("");
 
-    const instHtml = paper.instructions ? `<div class="instructions-box"><strong>Instructions:</strong><br/>${paper.instructions.replace(/\n/g,"<br/>")}</div>` : "";
+    const instHtml = targetPaper.instructions
+      ? `<div class="instructions-box"><strong>Instructions:</strong><br/>${escapePaperHtml(targetPaper.instructions).replace(/\n/g, "<br/>")}</div>`
+      : "";
+    const yearVal = targetPaper.year || (targetPaper.semester <= 2 ? 1 : targetPaper.semester <= 4 ? 2 : targetPaper.semester <= 6 ? 3 : 4);
 
+    return `
+      <div class="inst-header">
+        <div class="college-name">Vivekananda College of Arts and Science</div>
+        <div class="exam-title">${escapePaperHtml(targetPaper.examType)} Examination — ${escapePaperHtml(targetPaper.academicYear || "2025-2026")}</div>
+        <table class="meta-table">
+          <tr>
+            <td>Subject: ${escapePaperHtml(targetPaper.subjectCode)} – ${escapePaperHtml(targetPaper.subjectName)}</td>
+            <td style="text-align: right;">Department: ${escapePaperHtml(targetPaper.department || "-")}</td>
+          </tr>
+          <tr>
+            <td>Year: ${escapePaperHtml(yearVal)} | Semester: ${escapePaperHtml(targetPaper.semester)}</td>
+            <td style="text-align: right;">Duration: ${escapePaperHtml(targetPaper.duration)} | Max. Marks: ${escapePaperHtml(targetPaper.totalMarks)}</td>
+          </tr>
+        </table>
+      </div>
+      ${instHtml}
+      ${sectionsHtml}
+    `;
+  };
+
+  const handlePrint = async () => {
+    const w = window.open("", "_blank");
+    if (!w) {
+      alert("Please allow popups to print question paper.");
+      return;
+    }
+
+    const isTwoUp = printLayout === "2up";
     const html = `
       <!DOCTYPE html>
       <html>
       <head>
-        <title>${paper.subjectCode} - ${paper.subjectName} (${paper.examType})</title>
+        <title></title>
         <style>
-          body { font-family: 'Times New Roman', serif; margin: 40px; color: #111; line-height: 1.4; }
-          .inst-header { text-align: center; border-bottom: 2px solid #111; padding-bottom: 12px; margin-bottom: 18px; }
-          .college-name { font-size: 20px; font-weight: bold; text-transform: uppercase; margin: 0; }
-          .exam-title { font-size: 16px; font-weight: bold; margin: 4px 0; }
-          .meta-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; font-weight: bold; }
-          .meta-table td { padding: 4px; }
-          .instructions-box { border: 1px solid #333; padding: 10px; margin: 15px 0; font-size: 12.5px; }
-          .section-block { margin: 25px 0; }
-          .section-heading { font-weight: bold; font-size: 14.5px; border-bottom: 1px solid #333; padding-bottom: 4px; margin-bottom: 14px; text-transform: uppercase; }
-          .question-row { display: flex; gap: 10px; margin-bottom: 16px; font-size: 14px; }
-          .q-no { font-weight: bold; min-width: 25px; }
-          .q-body { flex: 1; }
-          .q-text { font-size: 14px; }
-          .q-marks { font-weight: bold; font-style: italic; min-width: 45px; text-align: right; }
-          .mcq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; font-size: 13px; }
-          .q-table { width: auto; min-width: 60%; margin: 10px 0; border-collapse: collapse; font-size: 12.5px; }
-          .q-table th, .q-table td { border: 1px solid #333; padding: 5px 10px; text-align: center; }
+          @page {
+            size: ${isTwoUp ? "A4 landscape" : "A4 portrait"};
+            margin: 0;
+          }
+          * {
+            box-sizing: border-box;
+          }
+          .print-page {
+            width: ${isTwoUp ? "297mm" : "210mm"};
+            height: ${isTwoUp ? "210mm" : "297mm"};
+            overflow: hidden;
+            background: #fff;
+          }
+          body {
+            font-family: 'Times New Roman', serif;
+            margin: 0;
+            padding: 0;
+            color: #111;
+            line-height: ${isTwoUp ? "1.28" : "1.4"};
+            background: #fff;
+          }
+          .two-up-sheet {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            width: 287mm;
+            height: 200mm;
+            margin: 5mm auto;
+            align-items: start;
+          }
+          .paper-half {
+            padding: 2mm 4.5mm;
+            min-width: 0;
+            height: 200mm;
+            overflow: hidden;
+          }
+          .paper-frame {
+            width: 186mm;
+            height: 273mm;
+            margin: 12mm auto;
+            overflow: hidden;
+          }
+          .paper-content {
+            display: flow-root;
+            transform-origin: top left;
+          }
+          .paper-half-left {
+            border-right: 1px dashed #64748b;
+            padding-right: 5mm;
+          }
+          .paper-half-right {
+            padding-left: 5mm;
+          }
+          .inst-header {
+            text-align: center;
+            border-bottom: ${isTwoUp ? "1.5px" : "2px"} solid #111;
+            padding-bottom: ${isTwoUp ? "5px" : "12px"};
+            margin-bottom: ${isTwoUp ? "8px" : "18px"};
+          }
+          .college-name {
+            font-size: ${isTwoUp ? "13.5px" : "20px"};
+            font-weight: bold;
+            text-transform: uppercase;
+            margin: 0;
+          }
+          .exam-title {
+            font-size: ${isTwoUp ? "11px" : "16px"};
+            font-weight: bold;
+            margin: ${isTwoUp ? "2px 0" : "4px 0"};
+          }
+          .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: ${isTwoUp ? "4px" : "10px"};
+            font-size: ${isTwoUp ? "9.5px" : "13px"};
+            font-weight: bold;
+          }
+          .meta-table td { padding: ${isTwoUp ? "1.5px 2px" : "4px"}; }
+          .instructions-box {
+            border: 1px solid #333;
+            padding: ${isTwoUp ? "4px 7px" : "10px"};
+            margin: ${isTwoUp ? "6px 0" : "15px 0"};
+            font-size: ${isTwoUp ? "9px" : "12.5px"};
+          }
+          .section-block { margin: ${isTwoUp ? "8px 0" : "25px 0"}; }
+          .section-heading {
+            font-weight: bold;
+            font-size: ${isTwoUp ? "10.5px" : "14.5px"};
+            border-bottom: 1px solid #333;
+            padding-bottom: ${isTwoUp ? "2px" : "4px"};
+            margin-bottom: ${isTwoUp ? "6px" : "14px"};
+            text-transform: uppercase;
+          }
+          .question-row {
+            display: flex;
+            gap: ${isTwoUp ? "5px" : "10px"};
+            margin-bottom: ${isTwoUp ? "6px" : "16px"};
+            font-size: ${isTwoUp ? "9.5px" : "14px"};
+            page-break-inside: avoid;
+            break-inside: avoid;
+          }
+          .q-no { font-weight: bold; min-width: ${isTwoUp ? "18px" : "25px"}; }
+          .q-body { flex: 1; min-width: 0; }
+          .q-text { font-size: ${isTwoUp ? "9.5px" : "14px"}; }
+          .q-marks { font-weight: bold; font-style: italic; min-width: ${isTwoUp ? "30px" : "45px"}; text-align: right; }
+          .mcq-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: ${isTwoUp ? "2px 6px" : "6px"};
+            margin-top: ${isTwoUp ? "3px" : "8px"};
+            font-size: ${isTwoUp ? "9px" : "13px"};
+          }
+          .q-table {
+            width: auto;
+            min-width: ${isTwoUp ? "50%" : "60%"};
+            margin: ${isTwoUp ? "4px 0" : "10px 0"};
+            border-collapse: collapse;
+            font-size: ${isTwoUp ? "8.5px" : "12.5px"};
+          }
+          .q-table th, .q-table td {
+            border: 1px solid #333;
+            padding: ${isTwoUp ? "2px 5px" : "5px 10px"};
+            text-align: center;
+          }
           .q-table th { background: #f2f2f2; }
-          .q-image-box { margin: 10px 0; }
-          .q-img { max-width: 320px; max-height: 220px; object-fit: contain; border: 1px solid #ccc; }
-          .q-caption { font-size: 11.5px; font-style: italic; color: #555; margin-top: 4px; }
-          @media print { body { margin: 25px; } }
+          .q-image-box { margin: ${isTwoUp ? "4px 0" : "10px 0"}; }
+          .q-img {
+            max-width: ${isTwoUp ? "170px" : "320px"};
+            max-height: ${isTwoUp ? "105px" : "220px"};
+            object-fit: contain;
+            border: 1px solid #ccc;
+          }
+          .q-caption { font-size: ${isTwoUp ? "8.5px" : "11.5px"}; font-style: italic; color: #555; margin-top: 2px; }
+          @media print {
+            body { margin: 0; }
+          }
         </style>
       </head>
       <body>
-        <div class="inst-header">
-          <div class="college-name">Vivekananda College of Arts and Science</div>
-          <div class="exam-title">${paper.examType} Examination — ${paper.academicYear || "2025-2026"}</div>
-          <table class="meta-table">
-            <tr>
-              <td>Subject: ${paper.subjectCode} – ${paper.subjectName}</td>
-              <td style="text-align: right;">Department: ${paper.department || "-"}</td>
-            </tr>
-            <tr>
-              <td>Year: ${paper.year || (paper.semester <= 2 ? 1 : paper.semester <= 4 ? 2 : paper.semester <= 6 ? 3 : 4)} | Semester: ${paper.semester}</td>
-              <td style="text-align: right;">Duration: ${paper.duration} | Max. Marks: ${paper.totalMarks}</td>
-            </tr>
-          </table>
-        </div>
-        ${instHtml}
-        ${sectionsHtml}
+        ${isTwoUp ? `
+          <div class="print-page">
+            <div class="two-up-sheet">
+              <div class="paper-half paper-half-left">
+                <div class="paper-content">${buildPaperBodyHtml(paper)}</div>
+              </div>
+              <div class="paper-half paper-half-right">
+                <div class="paper-content">${buildPaperBodyHtml(rightPaper)}</div>
+              </div>
+            </div>
+          </div>
+        ` : `<div class="print-page"><div class="paper-frame"><div class="paper-content">${buildPaperBodyHtml(paper)}</div></div></div>`}
       </body>
       </html>
     `;
+    w.document.open();
     w.document.write(html);
     w.document.close();
-    setTimeout(() => { w.print(); }, 250);
+
+    let printed = false;
+    const fitPaperContents = () => {
+      w.document.querySelectorAll(".paper-content").forEach(content => {
+        const frame = content.parentElement;
+        if (!frame) return;
+        const frameStyles = w.getComputedStyle(frame);
+        const availableHeight = frame.clientHeight
+          - parseFloat(frameStyles.paddingTop)
+          - parseFloat(frameStyles.paddingBottom);
+        if (availableHeight <= 0 || content.scrollHeight <= 0) return;
+
+        let scale = 1;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          content.style.width = `${100 / scale}%`;
+          content.style.transform = `scale(${scale})`;
+          const nextScale = Math.min(1, availableHeight / content.scrollHeight);
+          if (Math.abs(nextScale - scale) < 0.005) {
+            scale = nextScale;
+            break;
+          }
+          scale = nextScale;
+        }
+
+        content.style.width = `${100 / scale}%`;
+        content.style.transform = `scale(${scale})`;
+      });
+    };
+    const runPrint = async () => {
+      if (printed) return;
+      printed = true;
+
+      try {
+        const images = Array.from(w.document.images || []);
+        await Promise.race([
+          Promise.all(images.map(img => img.complete
+            ? Promise.resolve()
+            : new Promise(resolve => {
+              img.addEventListener("load", resolve, { once: true });
+              img.addEventListener("error", resolve, { once: true });
+            }))),
+          new Promise(resolve => setTimeout(resolve, 5000))
+        ]);
+        if (w.document.fonts?.ready) await w.document.fonts.ready;
+
+        fitPaperContents();
+        const page = w.document.querySelector(".print-page");
+        if (!page) throw new Error("Could not find the question-paper page to print.");
+
+        const canvas = await html2canvas(page, {
+          backgroundColor: "#ffffff",
+          scale: 3,
+          useCORS: true
+        });
+        const pdf = new jsPDF({
+          orientation: isTwoUp ? "landscape" : "portrait",
+          unit: "mm",
+          format: "a4"
+        });
+        pdf.addImage(
+          canvas,
+          "PNG",
+          0,
+          0,
+          isTwoUp ? 297 : 210,
+          isTwoUp ? 210 : 297
+        );
+
+        const pdfUrl = URL.createObjectURL(pdf.output("blob"));
+        w.document.open();
+        w.document.write(`
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <title></title>
+              <style>
+                html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+                iframe { display: block; width: 100%; height: 100%; border: 0; }
+              </style>
+            </head>
+            <body><iframe title="Question paper PDF"></iframe></body>
+          </html>
+        `);
+        w.document.close();
+
+        const pdfFrame = w.document.querySelector("iframe");
+        if (!pdfFrame) throw new Error("Could not open the question-paper PDF preview.");
+        w.addEventListener("beforeunload", () => URL.revokeObjectURL(pdfUrl), { once: true });
+        pdfFrame.addEventListener("load", () => {
+          setTimeout(() => {
+            pdfFrame.contentWindow.focus();
+            pdfFrame.contentWindow.print();
+          }, 500);
+        }, { once: true });
+        pdfFrame.src = pdfUrl;
+      } catch (error) {
+        console.error("Could not prepare question paper for printing:", error);
+        w.close();
+        alert("Could not prepare the question paper for printing. Please try again.");
+      }
+    };
+    setTimeout(runPrint, 250);
   };
 
   return (
     <div className="h-full flex flex-col bg-slate-100 overflow-hidden pb-12">
       {/* Top Header */}
-      <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shrink-0 shadow-xs">
+      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-xs">
         <div className="flex items-center gap-3">
           <button onClick={onBack} className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer">
             <X className="w-5 h-5" />
@@ -1449,124 +1818,77 @@ function PreviewView({ paper, onBack }) {
             <p className="text-xs text-slate-500">{paper.subjectCode} · {paper.department} · Year {paper.year || (paper.semester <= 2 ? 1 : paper.semester <= 4 ? 2 : paper.semester <= 6 ? 3 : 4)} · {paper.examType}</p>
           </div>
         </div>
-        <button
-          onClick={handlePrint}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 cursor-pointer"
-        >
-          <Download className="w-4 h-4" />
-          <span>Print / Save PDF</span>
-        </button>
-      </div>
 
-      {/* Visual Paper Sheet */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="bg-white max-w-4xl mx-auto rounded-3xl shadow-xl border border-slate-200 p-8 sm:p-12 font-serif text-slate-900 space-y-6">
-          
-          {/* Header */}
-          <div className="text-center border-b-2 border-slate-900 pb-5 space-y-1">
-            <h1 className="text-xl font-black uppercase tracking-wider text-slate-900">
-              Vivekananda College of Arts and Science
-            </h1>
-            <h2 className="text-base font-bold text-slate-700">
-              {paper.examType} Examination — {paper.academicYear || "2025-2026"}
-            </h2>
-            <div className="flex flex-wrap items-center justify-between gap-y-1 pt-3 text-xs font-bold text-slate-700 border-t border-slate-200 mt-3 font-sans">
-              <span>Subject: {paper.subjectCode} – {paper.subjectName}</span>
-              <span>Department: {paper.department}</span>
-              <span>Year: {paper.year || (paper.semester <= 2 ? 1 : paper.semester <= 4 ? 2 : paper.semester <= 6 ? 3 : 4)}</span>
-              <span>Semester: {paper.semester}</span>
-              <span>Duration: {paper.duration}</span>
-              <span>Max Marks: {paper.totalMarks}</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Print Layout Toggle: 2 Student Sets on 1 A4 Sheet vs Single A4 Portrait */}
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setPrintLayout("2up")}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${printLayout === "2up" ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              2 Sets / A4 Sheet (Left &amp; Right)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrintLayout("single")}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${printLayout === "single" ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              1 Set / A4 Portrait
+            </button>
           </div>
 
-          {paper.instructions && (
-            <div className="border border-slate-300 rounded-xl p-3.5 text-xs bg-slate-50/70 font-sans">
-              <strong className="block mb-1">Instructions:</strong>
-              {paper.instructions.split("\n").map((l, i) => <span key={i} className="block text-slate-700">{l}</span>)}
+          {printLayout === "2up" && (
+            <div className="flex items-center gap-1.5 bg-indigo-50/70 border border-indigo-200 rounded-xl px-2.5 py-1.5">
+              <span className="text-[11px] font-bold text-indigo-800 whitespace-nowrap">Right Set:</span>
+              <select
+                value={rightPaperId}
+                onChange={(e) => setRightPaperId(e.target.value)}
+                className="bg-white border border-indigo-200 rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-800 max-w-[200px] cursor-pointer focus:outline-none"
+              >
+                <option value="SAME">Same Paper (2 Student Copies)</option>
+                {papers.filter(p => p._id && p._id !== paper._id).map(p => (
+                  <option key={p._id} value={p._id}>
+                    {p.subjectCode} – {p.subjectName} ({p.examType})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
-          {/* Sections */}
-          {(paper.sections || []).map((sec, si) => {
-            const tot = sec.questions.reduce((a, q) => a + Number(q.marks || 0), 0);
-            return (
-              <div key={si} className="space-y-4 pt-2">
-                <div className="border-b border-slate-800 pb-1 flex justify-between items-end">
-                  <h3 className="font-black text-sm uppercase tracking-wider text-slate-900">
-                    {sec.sectionLabel} {sec.instructions && <span className="font-normal normal-case text-slate-500 text-xs">— {sec.instructions}</span>}
-                  </h3>
-                  <span className="text-xs font-bold text-slate-700">({tot} Marks)</span>
-                </div>
-
-                <div className="space-y-4">
-                  {sec.questions.map((q, qi) => (
-                    <div key={qi} className="flex items-start gap-3 text-xs leading-relaxed">
-                      <span className="font-black text-slate-900 shrink-0 w-6">{q.questionNo}.</span>
-                      <div className="flex-1 space-y-2">
-                        <div className="text-slate-900 font-medium">
-                          {q.text || <span className="italic text-slate-400">Empty question statement</span>}
-                        </div>
-
-                        {/* MCQ Options Display */}
-                        {q.type === "MCQ" && q.options?.length > 0 && (
-                          <div className="grid grid-cols-2 gap-2 pt-1 font-sans">
-                            {q.options.map((opt, oi) => (
-                              <div key={oi} className="flex items-center gap-1.5 text-xs text-slate-700">
-                                <span className="font-bold">({String.fromCharCode(97+oi)})</span>
-                                <span>{opt}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Table Display */}
-                        {q.hasTable && q.tableData?.headers?.length > 0 && (
-                          <div className="pt-2 font-sans overflow-x-auto">
-                            <table className="border-collapse border border-slate-400 text-xs">
-                              <thead>
-                                <tr className="bg-slate-100">
-                                  {q.tableData.headers.map((h, hi) => (
-                                    <th key={hi} className="border border-slate-400 px-3 py-1 font-bold text-slate-800">
-                                      {h}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {(q.tableData.rows || []).map((row, ri) => (
-                                  <tr key={ri}>
-                                    {row.map((cell, ci) => (
-                                      <td key={ci} className="border border-slate-400 px-3 py-1 text-center text-slate-700">
-                                        {cell}
-                                      </td>
-                                    ))}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-
-                        {/* Image / Diagram Display */}
-                        {q.hasImage && q.imageUrl && (
-                          <div className="pt-2 font-sans">
-                            <img src={q.imageUrl} alt="Diagram" className="max-w-xs max-h-48 border border-slate-300 rounded-lg p-1 bg-white" />
-                            {q.imageCaption && (
-                              <p className="text-[11px] text-slate-500 italic mt-1 font-sans">{q.imageCaption}</p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <span className="font-bold italic text-slate-600 shrink-0 self-start ml-2">[{q.marks}M]</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>{printLayout === "2up" ? "Print 2-Up on A4" : "Print / Save PDF"}</span>
+          </button>
         </div>
+      </div>
+
+      {/* Visual Paper Sheet */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        {printLayout === "2up" ? (
+          <div className="max-w-7xl mx-auto space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 px-2">
+              <span>A4 Landscape — Left Side (Student Set 1)</span>
+              <span className="text-indigo-600">✂ Cut along dashed center line</span>
+              <span>Right Side (Student Set 2)</span>
+            </div>
+            <div className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x-2 divide-dashed divide-slate-300">
+              <div className="min-w-0">
+                <QuestionPaperSheet targetPaper={paper} compact />
+              </div>
+              <div className="min-w-0">
+                <QuestionPaperSheet targetPaper={rightPaper} compact />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white max-w-4xl mx-auto rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+            <QuestionPaperSheet targetPaper={paper} compact={false} />
+          </div>
+        )}
       </div>
     </div>
   );

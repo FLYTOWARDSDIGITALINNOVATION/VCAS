@@ -13,6 +13,9 @@ const questionSchema = new mongoose.Schema({
   },
   options: [{ type: String }],
   answer: { type: String, default: "" },
+  // Optional Either / Or sub-question (e.g. 6. (A) ... Or (B) ...)
+  hasOrOption: { type: Boolean, default: false },
+  orText: { type: String, default: "" },
   // Table format in questions
   hasTable: { type: Boolean, default: false },
   tableData: {
@@ -28,6 +31,7 @@ const questionSchema = new mongoose.Schema({
 const sectionSchema = new mongoose.Schema({
   sectionLabel: { type: String, required: true },
   instructions: { type: String, default: "" },
+  questionsToAnswer: { type: Number, default: 0 },
   totalMarks: { type: Number, default: 0 },
   questions: [questionSchema]
 }, { _id: true });
@@ -47,6 +51,7 @@ const questionPaperSchema = new mongoose.Schema({
     enum: ["internal1", "internal 2", "model", "semester", "seminar", "project", "Internal Test 1", "Internal Test 2", "Model Exam", "Semester Exam", "Retest"],
     default: "internal1"
   },
+  examDate: { type: String, default: "" },
   duration: { type: String, default: "3 Hours" },
   totalMarks: { type: Number, default: 100 },
   instructions: { type: String, default: "" },

@@ -119,7 +119,7 @@ export default function ExcelAttendanceUploadModal({
           'Roll No': st.rollNo || st.regNo || '',
           'Student Name': st.name || '',
           'Date': todayStr,
-          'Status': 'Present',
+          'Status': 'Not Marked',
           'Slot': targetSlot || '9:30 AM',
           'Remarks': ''
         }));
@@ -198,13 +198,15 @@ export default function ExcelAttendanceUploadModal({
         const remarks = getRowValue(row, 'remarks', 'remark', 'note', 'reason');
 
         // Status normalization
-        let status = 'Present';
+        let status = 'Not Marked';
         const sNorm = String(rawStatus || '').toLowerCase().trim();
         if (sNorm === 'absent' || sNorm === 'a' || sNorm === 'abs') {
           status = 'Absent';
         } else if (sNorm === 'late' || sNorm === 'l') {
           status = 'Late';
-        } else if (sNorm === 'present' || sNorm === 'p' || sNorm === 'od' || sNorm === 'on duty' || sNorm === '1') {
+        } else if (sNorm === 'od' || sNorm === 'on duty') {
+          status = 'On Duty';
+        } else if (sNorm === 'present' || sNorm === 'p' || sNorm === '1') {
           status = 'Present';
         }
 

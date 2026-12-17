@@ -62,7 +62,15 @@ const NAV_SECTIONS = [
 ];
 
 export default function StaffDashboard({ staffUser, onLogout }) {
-  const [activeNav, setActiveNav] = useState(() => sessionStorage.getItem('vcas_staff_nav') || 'Dashboard');
+  const isOfficeStaff = staffUser?.role === 'Office Staff';
+  const isAccountantOnly = staffUser?.role === 'Accountant' || staffUser?.designation === 'Accountant';
+  const isRestrictedFinanceStaff = isOfficeStaff || isAccountantOnly || Boolean(staffUser?.department?.toLowerCase()?.includes('account'));
+
+  const [activeNav, setActiveNav] = useState(() => {
+    const saved = sessionStorage.getItem('vcas_staff_nav');
+    if (isRestrictedFinanceStaff && (!saved || saved === 'Dashboard')) return 'Fee Structure';
+    return saved || 'Dashboard';
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -124,8 +132,12 @@ export default function StaffDashboard({ staffUser, onLogout }) {
   }, [sidebarCollapsed]);
 
   useEffect(() => {
+    if (isRestrictedFinanceStaff && activeNav === 'Dashboard') {
+      setActiveNav('Fee Structure');
+      return;
+    }
     sessionStorage.setItem('vcas_staff_nav', activeNav);
-  }, [activeNav]);
+  }, [activeNav, isRestrictedFinanceStaff]);
 
   useEffect(() => {
     document.body.style.overflow = showLogoutModal ? 'hidden' : '';
@@ -134,7 +146,7 @@ export default function StaffDashboard({ staffUser, onLogout }) {
 
   const renderPage = () => {
     switch (activeNav) {
-      case 'Dashboard': return <StaffHome staffUser={staffUser} onNavigate={setActiveNav} />;
+      case 'Dashboard': return isRestrictedFinanceStaff ? <FeeStructureView user={staffUser} /> : <StaffHome staffUser={staffUser} onNavigate={setActiveNav} />;
       case 'Student':
       case 'Student Module':
       case 'Student Entry': return <StudentsPage user={staffUser} readOnly={false} />;
@@ -170,7 +182,7 @@ export default function StaffDashboard({ staffUser, onLogout }) {
       case 'Notices': return <StaffNotices staffUser={staffUser} />;
       case 'Leave Management':
       case 'Leave': return <StaffLeave staffUser={staffUser} />;
-      default: return <StaffHome staffUser={staffUser} onNavigate={setActiveNav} />;
+      default: return isRestrictedFinanceStaff ? <FeeStructureView user={staffUser} /> : <StaffHome staffUser={staffUser} onNavigate={setActiveNav} />;
     }
   };
 
@@ -179,11 +191,6 @@ export default function StaffDashboard({ staffUser, onLogout }) {
     staffUser?.designation === 'Accountant' ||
     staffUser?.canViewFees === true ||
     staffUser?.department?.toLowerCase()?.includes('account');
-
-  // Office Staff gets a restricted sidebar (fees + attendance only, no academic menus)
-  const isOfficeStaff = staffUser?.role === 'Office Staff';
-  // Accountant-specific (has bonafide too)
-  const isAccountantOnly = staffUser?.role === 'Accountant' || staffUser?.designation === 'Accountant';
 
   const isHodUser = staffUser?.isHod === true ||
     staffUser?.role === 'HOD' ||
@@ -206,9 +213,8 @@ export default function StaffDashboard({ staffUser, onLogout }) {
     { name: 'Tasks', icon: CheckSquare }
   ];
 
-  // Office Staff: Dashboard + restricted finance section + profile only
+  // Office Staff: restricted finance section + profile only (no Dashboard)
   const officeStaffNavSections = [
-    { title: 'MAIN', items: [{ name: 'Dashboard', icon: LayoutDashboard }] },
     {
       title: 'SERVICES & EXPENSES',
       items: [
@@ -229,9 +235,8 @@ export default function StaffDashboard({ staffUser, onLogout }) {
     }
   ];
 
-  // Accountant: Dashboard + Finance & Services (fees + expenses + attendance + bonafide + TC) + profile only
+  // Accountant: Finance & Services (fees + expenses + attendance + bonafide + TC) + profile only (no Dashboard)
   const accountantNavSections = [
-    { title: 'MAIN', items: [{ name: 'Dashboard', icon: LayoutDashboard }] },
     {
       title: 'FINANCE & SERVICES',
       items: [

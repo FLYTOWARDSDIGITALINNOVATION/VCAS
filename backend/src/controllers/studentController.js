@@ -1,5 +1,6 @@
 const Student = require('../models/Student');
 const Attendance = require('../models/Attendance');
+const Setting = require('../models/Setting');
 const xlsx = require('xlsx');
 const ExcelJS = require('exceljs');
 const AdmZip = require('adm-zip');
@@ -12,6 +13,43 @@ const {
 const toPositiveNumber = (val) => {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? num : 0;
+};
+
+const resolveFeeReceiptNo = async (requestedReceiptNo = '') => {
+  const prefix = 'Vcas';
+  const requested = String(requestedReceiptNo || '').trim();
+  let settings = await Setting.findOne();
+  if (!settings) settings = await Setting.create({ feeReceiptPrefix: prefix, lastFeeReceiptNumber: 831 });
+  if (!Number.isFinite(Number(settings.lastFeeReceiptNumber))) {
+    settings = await Setting.findOneAndUpdate(
+      { _id: settings._id },
+      { $set: { feeReceiptPrefix: settings.feeReceiptPrefix || prefix, lastFeeReceiptNumber: 831 } },
+      { new: true }
+    );
+  }
+
+  const settingsPrefix = String(settings.feeReceiptPrefix || prefix).trim() || prefix;
+  const escapedPrefix = settingsPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const requestedMatch = requested.match(new RegExp(`^${escapedPrefix}(\\d+)$`, 'i'));
+  if (requestedMatch) {
+    const requestedNumber = Number(requestedMatch[1]);
+    if (Number.isFinite(requestedNumber) && requestedNumber > Number(settings.lastFeeReceiptNumber || 0)) {
+      settings = await Setting.findOneAndUpdate(
+        { _id: settings._id },
+        { $set: { feeReceiptPrefix: settingsPrefix, lastFeeReceiptNumber: requestedNumber } },
+        { new: true }
+      );
+    }
+    return `${settingsPrefix}${requestedMatch[1].replace(/^0+(?=\d)/, '')}`;
+  }
+
+  const updated = await Setting.findOneAndUpdate(
+    { _id: settings._id },
+    { $inc: { lastFeeReceiptNumber: 1 }, $set: { feeReceiptPrefix: settingsPrefix } },
+    { new: true, runValidators: true }
+  );
+  const nextNumber = Math.max(Number(updated.lastFeeReceiptNumber) || 832, 832);
+  return `${settingsPrefix}${nextNumber}`;
 };
 
 // Keep tuition (e.g. 27k / 28k) isolated from exam, transport, and misc fees so
@@ -758,7 +796,7 @@ exports.recordFeePayment = async (req, res) => {
     const payDate = String(body.payDate || body.paymentDate || new Date().toISOString().split('T')[0]).trim();
     const paidAt = String(body.paidAt || new Date().toISOString()).trim();
     const dueDate = String(body.dueDate || '').trim();
-    const receiptNo = String(body.receiptNo || '').trim();
+    const receiptNo = await resolveFeeReceiptNo(body.receiptNo);
     const referenceNo = String(body.referenceNo || '').trim();
     const paymentMode = String(body.paymentMode || student.paymentMode || 'Online / UPI').trim();
     const fixedAnnualFee = toPositiveNumber(body.fixedAnnualFee);
@@ -981,7 +1019,8 @@ exports.recordFeePayment = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: `Fee payment recorded for "${responseObj.name}".`,
-      data: responseObj
+      data: responseObj,
+      receiptNo
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || 'Server error while recording fee payment.' });

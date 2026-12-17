@@ -142,10 +142,10 @@ export default function StudentDashboard({ student, onLogout }) {
       setHoveredTooltip(null);
       return;
     }
-    const button = targetElement.tagName === 'BUTTON' 
-      ? targetElement 
+    const button = targetElement.tagName === 'BUTTON'
+      ? targetElement
       : (targetElement.querySelector('button') || targetElement);
-    
+
     const rect = button.getBoundingClientRect();
     if (rect.bottom < 30 || rect.top > window.innerHeight - 30) {
       setHoveredTooltip(null);
@@ -396,7 +396,7 @@ export default function StudentDashboard({ student, onLogout }) {
           setNoticesList(data.notices);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setNoticesLoading(false));
   };
 
@@ -1063,28 +1063,28 @@ export default function StudentDashboard({ student, onLogout }) {
 
   const studentAssignments = assignmentsList.length > 0
     ? assignmentsList.map(a => ({
-        id: a._id || a.id,
-        _id: a._id || a.id,
-        code: a.subjectCode || 'GEN101',
-        subject: a.subjectName || a.subjectCode || 'General Subject',
-        title: a.title,
-        description: a.description || '',
-        dueDate: a.dueDate,
-        maxMarks: a.totalMarks || 20,
-        staffName: a.staffName || 'Faculty',
-        defaultStatus: a.submissionStatus || 'Pending Submission',
-        submissionStatus: a.submissionStatus || 'Pending Submission',
-        score: a.marksAwarded !== null && a.marksAwarded !== undefined ? `${a.marksAwarded}/${a.totalMarks || 20}` : (a.submissionStatus === 'Submitted' ? 'Under Review' : 'Pending'),
-        marksAwarded: a.marksAwarded,
-        submittedAt: a.submittedAt || '--',
-        fileName: a.fileName || '--',
-        fileSize: a.fileSize || '--',
-        fileData: a.fileData || '',
-        fileType: a.fileType || '',
-        attachmentName: a.attachmentName || '',
-        attachmentData: a.attachmentData || '',
-        isOverdue: a.isOverdue
-      }))
+      id: a._id || a.id,
+      _id: a._id || a.id,
+      code: a.subjectCode || 'GEN101',
+      subject: a.subjectName || a.subjectCode || 'General Subject',
+      title: a.title,
+      description: a.description || '',
+      dueDate: a.dueDate,
+      maxMarks: a.totalMarks || 20,
+      staffName: a.staffName || 'Faculty',
+      defaultStatus: a.submissionStatus || 'Pending Submission',
+      submissionStatus: a.submissionStatus || 'Pending Submission',
+      score: a.marksAwarded !== null && a.marksAwarded !== undefined ? `${a.marksAwarded}/${a.totalMarks || 20}` : (a.submissionStatus === 'Submitted' ? 'Under Review' : 'Pending'),
+      marksAwarded: a.marksAwarded,
+      submittedAt: a.submittedAt || '--',
+      fileName: a.fileName || '--',
+      fileSize: a.fileSize || '--',
+      fileData: a.fileData || '',
+      fileType: a.fileType || '',
+      attachmentName: a.attachmentName || '',
+      attachmentData: a.attachmentData || '',
+      isOverdue: a.isOverdue
+    }))
     : DEFAULT_STUDENT_ASSIGNMENTS;
 
   const effectiveAttendance = attendance;
@@ -1136,7 +1136,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 <CollegeLogo size="md" showText={true} />
               </div>
               {/* Collapse button on Desktop */}
-              <button 
+              <button
                 onClick={() => setSidebarCollapsed(true)}
                 onMouseEnter={(e) => showTooltipFor('Collapse Sidebar', e.currentTarget, true)}
                 onMouseMove={(e) => showTooltipFor('Collapse Sidebar', e.currentTarget, true)}
@@ -1147,7 +1147,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
               </button>
               {/* Close button on mobile */}
-              <button 
+              <button
                 onClick={() => setMobileOpen(false)}
                 className="lg:hidden p-1.5 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
                 aria-label="Close menu"
@@ -1160,13 +1160,13 @@ export default function StudentDashboard({ student, onLogout }) {
 
         {/* Student Quick Profile Card in Sidebar */}
         {isCollapsed ? (
-          <div 
+          <div
             className="w-full flex justify-center my-2 cursor-pointer"
             onMouseEnter={(e) => showTooltipFor(`${name} (Student Profile)`, e.currentTarget)}
             onMouseMove={(e) => showTooltipFor(`${name} (Student Profile)`, e.currentTarget)}
             onMouseLeave={hideTooltip}
           >
-            <div 
+            <div
               onClick={() => { setActiveNav('Student Information'); setMobileOpen(false); }}
               className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200/80 flex items-center justify-center cursor-pointer group shadow-2xs relative"
               aria-label="View Student Profile"
@@ -1177,7 +1177,7 @@ export default function StudentDashboard({ student, onLogout }) {
             </div>
           </div>
         ) : (
-          <div 
+          <div
             onClick={() => { setActiveNav('Student Information'); setMobileOpen(false); }}
             className="mx-4 my-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-blue-50/60 border border-slate-200/80 transition-all cursor-pointer group shadow-2xs"
             title="View Student Profile"
@@ -1222,8 +1222,8 @@ export default function StudentDashboard({ student, onLogout }) {
 
                   if (isCollapsed) {
                     return (
-                      <div 
-                        key={item.name} 
+                      <div
+                        key={item.name}
                         className="w-full flex justify-center py-1 cursor-pointer"
                         onMouseEnter={(e) => showTooltipFor(item.name, e.currentTarget)}
                         onMouseMove={(e) => showTooltipFor(item.name, e.currentTarget)}
@@ -1231,11 +1231,10 @@ export default function StudentDashboard({ student, onLogout }) {
                       >
                         <button
                           onClick={() => { setActiveNav(item.name); setMobileOpen(false); }}
-                          className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all cursor-pointer ${
-                            isActive
+                          className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all cursor-pointer ${isActive
                               ? 'bg-blue-50 text-blue-700 font-extrabold shadow-xs border border-blue-200/80'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 border border-transparent'
-                          }`}
+                            }`}
                           aria-label={item.name}
                         >
                           <Icon className={`w-5 h-5 shrink-0 stroke-[2] pointer-events-none ${isActive ? 'text-blue-700' : 'text-slate-700'}`} />
@@ -1248,11 +1247,10 @@ export default function StudentDashboard({ student, onLogout }) {
                     <button
                       key={item.name}
                       onClick={() => { setActiveNav(item.name); setMobileOpen(false); }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        isActive
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
                           ? 'bg-blue-50 text-blue-700 font-extrabold'
                           : 'text-slate-900 hover:bg-slate-100 hover:text-slate-950'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-3">
                         <Icon className={`w-4 h-4 ${isActive ? 'text-blue-700' : 'text-slate-700'}`} />
@@ -1300,12 +1298,12 @@ export default function StudentDashboard({ student, onLogout }) {
 
       {/* Main Content Area */}
       <div id="student-content-scroll-container" className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto">
-        
+
         {/* Top Header Bar Matching Admin */}
         <header className="bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 sm:py-4 flex items-center justify-between sticky top-0 z-40 shadow-xs">
           <div className="flex items-center gap-3 flex-1 max-w-md mr-4">
-            <button 
-              onClick={() => setMobileOpen(true)} 
+            <button
+              onClick={() => setMobileOpen(true)}
               className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all"
               aria-label="Toggle Menu"
             >
@@ -1348,7 +1346,7 @@ export default function StudentDashboard({ student, onLogout }) {
             </button>
 
             {/* User Avatar & Role Badge (Pill Container matching Image 2) */}
-            <div 
+            <div
               onClick={() => setActiveNav('Student Information')}
               className="flex items-center gap-2.5 bg-slate-50/90 hover:bg-slate-100/90 border border-slate-200/80 rounded-2xl p-1 sm:p-1.5 sm:pr-3.5 cursor-pointer transition-all shadow-2xs group"
               title="Student Particulars"
@@ -1376,7 +1374,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {/* ─────────────────────────────────────────────────────────── */}
           {activeNav === 'Dashboard' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
-              
+
               {/* Dashboard Title Header Matching Admin */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -1439,9 +1437,9 @@ export default function StudentDashboard({ student, onLogout }) {
 
               {/* 8 Metric Cards Grid Matching Admin */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-                
+
                 {/* 1. Attendance Rate */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Attendance')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1450,8 +1448,8 @@ export default function StudentDashboard({ student, onLogout }) {
                     <p className="text-2xl font-extrabold text-slate-900 leading-none mb-2">{effectiveAttendance}%</p>
                     <p className="text-xs font-semibold flex items-center gap-1 text-emerald-600">
                       <TrendingUp className="w-3.5 h-3.5" />
-                      {attSummary.totalClasses > 0 
-                        ? `${attSummary.present + attSummary.late}/${attSummary.totalClasses} classes attended` 
+                      {attSummary.totalClasses > 0
+                        ? `${attSummary.present + attSummary.late}/${attSummary.totalClasses} classes attended`
                         : (effectiveAttendance >= 75 ? 'Eligibility Cleared' : 'Shortage Alert')}
                     </p>
                   </div>
@@ -1461,7 +1459,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 2. Register Number */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Student Information')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1478,7 +1476,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 3. Year of Study */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Student Information')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1495,7 +1493,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 4. Fee Clearance */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Student Information')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1512,7 +1510,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 5. Internal Marks */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Internal Marks')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1531,7 +1529,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 6. Timetable */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Timetable')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1550,7 +1548,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 7. Assignments */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Assignments')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1569,7 +1567,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 {/* 8. Hall Ticket */}
-                <div 
+                <div
                   onClick={() => setActiveNav('Hall Ticket')}
                   className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all duration-200 flex items-start justify-between cursor-pointer hover:border-blue-300"
                 >
@@ -1623,7 +1621,7 @@ export default function StudentDashboard({ student, onLogout }) {
 
               {/* Two Column Grid: Academic Credentials & Statutory Particulars Matching Admin */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                
+
                 {/* Academic Particulars Card */}
                 <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -1712,7 +1710,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {/* ─────────────────────────────────────────────────────────── */}
           {activeNav === 'Student Information' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
-              
+
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 mb-6 gap-3">
                   <div>
@@ -1729,7 +1727,7 @@ export default function StudentDashboard({ student, onLogout }) {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
-                  
+
                   {/* Card 1: Portal & Academic Identity */}
                   <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
                     <div className="flex items-center gap-2 text-blue-900 font-black uppercase text-[11px] border-b border-slate-200 pb-2">
@@ -1793,7 +1791,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Student Slip' && (
             <div className="space-y-6 animate-fadeIn max-w-4xl mx-auto">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-8 shadow-xs">
-                
+
                 <div className="flex items-center justify-between border-b border-slate-200 pb-5 mb-6">
                   <div>
                     <h3 className="text-lg font-black text-slate-900">Official Student Slip & Academic Pass</h3>
@@ -1871,7 +1869,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Attendance' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
-                
+
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-5 gap-3">
                   <div>
@@ -1884,11 +1882,10 @@ export default function StudentDashboard({ student, onLogout }) {
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <div className={`px-4 py-1.5 rounded-xl text-xs font-black border ${
-                      effectiveAttendance >= 75 
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                    <div className={`px-4 py-1.5 rounded-xl text-xs font-black border ${effectiveAttendance >= 75
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-rose-50 text-rose-700 border-rose-200'
-                    }`}>
+                      }`}>
                       Current Rate: {effectiveAttendance}% ({effectiveAttendance >= 75 ? 'Eligible' : 'Shortage'})
                     </div>
                   </div>
@@ -1929,16 +1926,15 @@ export default function StudentDashboard({ student, onLogout }) {
                         <div key={i} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="font-mono font-bold text-xs text-blue-700">{sub.code}</span>
-                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                              sub.percentage >= 75 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                            }`}>
+                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${sub.percentage >= 75 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                              }`}>
                               {sub.percentage}%
                             </span>
                           </div>
                           <p className="font-extrabold text-xs text-slate-900 truncate">{sub.name}</p>
                           <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className={`h-full rounded-full ${sub.percentage >= 75 ? 'bg-emerald-500' : 'bg-rose-500'}`} 
+                            <div
+                              className={`h-full rounded-full ${sub.percentage >= 75 ? 'bg-emerald-500' : 'bg-rose-500'}`}
                               style={{ width: `${Math.min(100, sub.percentage)}%` }}
                             />
                           </div>
@@ -1981,13 +1977,12 @@ export default function StudentDashboard({ student, onLogout }) {
                               </td>
                               <td className="py-3 px-4 text-slate-600 font-medium">{att.staffName || 'Staff Member'}</td>
                               <td className="py-3 px-4 text-center">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                                  (att.status || '').toLowerCase() === 'present' 
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
+                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black ${(att.status || '').toLowerCase() === 'present'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                     : (att.status || '').toLowerCase() === 'late'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}>
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}>
                                   {att.status || 'Present'}
                                 </span>
                               </td>
@@ -2018,7 +2013,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Internal Marks' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
-                
+
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-5 gap-3">
                   <div>
@@ -2182,11 +2177,10 @@ export default function StudentDashboard({ student, onLogout }) {
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                    progressLabel === 'Approved'
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${progressLabel === 'Approved'
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                       : 'bg-amber-50 text-amber-700 border-amber-200'
-                                  }`}>
+                                    }`}>
                                     {progressLabel}
                                   </span>
                                   {ms.isLocked && (
@@ -2209,22 +2203,20 @@ export default function StudentDashboard({ student, onLogout }) {
                                   const isPassed = numVal !== null ? numVal >= sc.pass : true;
 
                                   return (
-                                    <div 
-                                      key={sIdx} 
-                                      className={`p-2.5 rounded-xl border transition-all ${
-                                        sc.isHighlight 
-                                          ? 'bg-purple-50/80 border-purple-200 font-bold' 
+                                    <div
+                                      key={sIdx}
+                                      className={`p-2.5 rounded-xl border transition-all ${sc.isHighlight
+                                          ? 'bg-purple-50/80 border-purple-200 font-bold'
                                           : 'bg-white border-slate-200/80'
-                                      }`}
+                                        }`}
                                     >
                                       <p className="text-[9.5px] font-extrabold text-slate-400 uppercase truncate" title={sc.name}>
                                         {sc.name}
                                       </p>
-                                      <p className={`text-sm font-black my-0.5 ${
-                                        hasScore 
-                                          ? (isPassed ? 'text-slate-900' : 'text-rose-600') 
+                                      <p className={`text-sm font-black my-0.5 ${hasScore
+                                          ? (isPassed ? 'text-slate-900' : 'text-rose-600')
                                           : 'text-slate-300'
-                                      }`}>
+                                        }`}>
                                         {hasScore ? sc.val : '—'}
                                       </p>
                                       <p className="text-[9px] text-slate-400 font-mono">
@@ -2260,7 +2252,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Timetable' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
-                
+
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-5 gap-3">
                   <div>
@@ -2272,18 +2264,17 @@ export default function StudentDashboard({ student, onLogout }) {
                       Class schedule for {course} ({year} • {sem}) — Synchronized with Faculty Timetable.
                     </p>
                   </div>
-                  
+
                   {/* Day Pills */}
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                     {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day) => (
                       <button
                         key={day}
                         onClick={() => setSelectedDay(day)}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                          selectedDay === day
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${selectedDay === day
                             ? 'bg-blue-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
+                          }`}
                       >
                         {day}
                       </button>
@@ -2317,11 +2308,10 @@ export default function StudentDashboard({ student, onLogout }) {
                               <td className="py-3.5 px-4 text-slate-600 font-medium">{slot.faculty}</td>
                               <td className="py-3.5 px-4 font-medium text-slate-700">{slot.room}</td>
                               <td className="py-3.5 px-4 text-right">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                  (slot.type || '').toLowerCase() === 'lab' 
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
+                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${(slot.type || '').toLowerCase() === 'lab'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                     : 'bg-blue-50 text-blue-700 border border-blue-200'
-                                }`}>
+                                  }`}>
                                   {(slot.type || 'theory').toUpperCase()}
                                 </span>
                               </td>
@@ -2363,7 +2353,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Assignments' && (
             <div className="space-y-6 w-full max-w-7xl mx-auto animate-fadeIn">
               <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
-                
+
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-5 gap-3">
                   <div>
@@ -2381,11 +2371,10 @@ export default function StudentDashboard({ student, onLogout }) {
                       <button
                         key={filter}
                         onClick={() => setAssignmentFilter(filter)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                          assignmentFilter === filter
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${assignmentFilter === filter
                             ? 'bg-indigo-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
+                          }`}
                       >
                         {filter}
                       </button>
@@ -2531,7 +2520,7 @@ export default function StudentDashboard({ student, onLogout }) {
           {activeNav === 'Hall Ticket' && (
             <div className="space-y-6 w-full max-w-5xl mx-auto animate-fadeIn">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-8 shadow-xs">
-                
+
                 {/* Header matching Admin */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-5 mb-6 gap-3">
                   <div>
@@ -2572,11 +2561,10 @@ export default function StudentDashboard({ student, onLogout }) {
                         </p>
                       </div>
                     </div>
-                    <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-black ${
-                      (feeStatus || '').toLowerCase() === 'paid' && attendance >= 75
+                    <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-black ${(feeStatus || '').toLowerCase() === 'paid' && attendance >= 75
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                         : 'bg-amber-100 text-amber-800 border border-amber-300'
-                    }`}>
+                      }`}>
                       {(feeStatus || '').toLowerCase() === 'paid' && attendance >= 75 ? '✓ Exam Cleared (Eligible)' : '⚠️ Condonation Verified'}
                     </span>
                   </div>
@@ -2617,331 +2605,329 @@ export default function StudentDashboard({ student, onLogout }) {
                     </p>
                   </div>
                 ) : (
-                <div className="border-2 border-black p-5 sm:p-7 bg-white text-black font-serif max-w-2xl mx-auto shadow-md">
-                  {/* College Header */}
-                  <div className="flex items-center gap-3 pb-2">
-                    <div className="w-14 h-14 shrink-0 flex items-center justify-center">
-                      <img src="/vcas-logo.png" alt="Crest Logo" className="w-14 h-14 object-contain" />
+                  <div className="border-2 border-black p-5 sm:p-7 bg-white text-black font-serif max-w-2xl mx-auto shadow-md">
+                    {/* College Header */}
+                    <div className="flex items-center gap-3 pb-2">
+                      <div className="w-14 h-14 shrink-0 flex items-center justify-center">
+                        <img src="/vcas-logo.png" alt="Crest Logo" className="w-14 h-14 object-contain" />
+                      </div>
+                      <div className="text-center flex-1 pr-14">
+                        <h4 className="text-base font-black text-black uppercase tracking-wide leading-tight">
+                          VIVEKANANDA COLLEGE OF ARTS AND SCIENCE
+                        </h4>
+                        <p className="text-[11px] font-semibold text-slate-800 mt-0.5">Vellalankulam, Tenkasi Dist</p>
+                        <p className="text-[9px] font-bold text-slate-700 mt-0.5">
+                          PHONE: 04636298128, 7094462393, 7094462394 &nbsp;&nbsp; EMAIL: vivekanandacas@gmail.com
+                        </p>
+                        <p className="font-extrabold text-xs uppercase tracking-wide mt-1.5 text-black">
+                          {(hallTicketInfo?.examName || 'MODEL SEMESTER EXAMINATION - NOVEMBER 2026').toUpperCase()}
+                        </p>
+                        <p className="font-black text-xs uppercase tracking-widest underline mt-1 text-black">
+                          HALL TICKET
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-center flex-1 pr-14">
-                      <h4 className="text-base font-black text-black uppercase tracking-wide leading-tight">
-                        VIVEKANANDA COLLEGE OF ARTS AND SCIENCE
-                      </h4>
-                      <p className="text-[11px] font-semibold text-slate-800 mt-0.5">Vellalankulam, Tenkasi Dist</p>
-                      <p className="text-[9px] font-bold text-slate-700 mt-0.5">
-                        PHONE: 04636298128, 7094462393, 7094462394 &nbsp;&nbsp; EMAIL: vivekanandacas@gmail.com
-                      </p>
-                      <p className="font-extrabold text-xs uppercase tracking-wide mt-1.5 text-black">
-                        {(hallTicketInfo?.examName || 'MODEL SEMESTER EXAMINATION - NOVEMBER 2026').toUpperCase()}
-                      </p>
-                      <p className="font-black text-xs uppercase tracking-widest underline mt-1 text-black">
-                        HALL TICKET
-                      </p>
+
+                    {/* Dept / Year / Sem Meta Row */}
+                    <div className="flex items-center justify-between text-xs font-bold py-2 px-1 text-black">
+                      <div><span>DEPARTMENT:</span> {(department || 'CFS').toUpperCase()}</div>
+                      <div><span>YEAR:</span> {(() => {
+                        const s = Number(sem?.replace(/\D/g, '')) || 1;
+                        const map = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
+                        return map[Math.ceil(s / 2)] || 'I';
+                      })()}</div>
+                      <div><span>SEMESTER:</span> {(() => {
+                        const s = Number(sem?.replace(/\D/g, '')) || 1;
+                        const map = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 6: 'VI', 7: 'VII', 8: 'VIII' };
+                        return map[s] || 'I';
+                      })()}</div>
                     </div>
-                  </div>
 
-                  {/* Dept / Year / Sem Meta Row */}
-                  <div className="flex items-center justify-between text-xs font-bold py-2 px-1 text-black">
-                    <div><span>DEPARTMENT:</span> {(department || 'CFS').toUpperCase()}</div>
-                    <div><span>YEAR:</span> {(() => {
-                      const s = Number(sem?.replace(/\D/g, '')) || 1;
-                      const map = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
-                      return map[Math.ceil(s / 2)] || 'I';
-                    })()}</div>
-                    <div><span>SEMESTER:</span> {(() => {
-                      const s = Number(sem?.replace(/\D/g, '')) || 1;
-                      const map = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 6: 'VI', 7: 'VII', 8: 'VIII' };
-                      return map[s] || 'I';
-                    })()}</div>
-                  </div>
-
-                  {/* Candidate Info 2-Row Box */}
-                  <table className="w-full border-collapse border border-black text-xs mb-2">
-                    <tbody>
-                      <tr className="border-b border-black">
-                        <td className="w-28 font-bold p-1.5 border-r border-black bg-slate-50">Student Name:</td>
-                        <td className="font-bold p-1.5 uppercase text-black">{name}</td>
-                      </tr>
-                      <tr>
-                        <td className="w-28 font-bold p-1.5 border-r border-black bg-slate-50">Register No :</td>
-                        <td className="font-bold p-1.5 font-mono text-black">{regNo || rollNo}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-
-                  {/* Time Table Heading */}
-                  <div className="text-center font-black text-xs uppercase tracking-wider underline my-2 text-black">
-                    TIME TABLE
-                  </div>
-
-                  {/* Examination Timetable Table */}
-                  <table className="w-full border-collapse border border-black text-[11px] text-left">
-                    <thead>
-                      <tr className="border-b border-black bg-slate-50 text-center font-bold">
-                        <th className="border border-black px-1.5 py-1.5 w-8">NO</th>
-                        <th className="border border-black px-2 py-1.5 w-24">DATE</th>
-                        <th className="border border-black px-1.5 py-1.5 w-12">FN<br/>AN</th>
-                        <th className="border border-black px-2.5 py-1.5">SUBJECT</th>
-                        <th className="border border-black px-2 py-1.5 w-20">Sub. Code</th>
-                        <th className="border border-black px-1.5 py-1.5 w-12">Sign</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(activeExamTimetable || []).map((e, idx) => (
-                        <tr key={idx} className="border-b border-black">
-                          <td className="border border-black px-1.5 py-2 text-center font-bold">{idx + 1}</td>
-                          <td className="border border-black px-2 py-2 text-center font-bold">{e.date || '21.10.26'}</td>
-                          <td className="border border-black px-1.5 py-2 text-center font-bold">
-                            {String(e.session || 'FN').toUpperCase().includes('AN') ? 'AN' : 'FN'}
-                          </td>
-                          <td className="border border-black px-2.5 py-2 font-bold uppercase">{e.subject}</td>
-                          <td className="border border-black px-2 py-2 text-center font-bold">{e.code || ''}</td>
-                          <td className="border border-black px-1.5 py-2 text-center h-8"></td>
+                    {/* Candidate Info 2-Row Box */}
+                    <table className="w-full border-collapse border border-black text-xs mb-2">
+                      <tbody>
+                        <tr className="border-b border-black">
+                          <td className="w-28 font-bold p-1.5 border-r border-black bg-slate-50">Student Name:</td>
+                          <td className="font-bold p-1.5 uppercase text-black">{name}</td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                        <tr>
+                          <td className="w-28 font-bold p-1.5 border-r border-black bg-slate-50">Register No :</td>
+                          <td className="font-bold p-1.5 font-mono text-black">{regNo || rollNo}</td>
+                        </tr>
+                      </tbody>
+                    </table>
 
-                  {/* Signatures */}
-                  <div className="pt-10 pb-2 flex items-center justify-between text-center text-xs font-bold px-4">
-                    <div>Office</div>
-                    <div>HOD</div>
-                    <div>Principal</div>
-                    <div>MD</div>
+                    {/* Time Table Heading */}
+                    <div className="text-center font-black text-xs uppercase tracking-wider underline my-2 text-black">
+                      TIME TABLE
+                    </div>
+
+                    {/* Examination Timetable Table */}
+                    <table className="w-full border-collapse border border-black text-[11px] text-left">
+                      <thead>
+                        <tr className="border-b border-black bg-slate-50 text-center font-bold">
+                          <th className="border border-black px-1.5 py-1.5 w-8">NO</th>
+                          <th className="border border-black px-2 py-1.5 w-24">DATE</th>
+                          <th className="border border-black px-1.5 py-1.5 w-12">FN<br />AN</th>
+                          <th className="border border-black px-2.5 py-1.5">SUBJECT</th>
+                          <th className="border border-black px-2 py-1.5 w-20">Sub. Code</th>
+                          <th className="border border-black px-1.5 py-1.5 w-12">Sign</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(activeExamTimetable || []).map((e, idx) => (
+                          <tr key={idx} className="border-b border-black">
+                            <td className="border border-black px-1.5 py-2 text-center font-bold">{idx + 1}</td>
+                            <td className="border border-black px-2 py-2 text-center font-bold">{e.date || '21.10.26'}</td>
+                            <td className="border border-black px-1.5 py-2 text-center font-bold">
+                              {String(e.session || 'FN').toUpperCase().includes('AN') ? 'AN' : 'FN'}
+                            </td>
+                            <td className="border border-black px-2.5 py-2 font-bold uppercase">{e.subject}</td>
+                            <td className="border border-black px-2 py-2 text-center font-bold">{e.code || ''}</td>
+                            <td className="border border-black px-1.5 py-2 text-center h-8"></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+
+                    {/* Signatures */}
+                    <div className="pt-10 pb-2 flex items-center justify-between text-center text-xs font-bold px-4">
+                      <div>Office</div>
+                      <div>HOD</div>
+                      <div>Principal</div>
+                      <div>MD</div>
+                    </div>
+
                   </div>
-
-                </div>
                 )}
 
               </div>
             </div>
           )}
 
-      {/* Interactive Assignment Submission Modal */}
-      {submittingAssignment && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => !isSubmitting && setSubmittingAssignment(null)} />
-          <div className="relative bg-white rounded-3xl shadow-2xl p-6 sm:p-7 w-full max-w-lg z-10 border border-slate-200 animate-scaleUp max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-                  <FileUp className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900">Submit Assignment Solution</h3>
-                  <p className="text-xs text-slate-500">{submittingAssignment.code || submittingAssignment.subjectCode} · {submittingAssignment.subject}</p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setSubmittingAssignment(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitAssignmentSolution} className="space-y-4 text-xs">
-              {/* Assignment Details Overview */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-800 text-sm">{submittingAssignment.title}</span>
-                  <span className="font-mono text-purple-700 font-bold bg-purple-50 px-2.5 py-0.5 rounded-md border border-purple-200">
-                    Max: {submittingAssignment.maxMarks} Marks
-                  </span>
-                </div>
-                {submittingAssignment.description && (
-                  <p className="text-slate-600 text-xs leading-relaxed">{submittingAssignment.description}</p>
-                )}
-                <div className="flex justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 font-medium">
-                  <span>Faculty: <strong>{submittingAssignment.staffName || 'Department Faculty'}</strong></span>
-                  <span>Due: <strong className={submittingAssignment.isOverdue ? 'text-rose-600' : 'text-slate-800'}>{submittingAssignment.dueDate}</strong></span>
-                </div>
-              </div>
-
-              {/* Solution File Upload (PDF / DOCX) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-slate-800 font-bold text-xs">
-                    Upload Solution Document (PDF / DOCX) <span className="text-rose-500">*</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-medium">Max 25MB</span>
-                </div>
-
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleSelectedFile(f);
-                  }}
-                  accept=".pdf,.doc,.docx,.zip,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  className="hidden"
-                />
-
-                {selectedFileObj ? (
-                  /* Selected File Card */
-                  <div className="p-3 bg-indigo-50/60 border-2 border-indigo-200/80 rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
-                        selectedFileObj.name.toLowerCase().endsWith('.pdf')
-                          ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                          : selectedFileObj.name.toLowerCase().match(/\.(docx?|doc)$/)
-                          ? 'bg-blue-100 text-blue-700 border border-blue-200'
-                          : 'bg-indigo-100 text-indigo-700 border border-indigo-200'
-                      }`}>
-                        {selectedFileObj.name.toLowerCase().endsWith('.pdf') ? 'PDF' : selectedFileObj.name.toLowerCase().match(/\.(docx?|doc)$/) ? 'DOCX' : 'DOC'}
-                      </div>
-                      <div className="truncate">
-                        <p className="font-bold text-slate-800 text-xs truncate" title={selectedFileObj.name}>
-                          {selectedFileObj.name}
-                        </p>
-                        <p className="text-[10px] text-emerald-600 font-semibold mt-0.5 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>{uploadedFileSize || formatBytes(selectedFileObj.size)} • Ready to submit</span>
-                        </p>
-                      </div>
+          {/* Interactive Assignment Submission Modal */}
+          {submittingAssignment && (
+            <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+              <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => !isSubmitting && setSubmittingAssignment(null)} />
+              <div className="relative bg-white rounded-3xl shadow-2xl p-6 sm:p-7 w-full max-w-lg z-10 border border-slate-200 animate-scaleUp max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+                      <FileUp className="w-5 h-5" />
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="px-2.5 py-1 text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
-                      >
-                        Change
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedFileObj(null);
-                          setFileBase64('');
-                          setUploadedFileSize('');
-                          setUploadedFileType('');
-                          const subCode = submittingAssignment?.subjectCode || submittingAssignment?.code || 'ASG';
-                          const idToUse = (rollNo && rollNo !== '—') ? rollNo : regNo;
-                          setSubmissionFile(`${idToUse}_${subCode}_Submission.pdf`);
-                        }}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Remove attached file"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    <div>
+                      <h3 className="text-base font-black text-slate-900">Submit Assignment Solution</h3>
+                      <p className="text-xs text-slate-500">{submittingAssignment.code || submittingAssignment.subjectCode} · {submittingAssignment.subject}</p>
                     </div>
                   </div>
-                ) : (
-                  /* Drag & Drop Upload Zone */
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
-                    onDragLeave={() => setIsDraggingFile(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDraggingFile(false);
-                      const f = e.dataTransfer.files?.[0];
-                      if (f) handleSelectedFile(f);
-                    }}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`border-2 border-dashed rounded-2xl p-4 sm:p-5 text-center cursor-pointer transition-all ${
-                      isDraggingFile
-                        ? 'border-indigo-500 bg-indigo-50/70 scale-[1.01]'
-                        : 'border-slate-300 bg-slate-50/70 hover:bg-indigo-50/30 hover:border-indigo-400'
-                    }`}
+                  <button
+                    onClick={() => setSubmittingAssignment(null)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
                   >
-                    <div className="w-10 h-10 mx-auto mb-2 rounded-2xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-indigo-600">
-                      <Upload className="w-5 h-5" />
-                    </div>
-                    <p className="text-xs font-bold text-slate-800">
-                      Click to browse or drag & drop solution file
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Upload your PDF or Word document (.pdf, .docx, .doc)
-                    </p>
-                    <div className="flex items-center justify-center gap-1.5 mt-2.5">
-                      <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">.PDF</span>
-                      <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">.DOCX</span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-bold">.DOC</span>
-                    </div>
-                  </div>
-                )}
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
 
-                {/* Submission File Name / Label Field */}
-                <div className="pt-1">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[11px] font-bold text-slate-600">Submission File / Report Name</span>
-                    <span className="text-[10px] text-slate-400 font-mono">Format: RollNo_Course_Solution</span>
+                <form onSubmit={handleSubmitAssignmentSolution} className="space-y-4 text-xs">
+                  {/* Assignment Details Overview */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-extrabold text-slate-800 text-sm">{submittingAssignment.title}</span>
+                      <span className="font-mono text-purple-700 font-bold bg-purple-50 px-2.5 py-0.5 rounded-md border border-purple-200">
+                        Max: {submittingAssignment.maxMarks} Marks
+                      </span>
+                    </div>
+                    {submittingAssignment.description && (
+                      <p className="text-slate-600 text-xs leading-relaxed">{submittingAssignment.description}</p>
+                    )}
+                    <div className="flex justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 font-medium">
+                      <span>Faculty: <strong>{submittingAssignment.staffName || 'Department Faculty'}</strong></span>
+                      <span>Due: <strong className={submittingAssignment.isOverdue ? 'text-rose-600' : 'text-slate-800'}>{submittingAssignment.dueDate}</strong></span>
+                    </div>
                   </div>
-                  <div className="relative">
+
+                  {/* Solution File Upload (PDF / DOCX) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-slate-800 font-bold text-xs">
+                        Upload Solution Document (PDF / DOCX) <span className="text-rose-500">*</span>
+                      </label>
+                      <span className="text-[10px] text-slate-400 font-medium">Max 25MB</span>
+                    </div>
+
                     <input
-                      type="text"
-                      required
-                      value={submissionFile}
-                      onChange={(e) => setSubmissionFile(e.target.value)}
-                      placeholder="e.g. 24BCS001_DataStructures_Assignment.pdf"
-                      className="w-full pl-3.5 pr-20 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-medium focus:border-indigo-500 focus:outline-none shadow-2xs"
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleSelectedFile(f);
+                      }}
+                      accept=".pdf,.doc,.docx,.zip,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      className="hidden"
                     />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 uppercase">
-                      {submissionFile?.split('.').pop() || 'PDF'}
+
+                    {selectedFileObj ? (
+                      /* Selected File Card */
+                      <div className="p-3 bg-indigo-50/60 border-2 border-indigo-200/80 rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
+                        <div className="flex items-center gap-3 overflow-hidden">
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${selectedFileObj.name.toLowerCase().endsWith('.pdf')
+                              ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                              : selectedFileObj.name.toLowerCase().match(/\.(docx?|doc)$/)
+                                ? 'bg-blue-100 text-blue-700 border border-blue-200'
+                                : 'bg-indigo-100 text-indigo-700 border border-indigo-200'
+                            }`}>
+                            {selectedFileObj.name.toLowerCase().endsWith('.pdf') ? 'PDF' : selectedFileObj.name.toLowerCase().match(/\.(docx?|doc)$/) ? 'DOCX' : 'DOC'}
+                          </div>
+                          <div className="truncate">
+                            <p className="font-bold text-slate-800 text-xs truncate" title={selectedFileObj.name}>
+                              {selectedFileObj.name}
+                            </p>
+                            <p className="text-[10px] text-emerald-600 font-semibold mt-0.5 flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <span>{uploadedFileSize || formatBytes(selectedFileObj.size)} • Ready to submit</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2.5 py-1 text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFileObj(null);
+                              setFileBase64('');
+                              setUploadedFileSize('');
+                              setUploadedFileType('');
+                              const subCode = submittingAssignment?.subjectCode || submittingAssignment?.code || 'ASG';
+                              const idToUse = (rollNo && rollNo !== '—') ? rollNo : regNo;
+                              setSubmissionFile(`${idToUse}_${subCode}_Submission.pdf`);
+                            }}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Remove attached file"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Drag & Drop Upload Zone */
+                      <div
+                        onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
+                        onDragLeave={() => setIsDraggingFile(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDraggingFile(false);
+                          const f = e.dataTransfer.files?.[0];
+                          if (f) handleSelectedFile(f);
+                        }}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`border-2 border-dashed rounded-2xl p-4 sm:p-5 text-center cursor-pointer transition-all ${isDraggingFile
+                            ? 'border-indigo-500 bg-indigo-50/70 scale-[1.01]'
+                            : 'border-slate-300 bg-slate-50/70 hover:bg-indigo-50/30 hover:border-indigo-400'
+                          }`}
+                      >
+                        <div className="w-10 h-10 mx-auto mb-2 rounded-2xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-indigo-600">
+                          <Upload className="w-5 h-5" />
+                        </div>
+                        <p className="text-xs font-bold text-slate-800">
+                          Click to browse or drag & drop solution file
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Upload your PDF or Word document (.pdf, .docx, .doc)
+                        </p>
+                        <div className="flex items-center justify-center gap-1.5 mt-2.5">
+                          <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">.PDF</span>
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">.DOCX</span>
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-bold">.DOC</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Submission File Name / Label Field */}
+                    <div className="pt-1">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[11px] font-bold text-slate-600">Submission File / Report Name</span>
+                        <span className="text-[10px] text-slate-400 font-mono">Format: RollNo_Course_Solution</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          required
+                          value={submissionFile}
+                          onChange={(e) => setSubmissionFile(e.target.value)}
+                          placeholder="e.g. 24BCS001_DataStructures_Assignment.pdf"
+                          className="w-full pl-3.5 pr-20 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-medium focus:border-indigo-500 focus:outline-none shadow-2xs"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 uppercase">
+                          {submissionFile?.split('.').pop() || 'PDF'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Optional Comments / Notes */}
+                  <div>
+                    <label className="block text-slate-700 font-bold text-xs mb-1.5">
+                      Submission Notes or Online Solution (Optional)
+                    </label>
+                    <textarea
+                      rows="3"
+                      value={submissionComment}
+                      onChange={(e) => setSubmissionComment(e.target.value)}
+                      placeholder="Add any notes for your faculty evaluator or paste solution summary..."
+                      className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-indigo-500 focus:outline-none shadow-2xs resize-none"
+                    />
+                  </div>
+
+                  {/* Student Identity Confirmation */}
+                  <div className="p-3 bg-blue-50/70 border border-blue-200/70 rounded-xl flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-2 text-blue-900 font-medium">
+                      <IdCard className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span>Submitting as: <strong>{name}</strong> ({rollNo && rollNo !== '—' ? rollNo : regNo})</span>
+                    </div>
+                    <span className="text-[10px] bg-blue-200/70 text-blue-900 px-2 py-0.5 rounded-full font-bold">
+                      Verified
                     </span>
                   </div>
-                </div>
-              </div>
 
-              {/* Optional Comments / Notes */}
-              <div>
-                <label className="block text-slate-700 font-bold text-xs mb-1.5">
-                  Submission Notes or Online Solution (Optional)
-                </label>
-                <textarea
-                  rows="3"
-                  value={submissionComment}
-                  onChange={(e) => setSubmissionComment(e.target.value)}
-                  placeholder="Add any notes for your faculty evaluator or paste solution summary..."
-                  className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-indigo-500 focus:outline-none shadow-2xs resize-none"
-                />
+                  {/* Actions */}
+                  <div className="flex items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setSubmittingAssignment(null)}
+                      className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="flex-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-md shadow-indigo-500/20 transition-all cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Submitting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Submit Solution</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
               </div>
-
-              {/* Student Identity Confirmation */}
-              <div className="p-3 bg-blue-50/70 border border-blue-200/70 rounded-xl flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-blue-900 font-medium">
-                  <IdCard className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Submitting as: <strong>{name}</strong> ({rollNo && rollNo !== '—' ? rollNo : regNo})</span>
-                </div>
-                <span className="text-[10px] bg-blue-200/70 text-blue-900 px-2 py-0.5 rounded-full font-bold">
-                  Verified
-                </span>
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => setSubmittingAssignment(null)}
-                  className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-md shadow-indigo-500/20 transition-all cursor-pointer flex items-center justify-center gap-2"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Submitting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit Solution</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          )}
 
           {/* ─────────────────────────────────────────────────────────── */}
           {/* COURSE PLAN & STUDY MATERIALS (ATTENDING SUBJECTS)          */}
@@ -3004,15 +2990,14 @@ export default function StudentDashboard({ student, onLogout }) {
                   />
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {['ALL','Academic','Exam','Holiday','Event','General','Urgent'].map(tag => (
+                  {['ALL', 'Academic', 'Exam', 'Holiday', 'Event', 'General', 'Urgent'].map(tag => (
                     <button
                       key={tag}
                       onClick={() => setNoticeTagFilter(tag)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border ${
-                        noticeTagFilter === tag
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border ${noticeTagFilter === tag
                           ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
+                        }`}
                     >
                       {tag}
                     </button>
@@ -3059,13 +3044,12 @@ export default function StudentDashboard({ student, onLogout }) {
                       return (
                         <div
                           key={notice._id || idx}
-                          className={`bg-white rounded-2xl border shadow-xs transition-all ${
-                            notice.urgent
+                          className={`bg-white rounded-2xl border shadow-xs transition-all ${notice.urgent
                               ? 'border-rose-300 ring-1 ring-rose-200'
                               : notice.pinned
-                              ? 'border-amber-300 ring-1 ring-amber-100'
-                              : 'border-slate-200/90'
-                          }`}
+                                ? 'border-amber-300 ring-1 ring-amber-100'
+                                : 'border-slate-200/90'
+                            }`}
                         >
                           <div
                             className="p-4 sm:p-5 cursor-pointer"
@@ -3073,9 +3057,8 @@ export default function StudentDashboard({ student, onLogout }) {
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="flex items-start gap-3 flex-1 min-w-0">
-                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                                  notice.urgent ? 'bg-rose-100 text-rose-600' : notice.pinned ? 'bg-amber-100 text-amber-600' : 'bg-blue-50 text-blue-600'
-                                }`}>
+                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${notice.urgent ? 'bg-rose-100 text-rose-600' : notice.pinned ? 'bg-amber-100 text-amber-600' : 'bg-blue-50 text-blue-600'
+                                  }`}>
                                   {notice.urgent ? <BellRing className="w-4 h-4" /> : notice.pinned ? <Pin className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
                                 </div>
                                 <div className="flex-1 min-w-0">
@@ -3095,7 +3078,7 @@ export default function StudentDashboard({ student, onLogout }) {
                                   <p className="text-[11px] text-slate-500 mt-0.5">Posted by: <span className="font-semibold text-slate-700">{notice.postedBy || 'College Administration'}</span></p>
                                 </div>
                               </div>
-                              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform mt-1 ${ isExpanded ? 'rotate-90' : ''}`} />
+                              <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform mt-1 ${isExpanded ? 'rotate-90' : ''}`} />
                             </div>
 
                             {/* Preview line */}
@@ -3110,7 +3093,7 @@ export default function StudentDashboard({ student, onLogout }) {
                           {isExpanded && (
                             <div className="px-4 sm:px-5 pb-5 ml-12 border-t border-slate-100 pt-3.5">
                               <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">{notice.body}</p>
-                              {notice.department && notice.department !== 'All' && (
+                              {notice.department && notice.department !== 'All' && notice.department !== 'All Departments' && (
                                 <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-1.5 text-[11px] text-slate-500">
                                   <Building2 className="w-3.5 h-3.5" />
                                   <span>Applies to: <strong className="text-slate-700">{notice.department}</strong></span>

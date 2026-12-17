@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import { API_BASE, BACKEND_URL } from '../apiConfig';
 import {
   Award,
@@ -40,7 +42,11 @@ export default function BonafideManagement({ user = {} }) {
   const [editingCert, setEditingCert] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+  const [printAfterPreviewLoads, setPrintAfterPreviewLoads] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
+  const pdfPreviewFrameRef = useRef(null);
 
   // Student auto-complete search state
   const [studentQuery, setStudentQuery] = useState('');
@@ -73,6 +79,110 @@ export default function BonafideManagement({ user = {} }) {
   const showToast = (msg, isError = false) => {
     setToastMsg({ text: msg, isError });
     setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  useEffect(() => {
+    if (!pdfPreviewUrl) return undefined;
+    return () => URL.revokeObjectURL(pdfPreviewUrl);
+  }, [pdfPreviewUrl]);
+
+  const handlePrintBonafide = async (cert, action = 'download') => {
+    if (!cert || generatingPdf) return;
+
+    const sourceSheet = document.getElementById('bonafide-print-sheet');
+    if (!sourceSheet) {
+      showToast('Could not find the Bonafide certificate to export.', true);
+      return;
+    }
+
+    setGeneratingPdf(true);
+    const page = document.createElement('div');
+    Object.assign(page.style, {
+      position: 'fixed',
+      left: '-10000px',
+      top: '0',
+      width: '148mm',
+      height: '210mm',
+      padding: '7mm',
+      boxSizing: 'border-box',
+      background: '#ffffff'
+    });
+
+    const sheet = sourceSheet.cloneNode(true);
+    Object.assign(sheet.style, {
+      width: '134mm',
+      minHeight: '196mm',
+      height: 'auto',
+      maxHeight: 'none',
+      margin: '0',
+      padding: '6mm 7mm',
+      border: '2.5px solid #0f172a',
+      boxSizing: 'border-box',
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'space-between',
+      overflow: 'visible',
+      background: '#ffffff',
+      fontFamily: 'Georgia, "Times New Roman", serif'
+    });
+    page.appendChild(sheet);
+    document.body.appendChild(page);
+
+    try {
+      const canvas = await html2canvas(sheet, {
+        backgroundColor: '#ffffff',
+        scale: 3,
+        useCORS: true
+      });
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
+      const pageWidth = 148;
+      const pageHeight = 210;
+      const pageMargin = 7;
+      const imageScale = Math.min(
+        (pageWidth - pageMargin * 2) / canvas.width,
+        (pageHeight - pageMargin * 2) / canvas.height
+      );
+      const imageWidth = canvas.width * imageScale;
+      const imageHeight = canvas.height * imageScale;
+      pdf.addImage(
+        canvas,
+        'PNG',
+        (pageWidth - imageWidth) / 2,
+        (pageHeight - imageHeight) / 2,
+        imageWidth,
+        imageHeight
+      );
+      if (action !== 'download') {
+        setPrintAfterPreviewLoads(action === 'print');
+        setPdfPreviewUrl(URL.createObjectURL(pdf.output('blob')));
+      } else {
+        const safeRefNo = String(cert.refNo || 'certificate').replace(/[^a-z0-9_-]/gi, '_');
+        pdf.save(`Bonafide_${safeRefNo}.pdf`);
+        showToast('Bonafide PDF downloaded successfully.');
+      }
+    } catch (error) {
+      console.error('Error generating Bonafide PDF:', error);
+      showToast('Could not generate the Bonafide PDF. Please try again.', true);
+    } finally {
+      page.remove();
+      setGeneratingPdf(false);
+    }
+  };
+
+  const printBonafidePreview = () => {
+    const previewWindow = pdfPreviewFrameRef.current?.contentWindow;
+    if (!previewWindow) {
+      showToast('The Bonafide PDF preview is not ready to print yet.', true);
+      return;
+    }
+    previewWindow.focus();
+    previewWindow.print();
+  };
+
+  const handleBonafidePreviewLoad = () => {
+    if (!printAfterPreviewLoads) return;
+    setPrintAfterPreviewLoads(false);
+    setTimeout(printBonafidePreview, 300);
   };
 
   // Fetch all certificates
@@ -865,18 +975,29 @@ export default function BonafideManagement({ user = {} }) {
       {viewingCert && (
         <div className="bonafide-print-modal fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           <style>{`
+            @page {
+              size: 148mm 210mm;
+              size: A5 portrait;
+              margin: 0mm !important;
+            }
+            @page {
+              @top-left { content: none !important; }
+              @top-center { content: none !important; }
+              @top-right { content: none !important; }
+              @bottom-left { content: none !important; }
+              @bottom-center { content: none !important; }
+              @bottom-right { content: none !important; }
+            }
             @media print {
-              @page {
-                size: A5 portrait;
-                margin: 7mm;
-              }
               html, body, #root {
-                width: 100% !important;
-                height: auto !important;
+                width: 148mm !important;
+                max-width: 148mm !important;
+                height: 210mm !important;
+                max-height: 210mm !important;
                 min-height: 0 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                overflow: visible !important;
+                overflow: hidden !important;
                 background: #ffffff !important;
               }
               body *:has(#bonafide-print-sheet) > *:not(:has(#bonafide-print-sheet)):not(#bonafide-print-sheet) {
@@ -886,13 +1007,13 @@ export default function BonafideManagement({ user = {} }) {
                 position: static !important;
                 inset: auto !important;
                 display: block !important;
-                width: 100% !important;
-                max-width: none !important;
+                width: 148mm !important;
+                max-width: 148mm !important;
                 height: auto !important;
                 min-height: 0 !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                overflow: visible !important;
+                overflow: hidden !important;
                 background: #ffffff !important;
                 border: none !important;
                 box-shadow: none !important;
@@ -900,10 +1021,21 @@ export default function BonafideManagement({ user = {} }) {
                 animation: none !important;
                 backdrop-filter: none !important;
               }
+              .bonafide-print-card {
+                width: 148mm !important;
+                max-width: 148mm !important;
+                height: 210mm !important;
+                max-height: 210mm !important;
+                padding: 7mm !important;
+                margin: 0 !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+              }
               #bonafide-print-sheet {
                 width: 100% !important;
-                min-height: 194mm !important;
-                max-height: 195mm !important;
+                height: 196mm !important;
+                min-height: 196mm !important;
+                max-height: 196mm !important;
                 margin: 0 !important;
                 padding: 6mm 7mm !important;
                 border: 2.5px solid #0f172a !important;
@@ -934,12 +1066,13 @@ export default function BonafideManagement({ user = {} }) {
                 height: 15mm !important;
               }
               #bonafide-print-sheet .bonafide-college-title {
-                font-size: 15pt !important;
-                line-height: 1.1 !important;
+                font-size: 21pt !important;
+                line-height: 1.08 !important;
               }
               #bonafide-print-sheet .bonafide-college-subtitle {
-                font-size: 9.5pt !important;
+                font-size: 12pt !important;
                 line-height: 1.2 !important;
+                letter-spacing: 0.04em !important;
               }
               #bonafide-print-sheet .bonafide-college-affil {
                 font-size: 7pt !important;
@@ -952,13 +1085,6 @@ export default function BonafideManagement({ user = {} }) {
               #bonafide-print-sheet .bonafide-college-contact {
                 font-size: 6.5pt !important;
                 line-height: 1.25 !important;
-              }
-              #bonafide-print-sheet .bonafide-vcas-badge-wrap {
-                width: auto !important;
-              }
-              #bonafide-print-sheet .bonafide-vcas-badge {
-                font-size: 7.5pt !important;
-                padding: 1.5px 5px !important;
               }
               #bonafide-print-sheet .bonafide-meta-bar {
                 font-size: 8.5pt !important;
@@ -1019,7 +1145,7 @@ export default function BonafideManagement({ user = {} }) {
                 </span>
                 <span className="text-xs text-slate-500 font-bold">• Bonafide Certificate</span>
                 <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 text-blue-700 border border-blue-200">
-                  A5 Print Size
+                  A5 PDF Size
                 </span>
 
                 {/* Live Father / Mother Selector */}
@@ -1075,12 +1201,33 @@ export default function BonafideManagement({ user = {} }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition cursor-pointer"
-                  title="Print Official Bonafide Certificate (A5)"
+                  onClick={() => handlePrintBonafide(viewingCert, 'preview')}
+                  disabled={generatingPdf}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-black rounded-xl text-xs flex items-center gap-2 transition cursor-pointer"
+                  title="Open the clean A5 PDF preview"
+                >
+                  <Eye className="w-4 h-4" />
+                  {generatingPdf ? 'Generating PDF...' : 'Print Preview'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintBonafide(viewingCert, 'print')}
+                  disabled={generatingPdf}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition cursor-pointer"
+                  title="Print the clean A5 Bonafide certificate"
                 >
                   <Printer className="w-4 h-4" />
-                  Print Certificate (A5)
+                  {generatingPdf ? 'Preparing...' : 'Print'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintBonafide(viewingCert)}
+                  disabled={generatingPdf}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition cursor-pointer"
+                  title="Download Official Bonafide Certificate as A5 PDF"
+                >
+                  <Download className="w-4 h-4" />
+                  {generatingPdf ? 'Generating PDF...' : 'Download PDF'}
                 </button>
                 <button
                   type="button"
@@ -1104,10 +1251,10 @@ export default function BonafideManagement({ user = {} }) {
                 </div>
 
                 <div className="text-center flex-1 space-y-0.5">
-                  <h1 className="bonafide-college-title text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-950 font-sans">
+                  <h1 className="bonafide-college-title text-3xl sm:text-4xl font-black uppercase tracking-tight text-slate-950 font-sans leading-none">
                     VIVEKANANDA
                   </h1>
-                  <h2 className="bonafide-college-subtitle text-base sm:text-lg font-extrabold uppercase tracking-widest text-slate-900 font-sans">
+                  <h2 className="bonafide-college-subtitle text-lg sm:text-xl font-extrabold uppercase tracking-wider text-slate-900 font-sans">
                     COLLEGE OF ARTS AND SCIENCE
                   </h2>
                   <p className="bonafide-college-affil text-[10px] sm:text-[11px] font-semibold text-slate-700 italic">
@@ -1119,12 +1266,6 @@ export default function BonafideManagement({ user = {} }) {
                   <p className="bonafide-college-contact text-[10px] text-slate-800 font-sans pt-0.5">
                     Email: <span className="font-bold">vivekanandacas@gmail.com</span> &nbsp;•&nbsp; Ph: 04636 245198 &nbsp;•&nbsp; Mobile: 70944 62393 / 70944 62394
                   </p>
-                </div>
-
-                <div className="bonafide-vcas-badge-wrap w-16 shrink-0 text-right">
-                  <span className="bonafide-vcas-badge inline-block border-2 border-slate-900 font-sans font-black text-xs px-2 py-1">
-                    VCAS
-                  </span>
                 </div>
               </div>
 
@@ -1433,6 +1574,56 @@ export default function BonafideManagement({ user = {} }) {
               </div>
 
             </form>
+          </div>
+        </div>
+      )}
+
+      {pdfPreviewUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bonafide PDF preview"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-3 p-3 border-b border-slate-200">
+              <h2 className="font-bold text-slate-800">Bonafide Certificate - A5 PDF Preview</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={printBonafidePreview}
+                  className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-xs flex items-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  Print
+                </button>
+                <a
+                  href={pdfPreviewUrl}
+                  download={`Bonafide_${String(viewingCert?.refNo || 'certificate').replace(/[^a-z0-9_-]/gi, '_')}.pdf`}
+                  className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-xs"
+                >
+                  Download PDF
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrintAfterPreviewLoads(false);
+                    setPdfPreviewUrl(null);
+                  }}
+                  className="p-2 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100"
+                  aria-label="Close PDF preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              ref={pdfPreviewFrameRef}
+              src={pdfPreviewUrl}
+              title="Bonafide Certificate PDF"
+              className="w-full flex-1"
+              onLoad={handleBonafidePreviewLoad}
+            />
           </div>
         </div>
       )}

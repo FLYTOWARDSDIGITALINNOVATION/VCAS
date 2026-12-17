@@ -38,6 +38,7 @@ import CollegeLogo, { getCollegeLogoHtml } from './CollegeLogo';
 import { getStudentBatch, getStudentSemester, getSectionFeeAmounts, computeStudentFeeSummary, hasScholarship } from '../utils/studentFeeUtils';
 import { normalizeMiscFeeItems, sumMiscFeeItems, pickMiscItems } from '../utils/miscFeeUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
+import { getCachedNextFeeReceiptNo, setCachedNextFeeReceiptNo, formatFeeReceiptNo } from '../utils/feeReceiptNumber';
 import {
   FEE_COMPONENT_CONFIG,
   seedSectionItems,
@@ -119,7 +120,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     upiId: '',
     accountHolderName: '',
     paymentDate: new Date().toISOString().split('T')[0],
-    receiptNo: '',
+    receiptNo: getCachedNextFeeReceiptNo(),
     referenceNo: '',
     balance: '0'
   };
@@ -165,10 +166,38 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     amount: '',
     feeType: 'Exam Fees',
     paymentMethod: 'UPI / Online',
-    receiptNo: '',
+    receiptNo: getCachedNextFeeReceiptNo(),
     referenceNo: '',
     remarks: ''
   });
+  const [nextFeeReceiptNo, setNextFeeReceiptNo] = useState(getCachedNextFeeReceiptNo);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/settings`)
+      .then(r => r.json())
+      .then(json => {
+        const settings = json?.settings;
+        const prefix = String(settings?.feeReceiptPrefix || 'Vcas').trim() || 'Vcas';
+        const lastNumber = Number(settings?.lastFeeReceiptNumber);
+        if (Number.isFinite(lastNumber)) {
+          const following = formatFeeReceiptNo(prefix, lastNumber + 1);
+          setNextFeeReceiptNo(following);
+          setCachedNextFeeReceiptNo(following);
+        }
+      })
+      .catch(() => {});
+    const syncReceiptNumber = (event) => {
+      const receiptNo = String(event?.detail?.receiptNo || '').trim();
+      if (/^[A-Za-z]+\d+$/.test(receiptNo)) setNextFeeReceiptNo(receiptNo);
+    };
+    window.addEventListener('vcas_fee_receipt_updated', syncReceiptNumber);
+    return () => window.removeEventListener('vcas_fee_receipt_updated', syncReceiptNumber);
+  }, []);
+
+  useEffect(() => {
+    setEntryFormData(prev => prev.receiptNo ? prev : { ...prev, receiptNo: nextFeeReceiptNo });
+    setPayFormData(prev => prev.receiptNo ? prev : { ...prev, receiptNo: nextFeeReceiptNo });
+  }, [nextFeeReceiptNo]);
 
   // Real student fee records populated directly from database (/api/students)
   // Shared sanitize function used by both initial load and refresh
@@ -712,7 +741,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       totalAmount: '',
       paidAmount: '',
       balance: '0',
-      receiptNo: '',
+      receiptNo: nextFeeReceiptNo,
       referenceNo: '',
       examFeeName: '',
       transportFeeName: '',
@@ -1531,7 +1560,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     const department = entryFormData.department || entryFormData.course || 'UG Program';
     const course = entryFormData.course || department;
     const hasRealPayment = Number(paidAmount) > 0 || Boolean((entryFormData.receiptNo || '').trim()) || Boolean((entryFormData.referenceNo || '').trim());
-    const finalReceiptNo = (entryFormData.receiptNo || '').trim();
+    let finalReceiptNo = (entryFormData.receiptNo || '').trim();
     const txnRef = (entryFormData.referenceNo || '').trim();
     const payDate = entryFormData.paymentDate || new Date().toISOString().split('T')[0];
     const paidAt = new Date().toISOString();
@@ -2204,6 +2233,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
         if (!payRes.ok || !payResult.success) {
           throw new Error(payResult.message || 'Failed to save the fee collection.');
         }
+        if (payResult.receiptNo) {
+          finalReceiptNo = payResult.receiptNo;
+        }
 
         if (payResult.data) {
           const serverRecord = mapBackendStudentToFeeRecord(payResult.data, 0);
@@ -2313,9 +2345,16 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     });
 
     // Reset form for next entry (preserve feeType/tab)
+    const issuedReceiptMatch = finalReceiptNo.match(/^([A-Za-z]+)(\d+)$/);
+    const followingReceiptNo = issuedReceiptMatch
+      ? `${issuedReceiptMatch[1]}${Number(issuedReceiptMatch[2]) + 1}`
+      : nextFeeReceiptNo;
+    setNextFeeReceiptNo(followingReceiptNo);
+    setCachedNextFeeReceiptNo(followingReceiptNo);
     setEntryFormData({
       ...emptyEntryForm,
       feeType: feeTypeName,
+      receiptNo: followingReceiptNo,
       miscFeeName: entryFormData.miscFeeName || 'Lab Fees',
       tuitionFeeName: feeKey === 'tuition' ? sectionComponentName : '',
       amount: feeKey === 'tuition' ? String(baseAmount) : '',
@@ -2341,7 +2380,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       amount: defaultTuitionDue > 0 ? defaultTuitionDue : '',
       feeType: 'Tuition Fees',
       paymentMethod: student?.paymentMode || 'UPI / Online',
-      receiptNo: '',
+      receiptNo: nextFeeReceiptNo,
       referenceNo: '',
       remarks: ''
     });
@@ -2368,7 +2407,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
     )) || feeRecords.find(rec => rec.id === targetStudentId) || null;
     const today = new Date().toISOString().split('T')[0];
     const paidAt = new Date().toISOString();
-    const finalReceiptNo = (payFormData.receiptNo || '').trim();
+    let finalReceiptNo = (payFormData.receiptNo || '').trim();
     const finalRefNo = (payFormData.referenceNo || '').trim();
 
     const paymentSaveRequests = [];
@@ -2563,6 +2602,9 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
               if (!response.ok || !result.success) {
                 throw new Error(result.message || 'Failed to save the fee payment.');
               }
+              if (result.receiptNo) {
+                finalReceiptNo = result.receiptNo;
+              }
               if (result.data) {
                 serverUpdatedMap.set(rec.id, mapBackendStudentToFeeRecord(result.data, 0));
               }
@@ -2604,6 +2646,13 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       return;
     }
 
+    const issuedReceiptMatch = finalReceiptNo.match(/^([A-Za-z]+)(\d+)$/);
+    if (issuedReceiptMatch) {
+      const followingReceiptNo = `${issuedReceiptMatch[1]}${Number(issuedReceiptMatch[2]) + 1}`;
+      setNextFeeReceiptNo(followingReceiptNo);
+      setCachedNextFeeReceiptNo(followingReceiptNo);
+    }
+
     const syncedRecords = nextRecords.map(rec => serverUpdatedMap.get(rec.id) || rec);
     setFeeRecords(syncedRecords);
     try {
@@ -2627,7 +2676,15 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
   const handleDownloadReceipt = (studentRec) => {
     if (!studentRec) return;
 
-    const receiptNo = String(studentRec.receiptNo || '').trim();
+    const paymentHistory = Array.isArray(studentRec.paymentHistory) ? studentRec.paymentHistory : [];
+    const latestPayment = paymentHistory.length > 0
+      ? [...paymentHistory].sort((a, b) => {
+          const timeA = new Date(a?.paidAt || a?.date || '').getTime();
+          const timeB = new Date(b?.paidAt || b?.date || '').getTime();
+          return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0);
+        })[0]
+      : null;
+    const receiptNo = String(latestPayment?.receiptNo || studentRec.receiptNo || '').trim();
     const studentName = studentRec.studentName || studentRec.name || 'Student';
     const rollNo = studentRec.regNo || studentRec.registerNo || studentRec.studentId || studentRec.admNo || studentRec.rollNo || studentRec.id || '—';
     const dept = studentRec.department || studentRec.course || '—';
@@ -2915,6 +2972,24 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
       record?.feeBreakdown?.tuition?.name ||
       record?.feeType ||
       'Fee Payment';
+  };
+
+  const getLatestReceiptNo = (record) => {
+    const history = Array.isArray(record?.paymentHistory) ? record.paymentHistory : [];
+    if (history.length > 0) {
+      const toTime = (payment) => {
+        const value = payment?.paidAt || payment?.date || '';
+        const time = new Date(value).getTime();
+        return Number.isFinite(time) ? time : 0;
+      };
+      const latest = [...history].sort((a, b) =>
+        toTime(b) - toTime(a)
+      )[0];
+      if (String(latest?.receiptNo || '').trim()) {
+        return String(latest.receiptNo).trim();
+      }
+    }
+    return String(record?.receiptNo || '').trim();
   };
 
   const availableBatches = useMemo(() => {
@@ -4686,7 +4761,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 <h2 className="font-extrabold text-sm text-slate-900 uppercase">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</h2>
                 <p className="text-[11px] text-slate-600 font-bold">Vellalankulam</p>
                 <p className="text-[10px] text-slate-500 mt-0.5">Official Fee Receipt</p>
-                <p className="text-[10px] text-slate-400 mt-1">Receipt #: REC-2024-00{(selectedReceiptStudent.regNo || selectedReceiptStudent.studentId || selectedReceiptStudent.id || '').slice(-3)}</p>
+                <p className="text-[10px] text-slate-400 mt-1">Receipt #: {getLatestReceiptNo(selectedReceiptStudent) || '—'}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-slate-700">
@@ -4706,7 +4781,7 @@ export default function FeeManagement({ defaultFeeType = 'All', user }) {
                 {selectedReceiptStudent.mileage && (
                   <div><span className="font-bold">Mileage:</span> {selectedReceiptStudent.mileage}</div>
                 )}
-                <div><span className="font-bold">Date:</span> {new Date().toLocaleDateString()}</div>
+                <div><span className="font-bold">Date:</span> {selectedReceiptStudent.lastPaymentDate || new Date().toLocaleDateString()}</div>
               </div>
 
               <div className="border-t border-b border-slate-200 py-3 space-y-1">

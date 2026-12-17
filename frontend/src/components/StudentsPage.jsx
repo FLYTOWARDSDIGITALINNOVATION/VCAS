@@ -154,6 +154,10 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
   const [newBatchName, setNewBatchName] = useState('');
   const [batchError, setBatchError] = useState('');
   const [isSavingBatch, setIsSavingBatch] = useState(false);
+  const [showDeleteBatchModal, setShowDeleteBatchModal] = useState(false);
+  const [batchToDelete, setBatchToDelete] = useState(null);
+  const [deleteBatchError, setDeleteBatchError] = useState('');
+  const [isDeletingBatch, setIsDeletingBatch] = useState(false);
   const [registeredBatches, setRegisteredBatches] = useState([]);
   const [showExportModal, setShowExportModal] = useState(false);
   const [selectedExportFields, setSelectedExportFields] = useState(['regNo', 'rollNo', 'name', 'aadhaar']);
@@ -337,6 +341,36 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
       setBatchError(error.message || 'Could not save batch. Please try again.');
     } finally {
       setIsSavingBatch(false);
+    }
+  };
+
+  const handleDeleteBatch = async (batchName) => {
+    const cleanName = String(batchName || '').trim().replace(/[–—]/g, '-');
+    if (!cleanName) return;
+
+    setIsDeletingBatch(true);
+    setDeleteBatchError('');
+    try {
+      const response = await fetch(`${API_BASE}/batches/${encodeURIComponent(cleanName)}`, {
+        method: 'DELETE'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Failed to delete batch.');
+      }
+
+      setRegisteredBatches(previous => previous.filter(
+        batch => String(batch || '').replace(/[–—]/g, '-').trim().toLowerCase() !== cleanName.toLowerCase()
+      ));
+      if (selectedBatch.replace(/[–—]/g, '-').trim().toLowerCase() === cleanName.toLowerCase()) {
+        setSelectedBatch('');
+      }
+      setBatchToDelete(null);
+      showToast(`Batch "${cleanName}" deleted successfully.`);
+    } catch (error) {
+      setDeleteBatchError(error.message || 'Could not delete batch. Please try again.');
+    } finally {
+      setIsDeletingBatch(false);
     }
   };
 
@@ -1271,7 +1305,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
       {/* HEADER ROW */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold text-slate-900">Students</h1>
             {isSuperAdmin && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-700 border border-purple-200 shadow-2xs">
@@ -1285,7 +1319,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           {!isReadOnlyMode && (
             <>
               {isSuperAdmin && (
@@ -1325,6 +1359,18 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
               >
                 <Layers className="w-4 h-4" />
                 <span>Add Batch</span>
+              </button>
+              <button
+                onClick={() => {
+                  setDeleteBatchError('');
+                  setBatchToDelete(null);
+                  setShowDeleteBatchModal(true);
+                }}
+                className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs shadow-xs flex items-center gap-2 transition-all cursor-pointer"
+                title="Delete an existing batch"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Batch</span>
               </button>
               <button
                 onClick={() => setShowAddWizard(true)}
@@ -1371,8 +1417,8 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
             type="button"
             onClick={() => setSelectedBatch('')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${!selectedBatch.trim() || selectedBatch.toLowerCase() === 'all' || selectedBatch.toLowerCase() === 'all batches'
-                ? 'bg-purple-600 text-white shadow-sm shadow-purple-500/30'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              ? 'bg-purple-600 text-white shadow-sm shadow-purple-500/30'
+              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
           >
             All Batches ({students.length})
@@ -1381,21 +1427,43 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
             const count = students.filter(s => (s.batch || '2022-2026').replace('–', '-').trim().toLowerCase() === b.toLowerCase()).length;
             const isSelected = selectedBatch.replace('–', '-').trim().toLowerCase() === b.toLowerCase();
             return (
-              <button
+              <div
                 key={b}
-                type="button"
-                onClick={() => setSelectedBatch(b)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer shrink-0 ${isSelected
-                    ? 'bg-purple-600 text-white shadow-sm shadow-purple-500/30'
-                    : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200/70'
+                className={`inline-flex items-center rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${isSelected
+                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-500/30'
+                  : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200/70'
                   }`}
               >
-                <span>Batch {b}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isSelected ? 'bg-purple-800 text-white' : 'bg-purple-200 text-purple-900'
-                  }`}>
-                  {count}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBatch(b)}
+                  className="pl-3.5 pr-2 py-1.5 flex items-center gap-2 cursor-pointer"
+                >
+                  <span>Batch {b}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isSelected ? 'bg-purple-800 text-white' : 'bg-purple-200 text-purple-900'
+                    }`}>
+                    {count}
+                  </span>
+                </button>
+                {!isReadOnlyMode && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteBatchError('');
+                      setBatchToDelete({ name: b, count });
+                    }}
+                    title={`Delete Batch ${b}`}
+                    aria-label={`Delete Batch ${b}`}
+                    className={`pr-2.5 pl-1 py-1.5 rounded-r-xl transition-colors cursor-pointer ${isSelected
+                      ? 'text-purple-200 hover:text-white'
+                      : 'text-purple-400 hover:text-rose-600'
+                      }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
@@ -1668,8 +1736,8 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
               {/* Status Badge */}
               <td className="py-3.5 px-3 text-center whitespace-nowrap">
                 <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-bold ${student.status === 'Active'
-                    ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
+                  ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                  : 'bg-slate-100 text-slate-500 border border-slate-200'
                   }`}>
                   {student.status || 'Active'}
                 </span>
@@ -1767,7 +1835,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
             <div key={batchTitle || 'unified-table'} className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
               {batchTitle && (
                 <div className="bg-gradient-to-r from-purple-50/90 to-slate-50 border-b border-purple-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <span className="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
                     <span className="text-xs font-black uppercase text-purple-950 tracking-wider">
                       BATCH: {batchTitle}
@@ -2339,7 +2407,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
             <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden animate-scaleUp" onClick={(e) => e.stopPropagation()}>
               <div className="bg-gradient-to-r from-purple-700 to-indigo-700 text-white p-6">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-white">
                       <Key className="w-5 h-5" />
                     </div>
@@ -2476,7 +2544,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
 
               {/* Header */}
               <div className="p-5 sm:p-6 bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                   <div className="w-11 h-11 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
                     <Download className="w-6 h-6 text-purple-300" />
                   </div>
@@ -2743,6 +2811,116 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
               </button>
             </div>
           </form>
+        </ModalPortal>
+      )}
+
+      {/* DELETE BATCH LIST MODAL */}
+      {showDeleteBatchModal && (
+        <ModalPortal isOpen={showDeleteBatchModal} onClose={() => { setShowDeleteBatchModal(false); setDeleteBatchError(''); }}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 w-full max-w-md space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                  <Trash2 className="w-5 h-5 text-rose-600" />
+                  <span>Delete Batches</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">Select an empty batch to delete. Batches with enrolled students cannot be deleted until students are reassigned.</p>
+              </div>
+              <button type="button" onClick={() => { setShowDeleteBatchModal(false); setDeleteBatchError(''); }} className="p-1 text-slate-400 hover:text-slate-700" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {deleteBatchError && <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{deleteBatchError}</p>}
+
+            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+              {uniqueBatches.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400 font-medium">No batches found.</div>
+              ) : (
+                uniqueBatches.map(b => {
+                  const count = students.filter(s => (s.batch || '2022-2026').replace('–', '-').trim().toLowerCase() === b.toLowerCase()).length;
+                  return (
+                    <div key={b} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                      <div>
+                        <span className="font-bold text-slate-900">Batch {b}</span>
+                        <span className="ml-2 text-[11px] font-semibold text-slate-500">({count} student{count === 1 ? '' : 's'})</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeletingBatch || count > 0}
+                        onClick={() => {
+                          setDeleteBatchError('');
+                          setShowDeleteBatchModal(false);
+                          setBatchToDelete({ name: b, count });
+                        }}
+                        title={count > 0 ? 'Reassign or remove students before deleting' : `Delete Batch ${b}`}
+                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button type="button" onClick={() => { setShowDeleteBatchModal(false); setDeleteBatchError(''); }} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 cursor-pointer">
+                Close
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* CONFIRM SINGLE BATCH DELETION MODAL */}
+      {batchToDelete && (
+        <ModalPortal isOpen={Boolean(batchToDelete)} onClose={() => { setBatchToDelete(null); setDeleteBatchError(''); }}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 w-full max-w-md space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">Delete Batch</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">Batch {batchToDelete.name}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => { setBatchToDelete(null); setDeleteBatchError(''); }} className="p-1 text-slate-400 hover:text-slate-700" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {batchToDelete.count > 0 ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+                Cannot delete <strong>Batch {batchToDelete.name}</strong> because <strong>{batchToDelete.count}</strong> student(s) are currently assigned to it. Please reassign or remove those students first.
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600 font-medium">
+                Are you sure you want to permanently delete <strong>Batch {batchToDelete.name}</strong>?
+              </p>
+            )}
+
+            {deleteBatchError && <p className="text-xs font-semibold text-rose-600">{deleteBatchError}</p>}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => { setBatchToDelete(null); setDeleteBatchError(''); }} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 cursor-pointer">
+                Cancel
+              </button>
+              {batchToDelete.count === 0 && (
+                <button
+                  type="button"
+                  disabled={isDeletingBatch}
+                  onClick={() => handleDeleteBatch(batchToDelete.name)}
+                  className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {isDeletingBatch ? 'Deleting...' : 'Delete Batch'}
+                </button>
+              )}
+            </div>
+          </div>
         </ModalPortal>
       )}
 

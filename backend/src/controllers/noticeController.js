@@ -197,7 +197,7 @@ exports.createNotice = async (req, res) => {
       tag: tag || 'Academic',
       postedBy: postedBy || 'Faculty Member',
       postedByStaffId: postedByStaffId || '',
-      department: department || 'All',
+      department: (!department || String(department).trim().toLowerCase() === 'all departments') ? 'All' : String(department).trim(),
       targetAudience: targetAudience || 'All',
       assignedTo: assignedTo || {
         staffId: assignedToStaffId || '',
@@ -230,6 +230,7 @@ exports.updateNotice = async (req, res) => {
       title, 
       body, 
       tag, 
+      department,
       urgent, 
       targetAudience, 
       reason, 
@@ -247,6 +248,10 @@ exports.updateNotice = async (req, res) => {
     if (title && title.trim()) notice.title = title.trim();
     if (body && body.trim())   notice.body  = body.trim();
     if (tag)                   notice.tag   = tag;
+    if (department !== undefined) {
+      const cleanDept = String(department || '').trim();
+      notice.department = (!cleanDept || cleanDept.toLowerCase() === 'all departments') ? 'All' : cleanDept;
+    }
     if (urgent !== undefined)  notice.urgent = Boolean(urgent);
     if (targetAudience)        notice.targetAudience = targetAudience;
     if (reason !== undefined)  notice.reason = reason.trim();

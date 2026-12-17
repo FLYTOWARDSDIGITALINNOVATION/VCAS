@@ -71,3 +71,9 @@ export function getCollegeLogoHtml(width = 48) {
     </div>
   `;
 }
+
+export function getCollegeLogoSrc() {
+  const html = getCollegeLogoHtml(48);
+  const match = html.match(/src="([^"]+)"/);
+  return match ? match[1] : vcasLogo;
+}

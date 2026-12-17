@@ -169,6 +169,16 @@ const settingsSchema = new mongoose.Schema({
     default: 'INR (₹)',
     trim: true
   },
+  feeReceiptPrefix: {
+    type: String,
+    default: 'Vcas',
+    trim: true
+  },
+  lastFeeReceiptNumber: {
+    type: Number,
+    default: 831,
+    min: 0
+  },
 
   // Backup & Maintenance info
   lastBackupAt: {

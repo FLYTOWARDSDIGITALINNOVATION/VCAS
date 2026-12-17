@@ -52,6 +52,13 @@ const INITIAL_STUDENTS = [];
 const INITIAL_STAFF_ATTENDANCE = [];
 const INITIAL_LEAVE_REQUESTS = [];
 
+function normalizeAttendanceSlot(value) {
+  const rawSlot = String(value || '').trim();
+  const time = rawSlot.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\b/i);
+  if (!time) return rawSlot.toLowerCase();
+  return `${Number(time[1])}:${time[2]} ${time[3].toLowerCase()}`;
+}
+
 // Helper to get local date string YYYY-MM-DD
 function getLocalDateString() {
   const d = new Date();
@@ -128,8 +135,9 @@ const checkDepartmentMatch = (studentDept, targetDept) => {
 };
 
 export default function AttendanceManagement({ user }) {
-  const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin || JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin';
-  const isFinanceOrOffice = Boolean(
+  const isSuperAdmin = user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin || JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin';
+  const isAdminUser = isSuperAdmin || user?.role === 'Admin' || user?.designation === 'Principal';
+  const isFinanceOrOffice = !isAdminUser && Boolean(
     user?.role === 'Accountant' ||
     user?.role === 'Office Staff' ||
     user?.designation === 'Accountant' ||
@@ -569,7 +577,7 @@ export default function AttendanceManagement({ user }) {
   const [rollSem, setRollSem] = useState('ALL');
   const [rollSubjectFilter, setRollSubjectFilter] = useState('ALL');
   const [rollSubject, setRollSubject] = useState('');
-  const [rollPeriod, setRollPeriod] = useState('Period 1 (09:30 AM - 10:30 AM)');
+  const [rollPeriod, setRollPeriod] = useState('9:30 AM');
   const [classTopic, setClassTopic] = useState('');
 
   const buildSessionCode = React.useCallback((dept = rollDept, year = rollYear, sem = rollSem) => {
@@ -970,7 +978,8 @@ export default function AttendanceManagement({ user }) {
 
     const existing = dbSessions.find(s =>
       (s.date || '').split('T')[0].trim() === selectedDate &&
-      String(s.classCode || '').trim().toUpperCase() === activeCode
+      String(s.classCode || '').trim().toUpperCase() === activeCode &&
+      normalizeAttendanceSlot(s.slot) === normalizeAttendanceSlot(rollPeriod)
     );
 
     const statusMap = {};
@@ -1332,69 +1341,71 @@ export default function AttendanceManagement({ user }) {
         </div>
       </div>
 
-      {/* 2. STATS SUMMARY CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Date Attendance</span>
-            <p className="text-2xl font-black text-emerald-600">{dateTally.percent}%</p>
-            <p className="text-[11px] text-slate-500 font-semibold mt-1">{dateTally.present} Present ({selectedDate})</p>
+      {/* 2. STATS SUMMARY CARDS (Admins only) */}
+      {!isFinanceOrOffice && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Date Attendance</span>
+              <p className="text-2xl font-black text-emerald-600">{dateTally.percent}%</p>
+              <p className="text-[11px] text-slate-500 font-semibold mt-1">{dateTally.present} Present ({selectedDate})</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+              <CheckSquare className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-            <CheckSquare className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Staff on Duty</span>
-            <p className="text-2xl font-black text-blue-600">
-              {totalStaffCount > 0 ? `${staffOnDutyPercentage}%` : '0.0%'}
-            </p>
-            <p className="text-[11px] text-blue-600 font-bold mt-1">
-              {staffOnDutyCount} / {totalStaffCount} {staffFacultyCount === totalStaffCount ? 'Faculty' : 'Staff'}
-            </p>
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Staff on Duty</span>
+              <p className="text-2xl font-black text-blue-600">
+                {totalStaffCount > 0 ? `${staffOnDutyPercentage}%` : '0.0%'}
+              </p>
+              <p className="text-[11px] text-blue-600 font-bold mt-1">
+                {staffOnDutyCount} / {totalStaffCount} {staffFacultyCount === totalStaffCount ? 'Faculty' : 'Staff'}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
+              <UserCheck className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-            <UserCheck className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Shortage (&lt;75%)</span>
-            <p className="text-2xl font-black text-rose-600">{shortageCount} Students</p>
-            <p className="text-[11px] text-rose-600 font-bold mt-1">Condonation Risk</p>
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Shortage (&lt;75%)</span>
+              <p className="text-2xl font-black text-rose-600">{shortageCount} Students</p>
+              <p className="text-[11px] text-rose-600 font-bold mt-1">Condonation Risk</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Pending Leaves</span>
-            <p className="text-2xl font-black text-amber-600">
-              {leaveRequests.filter(l => l.status === 'Pending').length} Requests
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium mt-1">Awaiting Approval</p>
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Pending Leaves</span>
+              <p className="text-2xl font-black text-amber-600">
+                {leaveRequests.filter(l => l.status === 'Pending').length} Requests
+              </p>
+              <p className="text-[11px] text-slate-500 font-medium mt-1">Awaiting Approval</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="col-span-2 sm:col-span-1 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Selected Date</span>
-            <p className="text-xl font-black text-indigo-600 truncate">{selectedDate.split('-').slice(1).join('/')}</p>
-            <p className="text-[11px] text-slate-500 font-medium mt-1">{formatReadableDate(selectedDate)}</p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
-            <CalendarIcon className="w-5 h-5" />
+          <div className="col-span-2 sm:col-span-1 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Selected Date</span>
+              <p className="text-xl font-black text-indigo-600 truncate">{selectedDate.split('-').slice(1).join('/')}</p>
+              <p className="text-[11px] text-slate-500 font-medium mt-1">{formatReadableDate(selectedDate)}</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0">
+              <CalendarIcon className="w-5 h-5" />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* 3. MAIN TWO-COLUMN LAYOUT (LEFT: SIDE CALENDAR FILTER, RIGHT: ATTENDANCE CONTENT) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1982,14 +1993,14 @@ export default function AttendanceManagement({ user }) {
                       onChange={(e) => setRollPeriod(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer"
                     >
-                      <option value="Period 1 (09:30 AM - 10:30 AM)">Period 1 (09:30 AM - 10:30 AM)</option>
-                      <option value="Period 2 (10:30 AM - 11:20 AM)">Period 2 (10:30 AM - 11:20 AM)</option>
-                      <option value="Break (11:20 AM - 11:30 AM)">Break (11:20 AM - 11:30 AM)</option>
-                      <option value="Period 3 (11:30 AM - 12:20 PM)">Period 3 (11:30 AM - 12:20 PM)</option>
-                      <option value="Period 4 (12:20 PM - 01:00 PM)">Period 4 (12:20 PM - 01:00 PM)</option>
-                      <option value="Lunch (01:00 PM - 01:30 PM)">Lunch (01:00 PM - 01:30 PM)</option>
-                      <option value="Period 5 (01:30 PM - 02:15 PM)">Period 5 (01:30 PM - 02:15 PM)</option>
-                      <option value="Period 6 (02:15 PM - 03:00 PM)">Period 6 (02:15 PM - 03:00 PM)</option>
+                      <option value="9:30 AM">Period 1 (09:30 AM - 10:30 AM)</option>
+                      <option value="10:30 AM">Period 2 (10:30 AM - 11:20 AM)</option>
+                      <option value="11:20 AM">Break (11:20 AM - 11:30 AM)</option>
+                      <option value="11:30 AM">Period 3 (11:30 AM - 12:20 PM)</option>
+                      <option value="12:20 PM">Period 4 (12:20 PM - 01:00 PM)</option>
+                      <option value="1:00 PM">Lunch (01:00 PM - 01:30 PM)</option>
+                      <option value="1:30 PM">Period 5 (01:30 PM - 02:15 PM)</option>
+                      <option value="2:15 PM">Period 6 (02:15 PM - 03:00 PM)</option>
                     </select>
                   </div>
                 </div>
@@ -2267,29 +2278,31 @@ export default function AttendanceManagement({ user }) {
           {/* ========================================================================= */}
           {activeTab === 'staff-attendance' && (
             <div className="space-y-4">
-              {/* Summary Stats Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Total Staff</p>
-                  <p className="text-xl font-extrabold text-slate-900 mt-0.5">{staffAttendance.length}</p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Faculty + Office + Accounts</p>
+              {/* Summary Stats Cards (Admins only) */}
+              {!isFinanceOrOffice && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                    <p className="text-[10px] uppercase font-bold text-slate-400">Total Staff</p>
+                    <p className="text-xl font-extrabold text-slate-900 mt-0.5">{staffAttendance.length}</p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">Faculty + Office + Accounts</p>
+                  </div>
+                  <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                    <p className="text-[10px] uppercase font-bold text-blue-600">Teaching Faculty</p>
+                    <p className="text-xl font-extrabold text-blue-700 mt-0.5">{staffFacultyCount}</p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">Academic Departments</p>
+                  </div>
+                  <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                    <p className="text-[10px] uppercase font-bold text-amber-600">Office Staff</p>
+                    <p className="text-xl font-extrabold text-amber-700 mt-0.5">{staffOfficeCount}</p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">Administrative Office</p>
+                  </div>
+                  <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                    <p className="text-[10px] uppercase font-bold text-emerald-600">Accountant / Finance</p>
+                    <p className="text-xl font-extrabold text-emerald-700 mt-0.5">{staffAccountantCount}</p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">Accounts & Cash Office</p>
+                  </div>
                 </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-                  <p className="text-[10px] uppercase font-bold text-blue-600">Teaching Faculty</p>
-                  <p className="text-xl font-extrabold text-blue-700 mt-0.5">{staffFacultyCount}</p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Academic Departments</p>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-                  <p className="text-[10px] uppercase font-bold text-amber-600">Office Staff</p>
-                  <p className="text-xl font-extrabold text-amber-700 mt-0.5">{staffOfficeCount}</p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Administrative Office</p>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-                  <p className="text-[10px] uppercase font-bold text-emerald-600">Accountant / Finance</p>
-                  <p className="text-xl font-extrabold text-emerald-700 mt-0.5">{staffAccountantCount}</p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Accounts & Cash Office</p>
-                </div>
-              </div>
+              )}
 
               {/* Filters & Search Toolbar */}
               <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">

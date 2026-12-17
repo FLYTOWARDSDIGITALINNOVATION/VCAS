@@ -38,6 +38,13 @@ const normalizeStaffAttendanceStatus = (value) => {
   return 'Not Marked';
 };
 
+const normalizeStaffAttendanceSlot = (value) => {
+  const rawSlot = String(value || '').trim();
+  const time = rawSlot.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\b/i);
+  if (!time) return rawSlot.toLowerCase();
+  return `${Number(time[1])}:${time[2]} ${time[3].toLowerCase()}`;
+};
+
 export default function StaffAttendance({ staffUser }) {
   const isHodUser = Boolean(
     staffUser?.isHod ||
@@ -61,6 +68,7 @@ export default function StaffAttendance({ staffUser }) {
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [sessionSlot, setSessionSlot] = useState('9:30 AM');
   const [searchQuery, setSearchQuery] = useState('');
+  const [attendanceStatusFilter, setAttendanceStatusFilter] = useState('All');
   const [savedSuccessMsg, setSavedSuccessMsg] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -397,7 +405,9 @@ export default function StaffAttendance({ staffUser }) {
       const res = await fetch(`${API_BASE}/attendance/staff/${staffUser.staffId}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.sessions)) {
-        setHistoryList(data.sessions);
+        setHistoryList(previous =>
+          JSON.stringify(previous) === JSON.stringify(data.sessions) ? previous : data.sessions
+        );
       }
     } catch (err) {
       console.error('Error fetching attendance history:', err);
@@ -441,6 +451,21 @@ export default function StaffAttendance({ staffUser }) {
     fetchHistory();
     fetchRegisteredStudents(); // fetch all on initial load
     fetchDepartments();
+  }, [staffUser?.staffId]);
+
+  useEffect(() => {
+    const refreshAttendance = () => fetchHistory();
+    window.addEventListener('vcas_attendance_updated', refreshAttendance);
+    window.addEventListener('storage', refreshAttendance);
+    window.addEventListener('focus', refreshAttendance);
+
+    const pollTimer = setInterval(refreshAttendance, 10000);
+    return () => {
+      window.removeEventListener('vcas_attendance_updated', refreshAttendance);
+      window.removeEventListener('storage', refreshAttendance);
+      window.removeEventListener('focus', refreshAttendance);
+      clearInterval(pollTimer);
+    };
   }, [staffUser?.staffId]);
 
   // Re-fetch students whenever dept or year filter changes (server-side filter = exact match)
@@ -851,7 +876,7 @@ export default function StaffAttendance({ staffUser }) {
     return historyList.find(s =>
       (s.classCode === activeCode || s.classCode === selectedClassCode || (isAllDept && s.classCode?.startsWith(deptPrefix) && s.classCode?.endsWith('-ALL'))) &&
       s.date === selectedDate &&
-      ((s.slot || '').trim().toLowerCase() === cleanSlot || cleanSlot.includes((s.slot || '').trim().toLowerCase()))
+      normalizeStaffAttendanceSlot(s.slot) === normalizeStaffAttendanceSlot(cleanSlot)
     ) || null;
   }, [historyList, currentClass, selectedClassCode, selectedDepartment, selectedYear, selectedDate, sessionSlot]);
 
@@ -867,7 +892,7 @@ export default function StaffAttendance({ staffUser }) {
     const existing = historyList.find(s =>
       (s.classCode === activeCode || s.classCode === selectedClassCode) &&
       s.date === selectedDate &&
-      ((s.slot || '').trim().toLowerCase() === cleanSlot || cleanSlot.includes((s.slot || '').trim().toLowerCase()))
+      normalizeStaffAttendanceSlot(s.slot) === normalizeStaffAttendanceSlot(cleanSlot)
     );
 
     const newMap = {};
@@ -896,12 +921,19 @@ export default function StaffAttendance({ staffUser }) {
 
   // Filter students based on search query
   const displayedStudents = useMemo(() => {
-    if (!searchQuery.trim()) return effectiveStudents;
     const q = searchQuery.toLowerCase().trim();
-    return effectiveStudents.filter(s =>
-      String(s.name || '').toLowerCase().includes(q) || String(s.rollNo || '').toLowerCase().includes(q)
-    );
-  }, [effectiveStudents, searchQuery]);
+    return effectiveStudents.filter(student => {
+      const matchesSearch = !q ||
+        String(student.name || '').toLowerCase().includes(q) ||
+        String(student.rollNo || '').toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+
+      const status = normalizeStaffAttendanceStatus(attendanceState[student.rollNo]);
+      if (attendanceStatusFilter === 'All') return true;
+      if (attendanceStatusFilter === 'OD') return status === 'On Duty';
+      return status === attendanceStatusFilter;
+    });
+  }, [effectiveStudents, searchQuery, attendanceState, attendanceStatusFilter]);
 
   // Quick tally counts
   const totalCount = effectiveStudents.length;
@@ -1441,6 +1473,19 @@ export default function StaffAttendance({ staffUser }) {
                       className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
                     />
                   </div>
+                  <select
+                    value={attendanceStatusFilter}
+                    onChange={(e) => setAttendanceStatusFilter(e.target.value)}
+                    aria-label="Filter students by attendance status"
+                    className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none"
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="Present">Present</option>
+                    <option value="Absent">Absent</option>
+                    <option value="OD">OD</option>
+                    <option value="Late">Late</option>
+                    <option value="Not Marked">Not Marked</option>
+                  </select>
 
                   <button
                     type="button"

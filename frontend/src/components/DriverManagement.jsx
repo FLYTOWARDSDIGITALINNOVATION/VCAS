@@ -40,7 +40,16 @@ const blankDailyForm = {
   remarks: ''
 };
 
-export default function DriverManagement() {
+export default function DriverManagement({ user }) {
+  const isAdminUser = user?.role === 'Admin' || user?.role === 'Super Admin' || user?.role === 'SuperAdmin' || user?.isSuperAdmin === true || user?.designation === 'Principal';
+  const isFinanceOrOffice = !isAdminUser && Boolean(
+    user?.role === 'Accountant' ||
+    user?.role === 'Office Staff' ||
+    user?.designation === 'Accountant' ||
+    user?.designation === 'Office Staff' ||
+    user?.canViewFees === true ||
+    (user?.department && (user?.department.toLowerCase().includes('account') || user?.department.toLowerCase().includes('office')))
+  );
   const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -282,13 +291,15 @@ export default function DriverManagement() {
           <h1 className="text-2xl font-black text-slate-900">Driver Management</h1>
         </div>
 
-        <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl px-3 py-2 shadow-sm">
-          <Fuel className="w-4 h-4 text-amber-500" />
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-400">Petrol Spend</div>
-            <div className="text-sm font-black text-slate-900">₹{Number(totalPetrolSpend).toLocaleString('en-IN')}</div>
+        {!isFinanceOrOffice && (
+          <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl px-3 py-2 shadow-sm">
+            <Fuel className="w-4 h-4 text-amber-500" />
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Petrol Spend</div>
+              <div className="text-sm font-black text-slate-900">₹{Number(totalPetrolSpend).toLocaleString('en-IN')}</div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="grid xl:grid-cols-[1.1fr,0.9fr] gap-6">

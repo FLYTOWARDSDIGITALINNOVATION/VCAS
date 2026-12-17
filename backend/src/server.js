@@ -1,7 +1,6 @@
 require('dotenv').config();
 const dns = require('dns');
 try {
-  dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
   if (dns.setDefaultResultOrder) {
     dns.setDefaultResultOrder('ipv4first');
   }
@@ -92,6 +91,16 @@ app.get('/api/health', (req, res) => {
       status:    connected ? 'Connected to MongoDB Atlas' : 'Connecting or Offline'
     }
   });
+});
+
+app.use((req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'Database is unavailable. Please try again shortly.'
+    });
+  }
+  next();
 });
 
 // API Routes (supports both /api/* and /*)

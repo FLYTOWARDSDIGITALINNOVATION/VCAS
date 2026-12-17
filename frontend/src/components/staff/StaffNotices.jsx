@@ -32,7 +32,9 @@ import { isNoticeVisible } from '../../utils/noticeAudience';
 export default function StaffNotices({ staffUser = {} }) {
   const [notices, setNotices] = useState([]);
   const [selectedTag, setSelectedTag] = useState('ALL');
+  const [selectedAudienceFilter, setSelectedAudienceFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [departmentsList, setDepartmentsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -45,6 +47,7 @@ export default function StaffNotices({ staffUser = {} }) {
   const [newTitle, setNewTitle] = useState('');
   const [newReason, setNewReason] = useState('');
   const [targetAudience, setTargetAudience] = useState('All');
+  const [targetDepartment, setTargetDepartment] = useState('All');
   const [newBody, setNewBody] = useState('');
   const [newTag, setNewTag] = useState('Academic');
   const [customTag, setCustomTag] = useState('');
@@ -56,9 +59,9 @@ export default function StaffNotices({ staffUser = {} }) {
   const standardTags = ['Academic', 'Exam', 'Development', 'Event', 'Research'];
   const tags = ['ALL', ...standardTags, 'Others'];
   const audienceOptions = [
-    { id: 'All', label: '📢 Everyone (All Staff & Students)' },
-    { id: 'Students', label: '🎓 All Students' },
-    { id: 'Staff', label: '👨‍🏫 All Faculty & Staff' },
+    { id: 'All', label: '📢 Everyone (Staff & Students)' },
+    { id: 'Students', label: '🎓 Students Only' },
+    { id: 'Staff', label: '👨‍🏫 Staff / Faculty Only' },
     { id: 'HODs', label: '🏛️ Heads of Department (HODs)' },
     { id: 'Administration', label: '🏢 Administration & Office' },
     { id: 'Accountant', label: '💰 Accountant / Accounts Office' }
@@ -80,8 +83,36 @@ export default function StaffNotices({ staffUser = {} }) {
     }
   };
 
+  // Fetch departments strictly from Super Admin departments collection
+  const fetchDepartments = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/departments`);
+      const data = await res.json();
+      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.departments) ? data.departments : (Array.isArray(data) ? data : []));
+      const uniqueMap = new Map();
+      list.forEach(d => {
+        const name = (typeof d === 'string' ? d : d?.name || '').trim();
+        if (!name) return;
+        const lower = name.toLowerCase();
+        if (lower === 'all' || lower === 'all departments') return;
+        if (!uniqueMap.has(lower)) uniqueMap.set(lower, name);
+      });
+      setDepartmentsList(Array.from(uniqueMap.values()).sort());
+    } catch (err) {
+      console.warn('Could not fetch departments:', err);
+    }
+  };
+
   useEffect(() => {
     fetchNotices();
+    fetchDepartments();
+    const handleDeptSync = () => fetchDepartments();
+    window.addEventListener('vcas_departments_updated', handleDeptSync);
+    window.addEventListener('focus', handleDeptSync);
+    return () => {
+      window.removeEventListener('vcas_departments_updated', handleDeptSync);
+      window.removeEventListener('focus', handleDeptSync);
+    };
   }, []);
 
   const activeStaffUser = useMemo(() => {
@@ -94,12 +125,17 @@ export default function StaffNotices({ staffUser = {} }) {
     }
   }, [staffUser]);
 
-  // Notices visible to this staff user based on targetAudience
+  // Strictly use departments added in Super Admin Departments section
+  const availableDepartments = useMemo(() => {
+    return departmentsList;
+  }, [departmentsList]);
+
+  // Notices visible to this staff user based on targetAudience and department
   const visibleNotices = useMemo(() => {
     return notices.filter(n => isNoticeVisible(n, activeStaffUser));
   }, [notices, activeStaffUser]);
 
-  // Filtered notices based on tag & search
+  // Filtered notices based on tag, audience & search
   const filteredNotices = useMemo(() => {
     return visibleNotices.filter(n => {
       const tagVal = (n.tag || '').trim();
@@ -109,6 +145,11 @@ export default function StaffNotices({ staffUser = {} }) {
           ? !standardTags.some(st => st.toLowerCase() === tagVal.toLowerCase())
           : tagVal.toLowerCase() === selectedTag.toLowerCase();
       if (!matchesTag) return false;
+
+      if (selectedAudienceFilter !== 'ALL') {
+        const aud = (n.targetAudience || 'All').trim().toLowerCase();
+        if (aud !== selectedAudienceFilter.toLowerCase()) return false;
+      }
 
       const q = searchQuery.toLowerCase().trim();
       if (!q) return true;
@@ -120,7 +161,7 @@ export default function StaffNotices({ staffUser = {} }) {
       const matchTag = tagVal.toLowerCase().includes(q);
       return matchTitle || matchBody || matchAuthor || matchReason || matchDept || matchTag;
     });
-  }, [visibleNotices, selectedTag, searchQuery]);
+  }, [visibleNotices, selectedTag, selectedAudienceFilter, searchQuery]);
 
   // Determine if current staff user has permission to edit this notice
   const canEditNotice = (n) => {
@@ -235,6 +276,7 @@ export default function StaffNotices({ staffUser = {} }) {
     setNewTitle('');
     setNewReason('');
     setTargetAudience('All');
+    setTargetDepartment(activeStaffUser?.department || 'All');
     setNewBody('');
     setNewTag('Academic');
     setCustomTag('');
@@ -248,10 +290,12 @@ export default function StaffNotices({ staffUser = {} }) {
   const openEditModal = (notice) => {
     const existingTag = (notice.tag || 'Academic').trim();
     const isStandard = standardTags.some(t => t.toLowerCase() === existingTag.toLowerCase());
+    const existingDept = (notice.department || 'All').trim();
     setEditingId(notice._id || notice.id);
     setNewTitle(notice.title || '');
     setNewReason(notice.reason || '');
     setTargetAudience(notice.targetAudience || 'All');
+    setTargetDepartment(existingDept.toLowerCase() === 'all departments' ? 'All' : existingDept);
     setNewBody(notice.body || notice.content || '');
     setNewTag(isStandard ? (standardTags.find(t => t.toLowerCase() === existingTag.toLowerCase()) || 'Academic') : 'Others');
     setCustomTag(isStandard ? '' : existingTag);
@@ -267,6 +311,7 @@ export default function StaffNotices({ staffUser = {} }) {
     setNewTitle('');
     setNewReason('');
     setTargetAudience('All');
+    setTargetDepartment('All');
     setNewBody('');
     setNewTag('Academic');
     setCustomTag('');
@@ -298,9 +343,9 @@ export default function StaffNotices({ staffUser = {} }) {
           body: newBody.trim(),
           tag: resolvedTag,
           urgent: isUrgent,
-          postedBy: staffUser?.name ? `${staffUser.name} (${staffUser.department || 'Faculty'})` : 'Faculty Member',
-          postedByStaffId: staffUser?.staffId || '',
-          department: staffUser?.department || 'All',
+          postedBy: activeStaffUser?.name ? `${activeStaffUser.name} (${activeStaffUser.department || 'Faculty'})` : 'Faculty Member',
+          postedByStaffId: activeStaffUser?.staffId || '',
+          department: targetDepartment || 'All',
           attachments: attachments || []
         })
       });
@@ -341,6 +386,7 @@ export default function StaffNotices({ staffUser = {} }) {
           title: newTitle.trim(),
           reason: newReason.trim(),
           targetAudience,
+          department: targetDepartment || 'All',
           body: newBody.trim(),
           tag: resolvedTag,
           urgent: isUrgent,
@@ -441,8 +487,8 @@ export default function StaffNotices({ staffUser = {} }) {
                 key={tag}
                 onClick={() => setSelectedTag(tag)}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${isSelected
-                    ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/30'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/30'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
               >
                 <span>{tag === 'ALL' ? 'All Notices' : tag}</span>
@@ -455,24 +501,40 @@ export default function StaffNotices({ staffUser = {} }) {
           })}
         </div>
 
-        {/* Search Input */}
-        <div className="relative min-w-[240px]">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by title, details, author..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition-all"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+        {/* Audience Filter + Search Input */}
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <select
+            value={selectedAudienceFilter}
+            onChange={(e) => setSelectedAudienceFilter(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          >
+            <option value="ALL">Audience: All</option>
+            <option value="All">Everyone</option>
+            <option value="Students">Students Only</option>
+            <option value="Staff">Staff Only</option>
+            <option value="HODs">HODs</option>
+            <option value="Administration">Administration</option>
+            <option value="Accountant">Accountant</option>
+          </select>
+
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search by title, details, author..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition-all"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -515,8 +577,8 @@ export default function StaffNotices({ staffUser = {} }) {
                 key={notice._id || notice.id}
                 onClick={() => setViewingNotice(notice)}
                 className={`bg-white rounded-2xl border transition-all duration-200 p-5 sm:p-6 shadow-xs hover:shadow-md cursor-pointer ${isNoticeUrgent
-                    ? 'border-l-4 border-l-red-500 border-red-200/70 bg-gradient-to-r from-red-50/20 to-white'
-                    : 'border-slate-200/80 hover:border-blue-200'
+                  ? 'border-l-4 border-l-red-500 border-red-200/70 bg-gradient-to-r from-red-50/20 to-white'
+                  : 'border-slate-200/80 hover:border-blue-200'
                   }`}
               >
                 {/* Notice Top Meta Bar */}
@@ -656,7 +718,10 @@ export default function StaffNotices({ staffUser = {} }) {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 font-bold text-[10px] rounded-full border border-slate-200">
+                      🏛️ {(!notice.department || notice.department === 'All' || notice.department === 'All Departments') ? 'All Departments' : notice.department}
+                    </span>
                     {notice.targetAudience && notice.targetAudience !== 'All' ? (
                       <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-[10px] rounded-full border border-indigo-100">
                         To: {notice.targetAudience}
@@ -720,7 +785,23 @@ export default function StaffNotices({ staffUser = {} }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
                       <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-                        📢 Broadcast To
+                        🏛️ Target Department
+                      </label>
+                      <select
+                        value={targetDepartment}
+                        onChange={(e) => setTargetDepartment(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
+                      >
+                        <option value="All">🏛️ All Departments</option>
+                        {availableDepartments.map(dept => (
+                          <option key={dept} value={dept}>{dept}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                        📢 Broadcast To (Role / Group)
                       </label>
                       <select
                         value={targetAudience}
@@ -733,7 +814,14 @@ export default function StaffNotices({ staffUser = {} }) {
                       </select>
                     </div>
 
-                    <div>
+                    <div className="sm:col-span-2 bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-[11px] font-semibold text-blue-900 flex items-center gap-2">
+                      <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>
+                        Delivering to: <strong>{(!targetDepartment || targetDepartment === 'All') ? 'All Departments' : targetDepartment}</strong> → <strong>{targetAudience === 'All' ? 'Everyone (Staff & Students)' : targetAudience}</strong>
+                      </span>
+                    </div>
+
+                    <div className="sm:col-span-2">
                       <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
                         🏷️ Category Tag
                       </label>
@@ -893,8 +981,8 @@ export default function StaffNotices({ staffUser = {} }) {
                   form="notice-form"
                   disabled={submitting}
                   className={`px-6 py-2.5 rounded-xl text-xs font-extrabold text-white shadow-md flex items-center gap-2 transition-all cursor-pointer ${editingId
-                      ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20'
-                      : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20'
+                    ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20'
+                    : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20'
                     }`}
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

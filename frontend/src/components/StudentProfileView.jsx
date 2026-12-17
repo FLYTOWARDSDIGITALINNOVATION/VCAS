@@ -205,7 +205,7 @@ export default function StudentProfileView({
                 classCode: sess.classCode || sess.className || 'General',
                 className: sess.className || sess.classCode || 'General',
                 staffName: sess.staffName || 'Faculty',
-                status: studentEntry.status || 'Present',
+                status: studentEntry.status || 'Not Marked',
                 remarks: studentEntry.remarks || '—'
               });
             }
