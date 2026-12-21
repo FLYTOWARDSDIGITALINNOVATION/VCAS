@@ -250,13 +250,23 @@ const normalizeScholarships = scholarships => {
 
   rows.forEach(row => {
     const scholarship = typeof row.toObject === 'function' ? row.toObject() : { ...row };
-    const id = String(scholarship.id || '');
+    const id = String(scholarship.id || '').trim();
     const normalizedId = id.replace(DEPARTMENT_ID_PREFIX, '');
     if (!uniqueRows.has(normalizedId)) uniqueRows.set(normalizedId, scholarship);
   });
 
   return Array.from(uniqueRows.entries()).map(([id, source]) => {
-    const scholarship = { ...source, id };
+    const scholarship = {
+      ...source,
+      id: id || `custom_${Math.random().toString(36).slice(2, 10)}`,
+      criteria: String(source.criteria || '').trim() || 'Custom Scholarship',
+      detail: String(source.detail || '').trim()
+    };
+    if (source.discountPercent !== null && source.discountPercent !== undefined && source.discountPercent !== '') {
+      scholarship.discountPercent = Math.min(100, Math.max(0, Number(source.discountPercent) || 0));
+    } else {
+      scholarship.discountPercent = null;
+    }
     const needsSemesterExpansion = SCHOLARSHIP_SEMESTERS.slice(2).some(semester =>
       source[`sem${semester}`] == null && source.discountPercent != null
     );
@@ -269,12 +279,14 @@ const normalizeScholarships = scholarships => {
         scholarship[`sem${semester}`] = scholarship[`sem${sourceSemester}`] ?? null;
       }
 
-      const amount = scholarship[`sem${semester}`] ?? null;
-      scholarship[`sem${semester}Display`] = scholarship[`sem${semester}Display`] ||
-        (semester > 2
-          ? scholarship[`sem${semester % 2 === 1 ? 1 : 2}Display`]
-          : '') ||
-        formatScholarshipAmount(amount);
+      if (scholarship[`sem${semester}`] !== null && scholarship[`sem${semester}`] !== undefined && scholarship[`sem${semester}`] !== '') {
+        scholarship[`sem${semester}`] = Math.max(0, Number(scholarship[`sem${semester}`]) || 0);
+      } else {
+        scholarship[`sem${semester}`] = null;
+      }
+
+      const amount = scholarship[`sem${semester}`];
+      scholarship[`sem${semester}Display`] = formatScholarshipAmount(amount);
     });
 
     if (needsSemesterExpansion && typeof scholarship.savings === 'number' && scholarship.discountPercent != null) {

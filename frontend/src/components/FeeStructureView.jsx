@@ -336,14 +336,23 @@ export default function FeeStructureView({ user }) {
     }
   })();
 
-  const effectiveRole = (currentUser?.role || currentUser?.designation || 'Super Admin')
+  const effectiveRole = (
+    currentUser?.role ||
+    currentUser?.designation ||
+    currentUser?.name ||
+    'Super Admin'
+  )
     .toString()
     .trim();
   const normalizedRole = effectiveRole.toLowerCase();
   const isSuperAdminRole = currentUser?.isSuperAdmin === true ||
+    String(currentUser?.email || '').toLowerCase() === 'superadmin@vcas.edu' ||
     ['super admin', 'superadmin', 'super-admin', 'super administrator', 'superadministrator'].includes(normalizedRole) ||
     normalizedRole.includes('superadmin') ||
-    normalizedRole.includes('super admin');
+    normalizedRole.includes('super admin') ||
+    normalizedRole.includes('administrator') ||
+    normalizedRole.includes('managing director') ||
+    normalizedRole === 'md';
   const canEdit = isSuperAdminRole;
   const userRole = effectiveRole;
 
@@ -469,6 +478,35 @@ export default function FeeStructureView({ user }) {
     setEditMiscFees(prev => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleAddScholarshipRow = () => {
+    const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const scholarship = {
+      id,
+      criteria: '',
+      detail: '',
+      discountPercent: null,
+      savings: 'Variable',
+      badgeColor: 'bg-blue-50 text-blue-700 border-blue-200'
+    };
+    SCHOLARSHIP_SEMESTERS.forEach(semester => {
+      scholarship[`sem${semester}`] = null;
+      scholarship[`sem${semester}Display`] = 'Discretionary';
+    });
+    setEditScholarships(prev => [...prev, scholarship]);
+  };
+
+  const handleEditScholarshipChange = (index, field, value) => {
+    setEditScholarships(prev => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: value };
+      return copy;
+    });
+  };
+
+  const handleDeleteScholarshipRow = index => {
+    setEditScholarships(prev => prev.filter((_, idx) => idx !== index));
+  };
+
   // Save changes to backend so Super Admin, Office Staff, and Accountant all see it instantly
   const handleSaveFeeStructure = async (e) => {
     e.preventDefault();
@@ -476,7 +514,25 @@ export default function FeeStructureView({ user }) {
     try {
       const payload = {
         clusters: editClusters,
-        scholarships: editScholarships,
+        scholarships: editScholarships.map(slab => {
+          const normalized = {
+            ...slab,
+            criteria: String(slab.criteria || '').trim(),
+            detail: String(slab.detail || '').trim()
+          };
+          const numericSavings = String(normalized.savings ?? '').replace(/[,₹\s]/g, '');
+          normalized.savings = numericSavings !== '' && !Number.isNaN(Number(numericSavings))
+            ? Number(numericSavings)
+            : (String(normalized.savings || '').trim() || 'Variable');
+          SCHOLARSHIP_SEMESTERS.forEach(semester => {
+            const field = `sem${semester}`;
+            normalized[field] = normalized[field] === '' || normalized[field] == null
+              ? null
+              : Math.max(0, Number(normalized[field]) || 0);
+            normalized[`${field}Display`] = formatScholarshipAmount(normalized[field]);
+          });
+          return normalized;
+        }),
         miscellaneousFees: editMiscFees,
         academicYear: editAcademicYear,
         updatedBy: currentUser?.name || userRole,
@@ -951,12 +1007,24 @@ export default function FeeStructureView({ user }) {
               <span>Official Institutional Scholarship & Concession Matrix</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Approved tuition fee fee concessions per semester based on score and social category
+              Approved tuition fee concessions per semester based on score and social category
             </p>
           </div>
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 self-start sm:self-auto">
-            Governing Council Approved
-          </span>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={handleOpenEdit}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-xl border border-amber-200 transition-all cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Scholarship Matrix</span>
+              </button>
+            )}
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+              Governing Council Approved
+            </span>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -1485,51 +1553,77 @@ export default function FeeStructureView({ user }) {
 
               {/* Scholarship Slabs */}
               <div className="space-y-4">
-                <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Award className="w-4 h-4 text-amber-500" />
-                  <span>2. Merit & Welfare Scholarship Discount Slabs</span>
-                </h4>
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                    <Award className="w-4 h-4 text-amber-500" />
+                    <span>2. Merit & Welfare Scholarship Discount Slabs</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={handleAddScholarshipRow}
+                    className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Scholarship</span>
+                  </button>
+                </div>
 
                 <p className="text-[11px] text-slate-500">
-                  These scholarship slabs apply across departments. Configure the payable amount for each semester.
+                  Edit eligibility, discount, and payable amounts for each semester. Changes apply across departments.
                 </p>
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full min-w-[1050px] text-xs">
+                  <table className="w-full min-w-[1200px] text-xs">
                     <thead>
                       <tr className="bg-slate-100 text-slate-600 text-[10px] uppercase">
-                        <th className="p-2 text-left">Scholarship Slab</th>
+                        <th className="p-2 text-left">Eligibility Criteria</th>
+                        <th className="p-2 text-left">Scholarship Detail</th>
                         <th className="p-2 text-left">Discount %</th>
                         {SCHOLARSHIP_SEMESTERS.map(semester => (
                           <th key={semester} className="p-2 text-left">Sem {semester} Payable (₹)</th>
                         ))}
+                        <th className="p-2 text-left">Annual Savings</th>
+                        <th className="p-2 text-center">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {editScholarships.map((slab, sIdx) => (
                         <tr key={slab.id} className="bg-white">
                           <td className="p-2 min-w-44">
-                            <span className="font-bold text-slate-900">{slab.criteria}</span>
-                            <p className="text-[10px] text-slate-500">{slab.detail}</p>
+                            <input
+                              type="text"
+                              value={slab.criteria}
+                              onChange={e => handleEditScholarshipChange(sIdx, 'criteria', e.target.value)}
+                              placeholder="e.g. Marks > 550"
+                              className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-900"
+                              aria-label="Scholarship eligibility criteria"
+                              required
+                            />
                           </td>
                           <td className="p-2">
-                            {slab.discountPercent !== null ? (
-                              <input
-                                type="number"
-                                min={0}
-                                max={100}
-                                value={slab.discountPercent}
-                                onChange={(e) => {
-                                  const pct = e.target.value === '' ? null : Number(e.target.value);
-                                  setEditScholarships(prev => {
-                                    const copy = [...prev];
-                                    copy[sIdx].discountPercent = pct;
-                                    return copy;
-                                  });
-                                }}
-                                className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-900 text-center"
-                                aria-label={`${slab.criteria} discount percent`}
-                              />
-                            ) : 'Custom'}
+                            <input
+                              type="text"
+                              value={slab.detail || ''}
+                              onChange={e => handleEditScholarshipChange(sIdx, 'detail', e.target.value)}
+                              placeholder="Describe the concession"
+                              className="w-48 bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-900"
+                              aria-label="Scholarship detail"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="any"
+                              value={slab.discountPercent ?? ''}
+                              onChange={e => handleEditScholarshipChange(
+                                sIdx,
+                                'discountPercent',
+                                e.target.value === '' ? null : Number(e.target.value)
+                              )}
+                              className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 font-bold text-slate-900 text-center"
+                              aria-label={`${slab.criteria || 'Scholarship'} discount percent`}
+                            />
                           </td>
                           {SCHOLARSHIP_SEMESTERS.map(semester => {
                             const field = `sem${semester}`;
@@ -1541,12 +1635,15 @@ export default function FeeStructureView({ user }) {
                                   min={0}
                                   value={amount ?? ''}
                                   placeholder="Custom"
-                                  onChange={(e) => {
+                                  onChange={e => {
                                     const value = e.target.value === '' ? null : Math.max(0, Number(e.target.value));
                                     setEditScholarships(prev => {
                                       const copy = [...prev];
-                                      copy[sIdx][field] = value;
-                                      copy[sIdx][`${field}Display`] = formatScholarshipAmount(value);
+                                      copy[sIdx] = {
+                                        ...copy[sIdx],
+                                        [field]: value,
+                                        [`${field}Display`]: formatScholarshipAmount(value)
+                                      };
                                       return copy;
                                     });
                                   }}
@@ -1556,6 +1653,27 @@ export default function FeeStructureView({ user }) {
                               </td>
                             );
                           })}
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={slab.savings ?? ''}
+                              onChange={e => handleEditScholarshipChange(sIdx, 'savings', e.target.value)}
+                              placeholder="e.g. 30000 or Variable"
+                              className="w-28 bg-white border border-slate-200 rounded-lg px-2 py-1 font-mono font-bold text-slate-900"
+                              aria-label={`${slab.criteria || 'Scholarship'} annual savings`}
+                            />
+                          </td>
+                          <td className="p-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteScholarshipRow(sIdx)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title="Delete scholarship"
+                              aria-label={`Delete ${slab.criteria || 'scholarship'}`}
+                            >
+                              <Trash2 className="w-4 h-4 text-rose-500" />
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

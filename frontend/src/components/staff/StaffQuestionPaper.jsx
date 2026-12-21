@@ -31,6 +31,60 @@ const YEAR_OPTIONS = [
   { value: 4, label: "4th Year (Year 4)" }
 ];
 
+const COLLEGE_ADDRESS = "VELLALANKULAM - 627855, TENKASI (Dt)";
+
+const getGlobalQuestionNo = (sections, sectionIndex, questionIndex) =>
+  (sections || [])
+    .slice(0, sectionIndex)
+    .reduce((sum, sec) => sum + (sec?.questions?.length || 0), 0) + questionIndex + 1;
+
+const renumberQuestions = (sections) => {
+  let nextNo = 1;
+  (sections || []).forEach(sec => {
+    (sec.questions || []).forEach(q => {
+      q.questionNo = nextNo;
+      nextNo += 1;
+    });
+  });
+  return sections;
+};
+
+const formatPaperDate = (value) => {
+  if (!value) return "-";
+  const raw = String(value).trim();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mm}/${parsed.getFullYear()}`;
+};
+
+const formatPartLabel = (label, index = 0) => {
+  const normalized = String(label || "").trim();
+  const letterMatch = normalized.match(/^(?:SECTION|PART)\s*[-:]?\s*([A-Z])$/i)
+    || normalized.match(/^([A-Z])$/i);
+
+  if (letterMatch) {
+    return `PART - ${String(letterMatch[1]).toUpperCase()}`;
+  }
+
+  if (!normalized) {
+    return `PART - ${String.fromCharCode(65 + index)}`;
+  }
+
+  return normalized;
+};
+
+const getLocalDateInputValue = () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const STATUS_COLORS = {
   Draft:     "bg-amber-100 text-amber-700 border-amber-200",
   Published: "bg-emerald-100 text-emerald-700 border-emerald-200",
@@ -62,7 +116,6 @@ const blankSection = (index = 0, startNo = 1) => {
   const letter = String.fromCharCode(65 + index);
   return {
     sectionLabel: `PART - ${letter}`,
-    instructions: index === 0 ? "Choose the correct answer" : "Answer the following question",
     questionsToAnswer: 0,
     totalMarks: 0,
     questions: [blankQuestion(startNo, index === 0 ? "MCQ" : (index >= 2 ? "8 Mark" : "5 Mark"))]
@@ -79,10 +132,9 @@ const blankPaper = (staffUser) => ({
   year: 1,
   section: "A",
   examType: "internal1",
-  examDate: new Date().toISOString().slice(0, 10),
+  examDate: getLocalDateInputValue(),
   duration: "1 Hr 30 Mins",
   totalMarks: 20,
-  instructions: "",
   status: "Draft",
   sections: [blankSection(0, 1)],
   academicYear: String(new Date().getFullYear())
@@ -225,7 +277,16 @@ export default function StaffQuestionPaper({ staffUser }) {
   };
 
   const openNew = () => { setCurrent(blankPaper(staffUser)); setExpandedSection(0); setView("editor"); };
-  const openEdit = (paper) => { setCurrent(JSON.parse(JSON.stringify(paper))); setExpandedSection(0); setView("editor"); };
+  const openEdit = (paper) => {
+    const copy = JSON.parse(JSON.stringify(paper));
+    copy.sections = (copy.sections || []).map((section, index) => ({
+      ...section,
+      sectionLabel: formatPartLabel(section.sectionLabel, index)
+    }));
+    setCurrent(copy);
+    setExpandedSection(0);
+    setView("editor");
+  };
   const openPreview = (paper) => { setCurrent(JSON.parse(JSON.stringify(paper))); setView("preview"); };
 
   const savePaper = async () => {
@@ -239,10 +300,11 @@ export default function StaffQuestionPaper({ staffUser }) {
         staffId: current.staffId || staffUser?.staffId || "",
         staffName: current.staffName || staffUser?.name || "",
         department: current.department || staffUser?.department || "",
-        sections: current.sections.map(s => ({
+        sections: renumberQuestions(current.sections.map(s => ({
           ...s,
+          questions: (s.questions || []).map(q => ({ ...q })),
           totalMarks: s.questions.reduce((a, q) => a + Number(q.marks || 0), 0)
-        }))
+        })))
       };
       const url = updated._id ? `${API}/${updated._id}` : API;
       const method = updated._id ? "PUT" : "POST";
@@ -326,8 +388,9 @@ export default function StaffQuestionPaper({ staffUser }) {
   const addQuestion = (si) => {
     setCurrent(prev => {
       const copy = JSON.parse(JSON.stringify(prev));
-      const nextNo = copy.sections[si].questions.length + 1;
+      const nextNo = (copy.sections || []).reduce((sum, sec) => sum + (sec.questions?.length || 0), 0) + 1;
       copy.sections[si].questions.push(blankQuestion(nextNo, "MCQ"));
+      renumberQuestions(copy.sections);
       return copy;
     });
   };
@@ -336,7 +399,7 @@ export default function StaffQuestionPaper({ staffUser }) {
     setCurrent(prev => {
       const copy = JSON.parse(JSON.stringify(prev));
       copy.sections[si].questions.splice(qi, 1);
-      copy.sections[si].questions.forEach((q, i) => { q.questionNo = i + 1; });
+      renumberQuestions(copy.sections);
       return copy;
     });
   };
@@ -346,11 +409,13 @@ export default function StaffQuestionPaper({ staffUser }) {
       const copy = JSON.parse(JSON.stringify(prev));
       const letter = String.fromCharCode(65 + copy.sections.length);
       copy.sections.push({
-        sectionLabel: `Section ${letter}`,
-        instructions: "Answer all questions.",
+        sectionLabel: `PART - ${letter}`,
         totalMarks: 0,
-        questions: [blankQuestion(1, "5 Mark")]
+        questions: []
       });
+      const nextNo = copy.sections.reduce((sum, sec) => sum + (sec.questions?.length || 0), 0) + 1;
+      copy.sections[copy.sections.length - 1].questions.push(blankQuestion(nextNo, "5 Mark"));
+      renumberQuestions(copy.sections);
       return copy;
     });
     setExpandedSection(current?.sections ? current.sections.length : 0);
@@ -360,6 +425,7 @@ export default function StaffQuestionPaper({ staffUser }) {
     setCurrent(prev => {
       const copy = JSON.parse(JSON.stringify(prev));
       copy.sections.splice(si, 1);
+      renumberQuestions(copy.sections);
       return copy;
     });
     setExpandedSection(0);
@@ -614,6 +680,15 @@ export default function StaffQuestionPaper({ staffUser }) {
               </select>
             </div>
             <div>
+              <label className="block text-slate-700 font-bold mb-1">Exam Date</label>
+              <input
+                type="date"
+                value={String(current.examDate || "").slice(0, 10)}
+                onChange={e => updateField("examDate", e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-xs"
+              />
+            </div>
+            <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-slate-700 font-bold">Department *</label>
                 <button
@@ -701,15 +776,15 @@ export default function StaffQuestionPaper({ staffUser }) {
           </div>
         </div>
 
-        {/* Sections & Questions Editor */}
+        {/* Parts & Questions Editor */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-blue-600" />
-              <span>Exam Sections & Questions (MCQ, 5 Mark, 8 Mark)</span>
+              <span>Exam Parts & Questions (MCQ, 5 Mark, 8 Mark)</span>
             </h3>
             <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
-              {(current.sections || []).length} Sections
+              {(current.sections || []).length} Parts
             </span>
           </div>
 
@@ -719,7 +794,7 @@ export default function StaffQuestionPaper({ staffUser }) {
 
             return (
               <div key={si} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
-                {/* Section Header */}
+                {/* Part Header */}
                 <div 
                   className="p-4 sm:p-5 flex items-center justify-between bg-slate-50/70 hover:bg-slate-100/70 transition cursor-pointer border-b border-slate-100"
                   onClick={() => setExpandedSection(isOpen ? -1 : si)}
@@ -730,7 +805,7 @@ export default function StaffQuestionPaper({ staffUser }) {
                     </div>
                     <div>
                       <input 
-                        value={sec.sectionLabel} 
+                        value={formatPartLabel(sec.sectionLabel, si)}
                         onClick={e => e.stopPropagation()} 
                         onChange={e => updateField(`sections.${si}.sectionLabel`, e.target.value)} 
                         className="font-extrabold text-slate-900 text-sm bg-transparent border-none outline-none focus:bg-white px-2 py-0.5 rounded-lg" 
@@ -747,7 +822,7 @@ export default function StaffQuestionPaper({ staffUser }) {
                         type="button" 
                         onClick={(e) => { e.stopPropagation(); removeSection(si); }}
                         className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                        title="Delete Section"
+                        title="Delete Part"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -756,21 +831,9 @@ export default function StaffQuestionPaper({ staffUser }) {
                   </div>
                 </div>
 
-                {/* Section Questions */}
+                {/* Part Questions */}
                 {isOpen && (
                   <div className="p-5 sm:p-6 space-y-4">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                        Section Instructions
-                      </label>
-                      <input 
-                        value={sec.instructions} 
-                        onChange={e => updateField(`sections.${si}.instructions`, e.target.value)} 
-                        placeholder="e.g. Answer all questions. Each carries 5 marks." 
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" 
-                      />
-                    </div>
-
                     <div className="space-y-4 pt-2">
                       {sec.questions.map((q, qi) => (
                         <div key={qi} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3.5 hover:border-blue-200 transition">
@@ -779,9 +842,9 @@ export default function StaffQuestionPaper({ staffUser }) {
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
                             <div className="flex items-center gap-2">
                               <span className="w-6 h-6 rounded-lg bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">
-                                {q.questionNo}
+                                {getGlobalQuestionNo(current.sections, si, qi)}
                               </span>
-                              <span className="text-xs font-bold text-slate-700">Question {q.questionNo}</span>
+                              <span className="text-xs font-bold text-slate-700">Question {getGlobalQuestionNo(current.sections, si, qi)}</span>
                             </div>
 
                             {/* Method Selector: MCQ, 5 Mark, 8 Mark */}
@@ -839,6 +902,11 @@ export default function StaffQuestionPaper({ staffUser }) {
 
                           {/* Question Text */}
                           <div>
+                            {q.type === "8 Mark" && (
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                {q.hasOrOption ? "Question (A)" : "Question statement"}
+                              </span>
+                            )}
                             <textarea
                               rows={2}
                               value={q.text}
@@ -847,6 +915,36 @@ export default function StaffQuestionPaper({ staffUser }) {
                               className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500 shadow-2xs resize-none"
                             />
                           </div>
+
+                          {q.type === "8 Mark" && (
+                            <div className="space-y-2">
+                              <button
+                                type="button"
+                                onClick={() => updateQuestion(si, qi, "hasOrOption", !q.hasOrOption)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                                  q.hasOrOption
+                                    ? "bg-amber-100 text-amber-800 border-amber-300"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                {q.hasOrOption ? "Remove OR alternative (B)" : "+ Add OR alternative (B)"}
+                              </button>
+                              {q.hasOrOption && (
+                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
+                                  <label className="block text-[10px] font-bold text-amber-800 uppercase tracking-wider mb-1">
+                                    Alternative question (B)
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={q.orText || ""}
+                                    onChange={e => updateQuestion(si, qi, "orText", e.target.value)}
+                                    placeholder="Type the alternative 8-mark question here..."
+                                    className="w-full p-3 bg-white border border-amber-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-amber-500 resize-none"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {/* MCQ Options (Shown when MCQ is selected) */}
                           {q.type === "MCQ" && (
@@ -1060,7 +1158,7 @@ export default function StaffQuestionPaper({ staffUser }) {
             onClick={addSection}
             className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl border-2 border-dashed border-indigo-200 text-indigo-600 text-xs font-extrabold hover:bg-indigo-50 transition w-full cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> Add Another Section
+            <Plus className="w-4 h-4" /> Add Another Part
           </button>
         </div>
       </div>
@@ -1262,7 +1360,7 @@ export default function StaffQuestionPaper({ staffUser }) {
                         <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{paper.duration}</span>
                         <span className="flex items-center gap-1"><Award className="w-3 h-3" />{paper.totalMarks} Marks</span>
                         <span className="flex items-center gap-1"><List className="w-3 h-3" />{totalQ} Questions</span>
-                        <span className="flex items-center gap-1"><Layers className="w-3 h-3" />{(paper.sections || []).length} Sections</span>
+                        <span className="flex items-center gap-1"><Layers className="w-3 h-3" />{(paper.sections || []).length} Parts</span>
                       </div>
                     </div>
                   </div>
@@ -1333,76 +1431,113 @@ const escapePaperHtml = (value) => String(value ?? "")
   .replace(/"/g, "&quot;")
   .replace(/'/g, "&#39;");
 
+function getSectionMarksSummary(section) {
+  const markCounts = new Map();
+  (section.questions || []).forEach(question => {
+    const marks = Number(question.marks) || 0;
+    markCounts.set(marks, (markCounts.get(marks) || 0) + 1);
+  });
+  if (markCounts.size === 0) return "";
+  const total = Array.from(markCounts.entries()).reduce((sum, [marks, count]) => sum + marks * count, 0);
+  const breakdown = Array.from(markCounts.entries())
+    .sort(([marksA], [marksB]) => marksB - marksA)
+    .map(([marks, count]) => `${count} × ${marks}`)
+    .join(" + ");
+  return `${breakdown} = ${total} Marks`;
+}
+
+const formatExamType = (value) => {
+  const normalized = String(value || "").trim();
+  if (!normalized) return "";
+  if (/^internal\s*1$/i.test(normalized) || /^internal1$/i.test(normalized)) return "INTERNAL 1";
+  if (/^internal\s*2$/i.test(normalized) || /^internal2$/i.test(normalized)) return "INTERNAL 2";
+  return normalized.replace(/([a-z])([A-Z])/g, "$1 $2").toUpperCase();
+};
+
 function QuestionPaperSheet({ targetPaper, compact = false }) {
   const yearLabel = targetPaper.year || (targetPaper.semester <= 2 ? 1 : targetPaper.semester <= 4 ? 2 : targetPaper.semester <= 6 ? 3 : 4);
+  const logo = getCollegeLogoSrc();
   return (
-    <div className={`bg-white font-serif text-slate-900 ${compact ? "p-4 sm:p-5 space-y-3 text-[11px]" : "p-8 sm:p-12 space-y-6"}`}>
+    <div className={`bg-white font-serif text-slate-900 ${compact ? "p-4 sm:p-5" : "p-8 sm:p-10"}`}>
       {/* Header */}
-      <div className={`text-center border-b-2 border-slate-900 ${compact ? "pb-2.5 space-y-0.5" : "pb-5 space-y-1"}`}>
-        <h1 className={`${compact ? "text-sm" : "text-xl"} font-black uppercase tracking-wider text-slate-900`}>
-          Vivekananda College of Arts and Science
-        </h1>
-        <h2 className={`${compact ? "text-xs" : "text-base"} font-bold text-slate-700`}>
-          {targetPaper.examType} Examination — {targetPaper.academicYear || "2025-2026"}
-        </h2>
-        <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${compact ? "pt-1.5 mt-1.5 text-[10px]" : "pt-3 mt-3 text-xs"} font-bold text-slate-700 border-t border-slate-200 font-sans`}>
-          <span>Subject: {targetPaper.subjectCode} – {targetPaper.subjectName}</span>
-          <span>Department: {targetPaper.department}</span>
-          <span>Year: {yearLabel}</span>
-          <span>Semester: {targetPaper.semester}</span>
-          <span>Duration: {targetPaper.duration}</span>
-          <span>Max Marks: {targetPaper.totalMarks}</span>
+      <div className={`border-b-2 border-slate-900 ${compact ? "pb-2" : "pb-4"}`}>
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Spacer mirrors the logo so the title block stays perfectly centred */}
+          <span aria-hidden="true" className={`shrink-0 ${compact ? "w-8 h-8" : "w-12 h-12"}`} />
+          <div className="flex-1 min-w-0 text-center">
+            <h1 className={`${compact ? "text-[15px]" : "text-[21px]"} font-black uppercase tracking-wide text-slate-900 leading-tight break-words`}>
+              Vivekananda College of Arts and Science
+            </h1>
+            <p className={`font-semibold text-slate-700 ${compact ? "text-[8.5px] mt-0.5" : "text-[11px] mt-0.5"}`}>
+              {COLLEGE_ADDRESS}
+            </p>
+            <h2 className={`${compact ? "text-[9.5px]" : "text-[12.5px]"} font-bold text-slate-800 ${compact ? "mt-0.5" : "mt-1"}`}>
+              {formatExamType(targetPaper.examType)} Examination — {targetPaper.academicYear || "2025-2026"}
+            </h2>
+          </div>
+          <img
+            src={logo}
+            alt="VCAS Logo"
+            className={`shrink-0 object-contain ${compact ? "w-8 h-8" : "w-12 h-12"}`}
+          />
+        </div>
+        <div className={`grid grid-cols-2 text-left gap-x-3 gap-y-0.5 ${compact ? "pt-1.5 mt-1.5 text-[8px]" : "pt-2.5 mt-2.5 text-[11px]"} font-bold text-slate-700 border-t border-slate-300`}>
+          <span className="min-w-0 break-words">YEAR &amp; DEPT: {yearLabel} Year – {targetPaper.department || "-"}</span>
+          <span className="min-w-0 break-words text-right">DATE: {formatPaperDate(targetPaper.examDate)}</span>
+          <span className="min-w-0 break-words">SUBJECT: {targetPaper.subjectCode ? `${targetPaper.subjectCode} – ` : ""}{targetPaper.subjectName || "-"}</span>
+          <span className="min-w-0 break-words text-right">MARK: {targetPaper.totalMarks ?? "-"}</span>
+          <span className="min-w-0 break-words">SEMESTER: {targetPaper.semester ?? "-"}</span>
+          <span className="min-w-0 break-words text-right">DURATION: {targetPaper.duration || "-"}</span>
         </div>
       </div>
 
-      {targetPaper.instructions && (
-        <div className={`border border-slate-300 rounded-xl ${compact ? "p-2 text-[10px]" : "p-3.5 text-xs"} bg-slate-50/70 font-sans`}>
-          <strong className="block mb-0.5">Instructions:</strong>
-          {targetPaper.instructions.split("\n").map((l, i) => <span key={i} className="block text-slate-700">{l}</span>)}
-        </div>
-      )}
-
-      {/* Sections */}
+      {/* Parts */}
       {(targetPaper.sections || []).map((sec, si) => {
         const tot = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
+        const marksSummary = getSectionMarksSummary(sec);
         return (
-          <div key={si} className={`${compact ? "space-y-2 pt-1" : "space-y-4 pt-2"}`}>
-            <div className="border-b border-slate-800 pb-0.5 flex justify-between items-end gap-2">
-              <h3 className={`font-black ${compact ? "text-[11px]" : "text-sm"} uppercase tracking-wider text-slate-900`}>
-                {sec.sectionLabel} {sec.instructions && <span className={`font-normal normal-case text-slate-500 ${compact ? "text-[10px]" : "text-xs"}`}>— {sec.instructions}</span>}
+          <div key={si} className={`${compact ? "mt-2 space-y-1" : "mt-4 space-y-1.5"}`}>
+            <div className={`relative text-center border-b border-slate-800 ${compact ? "pb-1.5" : "pb-2"}`}>
+              <h3 className={`font-black ${compact ? "text-[10.5px]" : "text-[13.5px]"} uppercase tracking-wider text-slate-900 leading-snug`}>
+                {formatPartLabel(sec.sectionLabel, si)}
               </h3>
-              <span className={`${compact ? "text-[10px]" : "text-xs"} font-bold text-slate-700 shrink-0`}>({tot} Marks)</span>
+              <span className={`absolute right-0 bottom-1 ${compact ? "text-[8.5px]" : "text-[11px]"} font-bold text-slate-900 shrink-0 whitespace-nowrap`}>
+                ({marksSummary || `${tot} Marks`})
+              </span>
             </div>
 
-            <div className={`${compact ? "space-y-2" : "space-y-4"}`}>
-              {(sec.questions || []).map((q, qi) => (
-                <div key={qi} className={`flex items-start ${compact ? "gap-2 text-[11px] leading-snug" : "gap-3 text-xs leading-relaxed"}`}>
-                  <span className={`font-black text-slate-900 shrink-0 ${compact ? "w-5" : "w-6"}`}>{q.questionNo}.</span>
-                  <div className={`flex-1 ${compact ? "space-y-1" : "space-y-2"}`}>
+            <div className={`${compact ? "space-y-1" : "space-y-2"}`}>
+              {(sec.questions || []).map((q, qi) => {
+                const qNo = getGlobalQuestionNo(targetPaper.sections, si, qi);
+                const isEightWithOr = q.type === "8 Mark" && q.hasOrOption;
+                return (
+                <div key={qi} className={`flex items-start ${compact ? "gap-2 text-[9.5px] leading-snug" : "gap-2.5 text-[13.5px] leading-snug"}`}>
+                  <span className={`font-bold text-slate-900 shrink-0 ${compact ? "w-5" : "w-6"}`}>{qNo}.</span>
+                  <div className={`flex-1 min-w-0 ${compact ? "space-y-1" : "space-y-1.5"}`}>
                     <div className="text-slate-900 font-medium">
+                      {isEightWithOr && <strong>(A) </strong>}
                       {q.text || <span className="italic text-slate-400">Empty question statement</span>}
                     </div>
 
                     {/* MCQ Options Display */}
                     {q.type === "MCQ" && q.options?.length > 0 && (
-                      <div className={`grid grid-cols-2 ${compact ? "gap-1 pt-0.5" : "gap-2 pt-1"} font-sans`}>
+                      <div className={`flex flex-wrap ${compact ? "gap-x-3 gap-y-0.5 text-[9px]" : "gap-x-5 gap-y-1 text-[12px]"} text-slate-800`}>
                         {q.options.map((opt, oi) => (
-                          <div key={oi} className={`flex items-center gap-1 ${compact ? "text-[10px]" : "text-xs"} text-slate-700`}>
-                            <span className="font-bold">({String.fromCharCode(97 + oi)})</span>
-                            <span>{opt}</span>
-                          </div>
+                          <span key={oi}>
+                            <span className="font-bold">({String.fromCharCode(97 + oi)})</span> {opt}
+                          </span>
                         ))}
                       </div>
                     )}
 
                     {/* Table Display */}
                     {q.hasTable && q.tableData?.headers?.length > 0 && (
-                      <div className={`${compact ? "pt-1" : "pt-2"} font-sans overflow-x-auto`}>
-                        <table className={`border-collapse border border-slate-400 ${compact ? "text-[10px]" : "text-xs"}`}>
+                      <div className={`${compact ? "pt-1" : "pt-2"} overflow-x-auto`}>
+                        <table className={`border-collapse border border-slate-400 ${compact ? "text-[8.5px]" : "text-[11px]"}`}>
                           <thead>
                             <tr className="bg-slate-100">
                               {q.tableData.headers.map((h, hi) => (
-                                <th key={hi} className={`border border-slate-400 ${compact ? "px-2 py-0.5" : "px-3 py-1"} font-bold text-slate-800`}>
+                                <th key={hi} className={`border border-slate-400 ${compact ? "px-1.5 py-0.5" : "px-2.5 py-1"} font-bold text-slate-800`}>
                                   {h}
                                 </th>
                               ))}
@@ -1412,7 +1547,7 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
                             {(q.tableData.rows || []).map((row, ri) => (
                               <tr key={ri}>
                                 {row.map((cell, ci) => (
-                                  <td key={ci} className={`border border-slate-400 ${compact ? "px-2 py-0.5" : "px-3 py-1"} text-center text-slate-700`}>
+                                  <td key={ci} className={`border border-slate-400 ${compact ? "px-1.5 py-0.5" : "px-2.5 py-1"} text-center text-slate-700`}>
                                     {cell}
                                   </td>
                                 ))}
@@ -1425,17 +1560,26 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
 
                     {/* Image / Diagram Display */}
                     {q.hasImage && q.imageUrl && (
-                      <div className={`${compact ? "pt-1" : "pt-2"} font-sans`}>
-                        <img src={q.imageUrl} alt="Diagram" className={`${compact ? "max-w-[180px] max-h-28" : "max-w-xs max-h-48"} border border-slate-300 rounded-lg p-1 bg-white`} />
+                      <div className={`${compact ? "pt-2" : "pt-3"}`}>
+                        <img src={q.imageUrl} alt="Diagram" className={`${compact ? "max-w-[160px] max-h-24" : "max-w-[280px] max-h-44"} border border-slate-300 rounded-lg p-1 bg-white`} />
                         {q.imageCaption && (
-                          <p className={`${compact ? "text-[10px]" : "text-[11px]"} text-slate-500 italic mt-1 font-sans`}>{q.imageCaption}</p>
+                          <p className={`${compact ? "text-[8.5px]" : "text-[10.5px]"} text-slate-500 italic mt-1`}>{q.imageCaption}</p>
                         )}
                       </div>
                     )}
+                    {isEightWithOr && q.orText?.trim() && (
+                      <div className={`${compact ? "pt-0.5" : "pt-1"}`}>
+                        <div className={`text-center font-bold italic text-slate-800 ${compact ? "text-[9px]" : "text-[11.5px]"}`}>
+                          Or
+                        </div>
+                        <div className="text-slate-900 font-medium"><strong>(B) </strong>{q.orText}</div>
+                      </div>
+                    )}
                   </div>
-                  <span className={`font-bold italic text-slate-600 shrink-0 self-start ${compact ? "ml-1 text-[10px]" : "ml-2"}`}>[{q.marks}M]</span>
+                  <span className={`font-bold italic text-slate-600 shrink-0 self-start ${compact ? "text-[8.5px]" : "text-[11px]"}`}>[{q.marks}M]</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
@@ -1455,9 +1599,13 @@ function PreviewView({ paper, papers = [], onBack }) {
   }, [paper, papers, rightPaperId]);
 
   const buildPaperBodyHtml = (targetPaper) => {
-    const sectionsHtml = (targetPaper.sections || []).map(sec => {
+    const logoSrc = escapePaperHtml(getCollegeLogoSrc());
+    const sectionsHtml = (targetPaper.sections || []).map((sec, si) => {
       const tot = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
-      const qsHtml = (sec.questions || []).map(q => {
+      const marksSummary = getSectionMarksSummary(sec) || `${tot} Marks`;
+      const qsHtml = (sec.questions || []).map((q, qi) => {
+        const qNo = getGlobalQuestionNo(targetPaper.sections, si, qi);
+        const isEightWithOr = q.type === "8 Mark" && q.hasOrOption;
         let extraContent = "";
 
         if (q.type === "MCQ" && q.options?.length) {
@@ -1488,10 +1636,16 @@ function PreviewView({ paper, papers = [], onBack }) {
 
         return `
           <div class="question-row">
-            <span class="q-no">${escapePaperHtml(q.questionNo)}.</span>
+            <span class="q-no">${escapePaperHtml(qNo)}.</span>
             <div class="q-body">
-              <div class="q-text">${escapePaperHtml(q.text)}</div>
+              <div class="q-text">${isEightWithOr ? "<strong>(A) </strong>" : ""}${escapePaperHtml(q.text)}</div>
               ${extraContent}
+              ${isEightWithOr && q.orText?.trim() ? `
+                <div class="or-option">
+                  <div class="or-divider"><span>Or</span></div>
+                  <div class="or-text"><strong>(B) </strong>${escapePaperHtml(q.orText)}</div>
+                </div>
+              ` : ""}
             </div>
             <span class="q-marks">[${escapePaperHtml(q.marks)}M]</span>
           </div>
@@ -1500,309 +1654,432 @@ function PreviewView({ paper, papers = [], onBack }) {
 
       return `
         <div class="section-block">
-          <div class="section-heading">${escapePaperHtml(sec.sectionLabel)}${sec.instructions ? " — " + escapePaperHtml(sec.instructions) : ""} (${tot} Marks)</div>
+          <div class="section-heading">
+            <div class="section-heading-center">
+              <div class="section-label">${escapePaperHtml(formatPartLabel(sec.sectionLabel, si))}</div>
+            </div>
+            <div class="section-marks">(${escapePaperHtml(marksSummary)})</div>
+          </div>
           ${qsHtml}
         </div>
       `;
     }).join("");
-
-    const instHtml = targetPaper.instructions
-      ? `<div class="instructions-box"><strong>Instructions:</strong><br/>${escapePaperHtml(targetPaper.instructions).replace(/\n/g, "<br/>")}</div>`
-      : "";
     const yearVal = targetPaper.year || (targetPaper.semester <= 2 ? 1 : targetPaper.semester <= 4 ? 2 : targetPaper.semester <= 6 ? 3 : 4);
 
     return `
       <div class="inst-header">
-        <div class="college-name">Vivekananda College of Arts and Science</div>
-        <div class="exam-title">${escapePaperHtml(targetPaper.examType)} Examination — ${escapePaperHtml(targetPaper.academicYear || "2025-2026")}</div>
+        <div class="college-header">
+          <span class="college-logo-spacer" aria-hidden="true"></span>
+          <div class="college-title-block">
+            <div class="college-name">VIVEKANANDA COLLEGE OF ARTS AND SCIENCE</div>
+            <div class="college-address">${escapePaperHtml(COLLEGE_ADDRESS)}</div>
+            <div class="exam-title">${escapePaperHtml(formatExamType(targetPaper.examType))} EXAMINATION — ${escapePaperHtml(targetPaper.academicYear || "2025-2026")}</div>
+          </div>
+          <img src="${logoSrc}" class="college-logo" alt="VCAS Logo" onerror="this.style.visibility='hidden'" />
+        </div>
         <table class="meta-table">
           <tr>
-            <td>Subject: ${escapePaperHtml(targetPaper.subjectCode)} – ${escapePaperHtml(targetPaper.subjectName)}</td>
-            <td style="text-align: right;">Department: ${escapePaperHtml(targetPaper.department || "-")}</td>
+            <td class="meta-left">YEAR &amp; DEPT: ${escapePaperHtml(yearVal)} Year – ${escapePaperHtml(targetPaper.department || "-")}</td>
+            <td class="meta-right">DATE: ${escapePaperHtml(formatPaperDate(targetPaper.examDate))}</td>
           </tr>
           <tr>
-            <td>Year: ${escapePaperHtml(yearVal)} | Semester: ${escapePaperHtml(targetPaper.semester)}</td>
-            <td style="text-align: right;">Duration: ${escapePaperHtml(targetPaper.duration)} | Max. Marks: ${escapePaperHtml(targetPaper.totalMarks)}</td>
+            <td class="meta-left">SUBJECT: ${escapePaperHtml(targetPaper.subjectCode ? `${targetPaper.subjectCode} – ${targetPaper.subjectName || ""}` : (targetPaper.subjectName || "-"))}</td>
+            <td class="meta-right">MARK: ${escapePaperHtml(targetPaper.totalMarks ?? "-")}</td>
+          </tr>
+          <tr>
+            <td class="meta-left">SEMESTER: ${escapePaperHtml(targetPaper.semester ?? "-")}</td>
+            <td class="meta-right">DURATION: ${escapePaperHtml(targetPaper.duration || "-")}</td>
           </tr>
         </table>
       </div>
-      ${instHtml}
       ${sectionsHtml}
     `;
   };
 
   const handlePrint = async () => {
-    const w = window.open("", "_blank");
-    if (!w) {
-      alert("Please allow popups to print question paper.");
+    const isTwoUp = printLayout === "2up";
+    // Fit inside both A4 (297 x 210 mm landscape) and US Letter (279.4 x 215.9 mm landscape)
+    // so printing at 100% never clips the right-hand question paper.
+    const printPageWidthMm = isTwoUp ? 279.4 : 210;
+    const printPageHeightMm = isTwoUp ? 210 : 279.4;
+    const printRootId = "vcas-qp-print-root";
+    const printStyleId = "vcas-qp-print-style";
+    const pdfFrameId = "vcas-qp-pdf-frame";
+    let leftPaperHtml = "";
+    let rightPaperHtml = "";
+    try {
+      leftPaperHtml = buildPaperBodyHtml(paper);
+      rightPaperHtml = isTwoUp ? buildPaperBodyHtml(rightPaper) : "";
+    } catch (error) {
+      console.error("Could not prepare question paper for printing:", error);
+      alert(`Could not prepare the question paper for printing. ${error.message || "Please try again."}`);
       return;
     }
 
-    const isTwoUp = printLayout === "2up";
-    const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title></title>
-        <style>
-          @page {
-            size: ${isTwoUp ? "A4 landscape" : "A4 portrait"};
-            margin: 0;
-          }
-          * {
-            box-sizing: border-box;
-          }
-          .print-page {
-            width: ${isTwoUp ? "297mm" : "210mm"};
-            height: ${isTwoUp ? "210mm" : "297mm"};
-            overflow: hidden;
-            background: #fff;
-          }
-          body {
-            font-family: 'Times New Roman', serif;
-            margin: 0;
-            padding: 0;
-            color: #111;
-            line-height: ${isTwoUp ? "1.28" : "1.4"};
-            background: #fff;
-          }
-          .two-up-sheet {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            width: 287mm;
-            height: 200mm;
-            margin: 5mm auto;
-            align-items: start;
-          }
-          .paper-half {
-            padding: 2mm 4.5mm;
-            min-width: 0;
-            height: 200mm;
-            overflow: hidden;
-          }
-          .paper-frame {
-            width: 186mm;
-            height: 273mm;
-            margin: 12mm auto;
-            overflow: hidden;
-          }
-          .paper-content {
-            display: flow-root;
-            transform-origin: top left;
-          }
-          .paper-half-left {
-            border-right: 1px dashed #64748b;
-            padding-right: 5mm;
-          }
-          .paper-half-right {
-            padding-left: 5mm;
-          }
-          .inst-header {
-            text-align: center;
-            border-bottom: ${isTwoUp ? "1.5px" : "2px"} solid #111;
-            padding-bottom: ${isTwoUp ? "5px" : "12px"};
-            margin-bottom: ${isTwoUp ? "8px" : "18px"};
-          }
-          .college-name {
-            font-size: ${isTwoUp ? "13.5px" : "20px"};
-            font-weight: bold;
-            text-transform: uppercase;
-            margin: 0;
-          }
-          .exam-title {
-            font-size: ${isTwoUp ? "11px" : "16px"};
-            font-weight: bold;
-            margin: ${isTwoUp ? "2px 0" : "4px 0"};
-          }
-          .meta-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: ${isTwoUp ? "4px" : "10px"};
-            font-size: ${isTwoUp ? "9.5px" : "13px"};
-            font-weight: bold;
-          }
-          .meta-table td { padding: ${isTwoUp ? "1.5px 2px" : "4px"}; }
-          .instructions-box {
-            border: 1px solid #333;
-            padding: ${isTwoUp ? "4px 7px" : "10px"};
-            margin: ${isTwoUp ? "6px 0" : "15px 0"};
-            font-size: ${isTwoUp ? "9px" : "12.5px"};
-          }
-          .section-block { margin: ${isTwoUp ? "8px 0" : "25px 0"}; }
-          .section-heading {
-            font-weight: bold;
-            font-size: ${isTwoUp ? "10.5px" : "14.5px"};
-            border-bottom: 1px solid #333;
-            padding-bottom: ${isTwoUp ? "2px" : "4px"};
-            margin-bottom: ${isTwoUp ? "6px" : "14px"};
-            text-transform: uppercase;
-          }
-          .question-row {
-            display: flex;
-            gap: ${isTwoUp ? "5px" : "10px"};
-            margin-bottom: ${isTwoUp ? "6px" : "16px"};
-            font-size: ${isTwoUp ? "9.5px" : "14px"};
-            page-break-inside: avoid;
-            break-inside: avoid;
-          }
-          .q-no { font-weight: bold; min-width: ${isTwoUp ? "18px" : "25px"}; }
-          .q-body { flex: 1; min-width: 0; }
-          .q-text { font-size: ${isTwoUp ? "9.5px" : "14px"}; }
-          .q-marks { font-weight: bold; font-style: italic; min-width: ${isTwoUp ? "30px" : "45px"}; text-align: right; }
-          .mcq-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: ${isTwoUp ? "2px 6px" : "6px"};
-            margin-top: ${isTwoUp ? "3px" : "8px"};
-            font-size: ${isTwoUp ? "9px" : "13px"};
-          }
-          .q-table {
-            width: auto;
-            min-width: ${isTwoUp ? "50%" : "60%"};
-            margin: ${isTwoUp ? "4px 0" : "10px 0"};
-            border-collapse: collapse;
-            font-size: ${isTwoUp ? "8.5px" : "12.5px"};
-          }
-          .q-table th, .q-table td {
-            border: 1px solid #333;
-            padding: ${isTwoUp ? "2px 5px" : "5px 10px"};
-            text-align: center;
-          }
-          .q-table th { background: #f2f2f2; }
-          .q-image-box { margin: ${isTwoUp ? "4px 0" : "10px 0"}; }
-          .q-img {
-            max-width: ${isTwoUp ? "170px" : "320px"};
-            max-height: ${isTwoUp ? "105px" : "220px"};
-            object-fit: contain;
-            border: 1px solid #ccc;
-          }
-          .q-caption { font-size: ${isTwoUp ? "8.5px" : "11.5px"}; font-style: italic; color: #555; margin-top: 2px; }
-          @media print {
-            body { margin: 0; }
-          }
-        </style>
-      </head>
-      <body>
-        ${isTwoUp ? `
-          <div class="print-page">
-            <div class="two-up-sheet">
-              <div class="paper-half paper-half-left">
-                <div class="paper-content">${buildPaperBodyHtml(paper)}</div>
-              </div>
-              <div class="paper-half paper-half-right">
-                <div class="paper-content">${buildPaperBodyHtml(rightPaper)}</div>
-              </div>
-            </div>
+    const pageMarkup = isTwoUp ? `
+      <div class="print-page">
+        <div class="two-up-sheet">
+          <div class="paper-half">
+            <div class="paper-frame"><div class="paper-content">${leftPaperHtml}</div></div>
           </div>
-        ` : `<div class="print-page"><div class="paper-frame"><div class="paper-content">${buildPaperBodyHtml(paper)}</div></div></div>`}
-      </body>
-      </html>
-    `;
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
+          <div class="paper-half">
+            <div class="paper-frame"><div class="paper-content">${rightPaperHtml}</div></div>
+          </div>
+        </div>
+      </div>
+    ` : `<div class="print-page"><div class="paper-frame"><div class="paper-content">${leftPaperHtml}</div></div></div>`;
 
-    let printed = false;
+    const printCss = `
+      #${printRootId} {
+        position: fixed !important;
+        left: -20000px !important;
+        top: 0 !important;
+        width: auto !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        pointer-events: none !important;
+        z-index: -1 !important;
+        font-family: 'Times New Roman', serif;
+        color: #111;
+        line-height: ${isTwoUp ? "1.28" : "1.4"};
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      #${printRootId} * {
+        box-sizing: border-box;
+      }
+      #${printRootId} .print-page {
+        width: ${printPageWidthMm}mm;
+        height: ${printPageHeightMm}mm;
+        overflow: hidden;
+        background: #fff;
+        position: relative;
+        margin: 0 auto;
+      }
+      #${printRootId} .two-up-sheet {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        height: 100%;
+        align-items: start;
+      }
+      #${printRootId} .paper-half {
+        padding: 4mm;
+        min-width: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      #${printRootId} .paper-frame {
+        width: ${isTwoUp ? "100%" : "186mm"};
+        height: ${isTwoUp ? "100%" : "272mm"};
+        margin: ${isTwoUp ? "0" : "12mm auto"};
+        padding: ${isTwoUp ? "4mm 4.5mm" : "5mm 6mm"};
+        border: 1px solid #111;
+        overflow: hidden;
+        background: #fff;
+      }
+      #${printRootId} .paper-content {
+        display: flow-root;
+        transform-origin: top left;
+      }
+      #${printRootId} .inst-header {
+        text-align: center;
+        border-bottom: ${isTwoUp ? "1.5px" : "2px"} solid #111;
+        padding-bottom: ${isTwoUp ? "4px" : "10px"};
+        margin-bottom: ${isTwoUp ? "5px" : "14px"};
+      }
+      #${printRootId} .college-header {
+        display: flex;
+        align-items: center;
+        gap: ${isTwoUp ? "6px" : "8px"};
+        width: 100%;
+      }
+      #${printRootId} .college-logo,
+      #${printRootId} .college-logo-spacer {
+        flex: 0 0 auto;
+        width: ${isTwoUp ? "30px" : "46px"};
+        height: ${isTwoUp ? "30px" : "46px"};
+      }
+      #${printRootId} .college-logo {
+        display: block;
+        object-fit: contain;
+      }
+      #${printRootId} .college-logo-spacer {
+        visibility: hidden;
+      }
+      #${printRootId} .college-title-block {
+        flex: 1 1 auto;
+        min-width: 0;
+        text-align: center;
+        padding: 0;
+      }
+      #${printRootId} .college-name {
+        font-size: ${isTwoUp ? "15px" : "21px"};
+        font-weight: bold;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1.12;
+        margin: 0;
+        overflow-wrap: break-word;
+      }
+      #${printRootId} .college-address {
+        font-size: ${isTwoUp ? "8.5px" : "11px"};
+        font-weight: bold;
+        margin-top: ${isTwoUp ? "1px" : "2px"};
+      }
+      #${printRootId} .exam-title {
+        font-size: ${isTwoUp ? "9.5px" : "12.5px"};
+        font-weight: bold;
+        margin: ${isTwoUp ? "1px 0 0" : "2px 0 0"};
+      }
+      #${printRootId} .meta-table {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        margin-top: ${isTwoUp ? "4px" : "8px"};
+        font-size: ${isTwoUp ? "8.5px" : "11.5px"};
+        font-weight: bold;
+      }
+      #${printRootId} .meta-table td {
+        padding: ${isTwoUp ? "1px 2px" : "3px 4px"};
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      #${printRootId} .meta-table td.meta-left { padding-right: ${isTwoUp ? "8px" : "12px"}; }
+      #${printRootId} .meta-table td.meta-right {
+        padding-left: ${isTwoUp ? "8px" : "12px"};
+        padding-right: ${isTwoUp ? "8px" : "10px"};
+        text-align: right;
+      }
+      #${printRootId} .section-block {
+        margin: ${isTwoUp ? "3px 0 5px" : "8px 0"};
+      }
+      #${printRootId} .section-heading {
+        position: relative;
+        text-align: center;
+        font-weight: bold;
+        border-bottom: 1px solid #333;
+        padding-bottom: ${isTwoUp ? "3px" : "5px"};
+        margin: 0 0 ${isTwoUp ? "3px" : "6px"};
+        line-height: 1.3;
+      }
+      #${printRootId} .section-label {
+        font-weight: bold;
+        text-transform: uppercase;
+        font-size: ${isTwoUp ? "10.5px" : "13.5px"};
+      }
+      #${printRootId} .section-marks {
+        position: absolute;
+        right: 0;
+        bottom: ${isTwoUp ? "2px" : "3px"};
+        white-space: nowrap;
+        text-align: right;
+        font-size: ${isTwoUp ? "8.5px" : "11px"};
+        font-weight: bold;
+        line-height: 1.2;
+      }
+      #${printRootId} .question-row {
+        display: flex;
+        gap: ${isTwoUp ? "5px" : "10px"};
+        margin-bottom: ${isTwoUp ? "2px" : "6px"};
+        font-size: ${isTwoUp ? "9.5px" : "13.5px"};
+      }
+      #${printRootId} .q-no { font-weight: bold; min-width: ${isTwoUp ? "16px" : "24px"}; }
+      #${printRootId} .q-body { flex: 1; min-width: 0; }
+      #${printRootId} .q-text { font-size: ${isTwoUp ? "9.5px" : "13.5px"}; }
+      #${printRootId} .q-marks { font-weight: bold; font-style: italic; min-width: ${isTwoUp ? "28px" : "42px"}; text-align: right; font-size: ${isTwoUp ? "8.5px" : "11.5px"}; }
+      #${printRootId} .or-option {
+        margin-top: ${isTwoUp ? "2px" : "6px"};
+      }
+      #${printRootId} .or-divider {
+        text-align: center;
+        margin: ${isTwoUp ? "1px 0" : "4px 0"};
+        color: #111;
+        font-size: ${isTwoUp ? "9px" : "12px"};
+        font-weight: bold;
+        font-style: italic;
+      }
+      #${printRootId} .or-text { font-size: ${isTwoUp ? "9.5px" : "13.5px"}; }
+      #${printRootId} .mcq-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: ${isTwoUp ? "1px 12px" : "4px 18px"};
+        margin-top: ${isTwoUp ? "2px" : "6px"};
+        font-size: ${isTwoUp ? "9px" : "12.5px"};
+      }
+      #${printRootId} .q-table {
+        width: auto;
+        min-width: ${isTwoUp ? "50%" : "60%"};
+        margin: ${isTwoUp ? "4px 0" : "10px 0"};
+        border-collapse: collapse;
+        font-size: ${isTwoUp ? "8.5px" : "12px"};
+      }
+      #${printRootId} .q-table th, #${printRootId} .q-table td {
+        border: 1px solid #333;
+        padding: ${isTwoUp ? "2px 5px" : "5px 10px"};
+        text-align: center;
+      }
+      #${printRootId} .q-table th { background: #f2f2f2; }
+      #${printRootId} .q-image-box { margin: ${isTwoUp ? "8px 0 4px" : "12px 0 6px"}; }
+      #${printRootId} .q-img {
+        max-width: ${isTwoUp ? "160px" : "300px"};
+        max-height: ${isTwoUp ? "100px" : "210px"};
+        object-fit: contain;
+        border: 1px solid #ccc;
+      }
+      #${printRootId} .q-caption { font-size: ${isTwoUp ? "8.5px" : "11px"}; font-style: italic; color: #555; margin-top: 2px; }
+    `;
+
+    const oldStyle = document.getElementById(printStyleId);
+    if (oldStyle) oldStyle.remove();
+    const oldRoot = document.getElementById(printRootId);
+    if (oldRoot) oldRoot.remove();
+
+    const styleEl = document.createElement("style");
+    styleEl.id = printStyleId;
+    styleEl.textContent = printCss;
+    document.head.appendChild(styleEl);
+
+    const root = document.createElement("div");
+    root.id = printRootId;
+    root.setAttribute("aria-hidden", "true");
+    root.innerHTML = pageMarkup;
+    document.body.appendChild(root);
+
+    const cleanupRoot = () => {
+      if (root.parentNode) root.parentNode.removeChild(root);
+      if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+    };
+
     const fitPaperContents = () => {
-      w.document.querySelectorAll(".paper-content").forEach(content => {
+      root.querySelectorAll(".paper-content").forEach(content => {
         const frame = content.parentElement;
         if (!frame) return;
-        const frameStyles = w.getComputedStyle(frame);
+        const frameStyles = window.getComputedStyle(frame);
+        const availableWidth = frame.clientWidth
+          - parseFloat(frameStyles.paddingLeft)
+          - parseFloat(frameStyles.paddingRight);
         const availableHeight = frame.clientHeight
           - parseFloat(frameStyles.paddingTop)
           - parseFloat(frameStyles.paddingBottom);
-        if (availableHeight <= 0 || content.scrollHeight <= 0) return;
-
-        let scale = 1;
-        for (let attempt = 0; attempt < 5; attempt += 1) {
-          content.style.width = `${100 / scale}%`;
-          content.style.transform = `scale(${scale})`;
-          const nextScale = Math.min(1, availableHeight / content.scrollHeight);
-          if (Math.abs(nextScale - scale) < 0.005) {
-            scale = nextScale;
-            break;
-          }
-          scale = nextScale;
-        }
-
-        content.style.width = `${100 / scale}%`;
+        if (availableWidth <= 0 || availableHeight <= 0 || content.scrollWidth <= 0 || content.scrollHeight <= 0) return;
+        content.style.width = "100%";
+        content.style.transform = "none";
+        const scale = Math.min(1, availableWidth / content.scrollWidth, availableHeight / content.scrollHeight);
         content.style.transform = `scale(${scale})`;
       });
     };
-    const runPrint = async () => {
-      if (printed) return;
-      printed = true;
 
-      try {
-        const images = Array.from(w.document.images || []);
-        await Promise.race([
-          Promise.all(images.map(img => img.complete
+    const waitForImages = () => Promise.all(
+      Array.from(root.querySelectorAll("img")).map(img => {
+        if (img.complete) {
+          return img.naturalWidth > 0
             ? Promise.resolve()
-            : new Promise(resolve => {
-              img.addEventListener("load", resolve, { once: true });
-              img.addEventListener("error", resolve, { once: true });
-            }))),
-          new Promise(resolve => setTimeout(resolve, 5000))
-        ]);
-        if (w.document.fonts?.ready) await w.document.fonts.ready;
-
-        fitPaperContents();
-        const page = w.document.querySelector(".print-page");
-        if (!page) throw new Error("Could not find the question-paper page to print.");
-
-        const canvas = await html2canvas(page, {
-          backgroundColor: "#ffffff",
-          scale: 3,
-          useCORS: true
+            : Promise.reject(new Error("A question-paper image or the college logo could not be loaded."));
+        }
+        return new Promise((resolve, reject) => {
+          img.addEventListener("load", resolve, { once: true });
+          img.addEventListener("error", () => {
+            reject(new Error("A question-paper image or the college logo could not be loaded."));
+          }, { once: true });
         });
-        const pdf = new jsPDF({
-          orientation: isTwoUp ? "landscape" : "portrait",
-          unit: "mm",
-          format: "a4"
-        });
-        pdf.addImage(
-          canvas,
-          "PNG",
-          0,
-          0,
-          isTwoUp ? 297 : 210,
-          isTwoUp ? 210 : 297
-        );
+      })
+    );
 
-        const pdfUrl = URL.createObjectURL(pdf.output("blob"));
-        w.document.open();
-        w.document.write(`
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <title></title>
-              <style>
-                html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-                iframe { display: block; width: 100%; height: 100%; border: 0; }
-              </style>
-            </head>
-            <body><iframe title="Question paper PDF"></iframe></body>
-          </html>
-        `);
-        w.document.close();
+    let timeoutId;
+    try {
+      await Promise.race([
+        waitForImages().then(() => (document.fonts?.ready ? document.fonts.ready : null)),
+        new Promise((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            reject(new Error("Timed out while loading paper images."));
+          }, 8000);
+        })
+      ]);
+      window.clearTimeout(timeoutId);
+      fitPaperContents();
+      await new Promise(resolve => {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+      });
 
-        const pdfFrame = w.document.querySelector("iframe");
-        if (!pdfFrame) throw new Error("Could not open the question-paper PDF preview.");
-        w.addEventListener("beforeunload", () => URL.revokeObjectURL(pdfUrl), { once: true });
-        pdfFrame.addEventListener("load", () => {
-          setTimeout(() => {
-            pdfFrame.contentWindow.focus();
-            pdfFrame.contentWindow.print();
-          }, 500);
-        }, { once: true });
-        pdfFrame.src = pdfUrl;
-      } catch (error) {
-        console.error("Could not prepare question paper for printing:", error);
-        w.close();
-        alert("Could not prepare the question paper for printing. Please try again.");
-      }
-    };
-    setTimeout(runPrint, 250);
+      const pageEl = root.querySelector(".print-page");
+      if (!pageEl) throw new Error("Could not find the question-paper page to print.");
+
+      const canvas = await html2canvas(pageEl, {
+        backgroundColor: "#ffffff",
+        scale: 3,
+        useCORS: true,
+        logging: false
+      });
+      const pdf = new jsPDF({
+        orientation: isTwoUp ? "landscape" : "portrait",
+        unit: "mm",
+        format: [printPageWidthMm, printPageHeightMm]
+      });
+      pdf.addImage(
+        canvas.toDataURL("image/jpeg", 0.95),
+        "JPEG",
+        0,
+        0,
+        printPageWidthMm,
+        printPageHeightMm
+      );
+      const pdfUrl = URL.createObjectURL(pdf.output("blob"));
+      cleanupRoot();
+
+      document.querySelectorAll(`#${pdfFrameId}`).forEach(frame => {
+        if (frame.src && frame.src.startsWith("blob:")) URL.revokeObjectURL(frame.src);
+        frame.remove();
+      });
+
+      const pdfFrame = document.createElement("iframe");
+      pdfFrame.id = pdfFrameId;
+      pdfFrame.title = "Question paper print preview";
+      pdfFrame.setAttribute("aria-hidden", "true");
+      pdfFrame.style.cssText = `position:fixed;left:-10000px;top:0;width:${printPageWidthMm}mm;height:${printPageHeightMm}mm;border:0;`;
+      let pdfFrameCleaned = false;
+      const cleanupPdfFrame = () => {
+        if (pdfFrameCleaned) return;
+        pdfFrameCleaned = true;
+        if (pdfFrame.parentNode) pdfFrame.parentNode.removeChild(pdfFrame);
+        URL.revokeObjectURL(pdfUrl);
+      };
+      pdfFrame.addEventListener("load", () => {
+        window.setTimeout(() => {
+          try {
+            const frameWindow = pdfFrame.contentWindow;
+            if (!frameWindow) throw new Error("Could not open the question-paper print preview.");
+            try {
+              frameWindow.addEventListener("afterprint", () => {
+                window.setTimeout(cleanupPdfFrame, 1000);
+              }, { once: true });
+            } catch (_) {
+              // Some browsers restrict events on the built-in PDF viewer window.
+            }
+            frameWindow.focus();
+            frameWindow.print();
+          } catch (error) {
+            cleanupPdfFrame();
+            console.error("Could not open question-paper print preview:", error);
+            alert(`Could not open the question-paper print preview. ${error.message || "Please try again."}`);
+          }
+        }, 400);
+      }, { once: true });
+      pdfFrame.addEventListener("error", () => {
+        cleanupPdfFrame();
+        alert("Could not open the question-paper print preview. Please try again.");
+      }, { once: true });
+      document.body.appendChild(pdfFrame);
+      pdfFrame.src = pdfUrl;
+      window.setTimeout(cleanupPdfFrame, 600000);
+    } catch (error) {
+      window.clearTimeout(timeoutId);
+      cleanupRoot();
+      console.error("Could not prepare question paper for printing:", error);
+      alert(`Could not prepare the question paper for printing. ${error.message || "Please try again."}`);
+    }
   };
 
   return (
@@ -1871,21 +2148,20 @@ function PreviewView({ paper, papers = [], onBack }) {
         {printLayout === "2up" ? (
           <div className="max-w-7xl mx-auto space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 px-2">
-              <span>A4 Landscape — Left Side (Student Set 1)</span>
-              <span className="text-indigo-600">✂ Cut along dashed center line</span>
+              <span>Left Side (Student Set 1)</span>
               <span>Right Side (Student Set 2)</span>
             </div>
-            <div className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x-2 divide-dashed divide-slate-300">
-              <div className="min-w-0">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="min-w-0 bg-white rounded-2xl shadow-xl border-2 border-slate-800 overflow-hidden">
                 <QuestionPaperSheet targetPaper={paper} compact />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 bg-white rounded-2xl shadow-xl border-2 border-slate-800 overflow-hidden">
                 <QuestionPaperSheet targetPaper={rightPaper} compact />
               </div>
             </div>
           </div>
         ) : (
-          <div className="bg-white max-w-4xl mx-auto rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+          <div className="bg-white max-w-4xl mx-auto rounded-3xl shadow-xl border-2 border-slate-800 overflow-hidden">
             <QuestionPaperSheet targetPaper={paper} compact={false} />
           </div>
         )}
