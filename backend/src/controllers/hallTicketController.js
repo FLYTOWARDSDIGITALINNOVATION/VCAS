@@ -486,8 +486,14 @@ exports.createOrUpdateAllocation = async (req, res) => {
       allocatedByStaffName,
       commonSubjects,
       students,
-      instructions
+      instructions,
+      removedSubjectCodes
     } = req.body;
+    const removedSubjectCodeSet = new Set(
+      (Array.isArray(removedSubjectCodes) ? removedSubjectCodes : [])
+        .map(code => String(code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
 
     console.log('[HallTicket] Saving allocation:', {
       examName,
@@ -513,8 +519,12 @@ exports.createOrUpdateAllocation = async (req, res) => {
     }
 
     const cleanCommonSubjects = deduplicateSubjects(commonSubjects)
-      .filter(s => !['CS2003', 'CS2006', 'SF76'].includes((s.code || '').toUpperCase()));
-    const cleanStudents = deduplicateStudents(students, cleanCommonSubjects);
+      .filter(s => !['CS2003', 'CS2006', 'SF76'].includes((s.code || '').toUpperCase()))
+      .filter(s => !removedSubjectCodeSet.has((s.code || '').toUpperCase()));
+    const cleanStudents = deduplicateStudents(students, cleanCommonSubjects).map(st => ({
+      ...st,
+      subjects: (st.subjects || []).filter(s => !removedSubjectCodeSet.has((s.code || '').toUpperCase()))
+    }));
 
     const seenHalls = new Set();
     const cleanHalls = (halls || []).filter(h => {
@@ -546,11 +556,12 @@ exports.createOrUpdateAllocation = async (req, res) => {
 
     // Helper to merge existing allocation students with new incoming students
     const mergeWithExisting = (existingDoc) => {
-      // 1. Merge common subjects
+      // 1. Merge common subjects, but never resurrect subjects the staff explicitly removed
       const combinedSubjects = deduplicateSubjects([
         ...(existingDoc.commonSubjects || []),
         ...cleanCommonSubjects
-      ]).filter(s => !['CS2003', 'CS2006', 'SF76'].includes((s.code || '').toUpperCase()));
+      ]).filter(s => !['CS2003', 'CS2006', 'SF76'].includes((s.code || '').toUpperCase()))
+        .filter(s => !removedSubjectCodeSet.has((s.code || '').toUpperCase()));
 
       // 2. Merge halls
       const hallMap = new Map();
@@ -578,7 +589,8 @@ exports.createOrUpdateAllocation = async (req, res) => {
             deskNo: st.deskNo,
             eligible: st.eligible !== false,
             remarks: st.remarks || 'Eligible for Examination',
-            subjects: Array.isArray(st.subjects) ? [...st.subjects] : []
+            subjects: (Array.isArray(st.subjects) ? [...st.subjects] : [])
+              .filter(s => !removedSubjectCodeSet.has(String(s?.code || '').trim().toUpperCase()))
           });
         }
       });
@@ -620,7 +632,8 @@ exports.createOrUpdateAllocation = async (req, res) => {
               session: s.session || match?.session || 'Forenoon (FN)',
               time: (s.time !== undefined && s.time !== null && s.time !== '') ? s.time : (match?.time || s.time || '')
             };
-          }).filter(s => !['CS2003', 'CS2006', 'SF76'].includes(s.code));
+          }).filter(s => !['CS2003', 'CS2006', 'SF76'].includes(s.code))
+            .filter(s => !removedSubjectCodeSet.has((s.code || '').toUpperCase()));
 
           current.subjects = mergedSubs;
           studentMap.set(roll, current);
@@ -1128,20 +1141,36 @@ exports.updateSubjectSchedule = async (req, res) => {
 // @route   POST /api/hall-tickets/remove-subject-schedule
 exports.removeSubjectSchedule = async (req, res) => {
   try {
-    const { code, department, allocationId } = req.body;
+    const { code, department, semester, allocationId, allocationIds } = req.body;
     if (!code) {
       return res.status(400).json({ success: false, message: 'Subject code is required' });
     }
     const cleanCode = code.trim().toUpperCase();
+    const escapeRegex = (value = '') => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    const filter = {};
-    if (allocationId) {
-      filter._id = allocationId;
-    } else {
-      if (department && department !== 'All' && department !== 'All Departments') {
-        filter.department = new RegExp(department.trim().split(' ')[0], 'i');
-      }
+    // Remove from the selected allocation and from the allocation matching the selected
+    // department/semester, so the deletion also sticks when the form saves by dept + sem.
+    const allocationFilters = [];
+    const candidateIds = [
+      ...(Array.isArray(allocationIds) ? allocationIds : []),
+      allocationId
+    ]
+      .map(id => String(id || '').trim())
+      .filter(id => /^[0-9a-fA-F]{24}$/.test(id));
+    if (candidateIds.length === 1) {
+      allocationFilters.push({ _id: candidateIds[0] });
+    } else if (candidateIds.length > 1) {
+      allocationFilters.push({ _id: { $in: Array.from(new Set(candidateIds)) } });
     }
+    if (department && department !== 'All' && department !== 'All Departments') {
+      const deptToken = department.trim().split(' ')[0];
+      const deptFilter = { department: new RegExp(escapeRegex(deptToken), 'i') };
+      if (semester && Number(semester)) deptFilter.semester = Number(semester);
+      allocationFilters.push(deptFilter);
+    }
+    const filter = allocationFilters.length === 1
+      ? allocationFilters[0]
+      : (allocationFilters.length > 1 ? { $or: allocationFilters } : {});
 
     const allocations = await HallTicket.find(filter);
 

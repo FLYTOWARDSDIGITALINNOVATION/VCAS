@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { API_BASE, BACKEND_URL, getKnownDepartments } from '../../apiConfig';
 import {
   Ticket, Building2, Users, Calendar, Clock, Download, Printer,
@@ -99,6 +99,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
   // Data states
   const [allocations, setAllocations] = useState([]);
+  const [allocationsLoaded, setAllocationsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedAllocationId, setSelectedAllocationId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -260,9 +261,18 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     try {
       const raw = localStorage.getItem('vcas_staff_subjects_schedule');
       const deletedCodes = getDeletedSubjectCodes();
+      const allRemovedCodes = new Set(
+        Object.values(JSON.parse(localStorage.getItem(scheduleRemovedStorageKey) || '{}') || {})
+          .flat()
+          .map(code => String(code || '').trim().toUpperCase())
+          .filter(Boolean)
+      );
       const cached = raw ? JSON.parse(raw) : [];
       const filtered = Array.isArray(cached)
-        ? cached.filter(subject => !deletedCodes.has(String(subject?.code || '').trim().toUpperCase()))
+        ? cached.filter(subject => {
+            const code = String(subject?.code || '').trim().toUpperCase();
+            return !deletedCodes.has(code) && !allRemovedCodes.has(code);
+          })
         : [];
       if (filtered.length !== cached.length) {
         localStorage.setItem('vcas_staff_subjects_schedule', JSON.stringify(filtered));
@@ -273,6 +283,62 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     }
   });
   const [catalogSubjects, setCatalogSubjects] = useState([]);
+  const [catalogSubjectsLoading, setCatalogSubjectsLoading] = useState(false);
+  const [catalogSubjectsError, setCatalogSubjectsError] = useState('');
+
+  const accountRoleKey = String(staffUser?.role || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const accountDesignationKey = String(staffUser?.designation || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const looksLikeHodAccount = (value) => {
+    const norm = String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
+    return norm.includes('HOD') ||
+      norm.includes('HEADOFDEPARTMENT') ||
+      norm.includes('HEADOFDEPT') ||
+      norm.includes('DEPARTMENTHEAD') ||
+      (norm.includes('HEAD') && norm.includes('DEPARTMENT'));
+  };
+  const isStaffOrHodAccount =
+    staffUser?.isHod === true ||
+    accountRoleKey === 'STAFF' ||
+    looksLikeHodAccount(accountRoleKey) ||
+    looksLikeHodAccount(accountDesignationKey);
+
+  // Refs keep the always-called async loaders reading the latest allocation/context
+  // even when an older effect closure resolves later.
+  const currentAllocationRef = useRef(null);
+  currentAllocationRef.current = currentAllocation;
+  const allocationsRef = useRef([]);
+  allocationsRef.current = allocations;
+  const formDeptRef = useRef(formDept);
+  formDeptRef.current = formDept;
+  const formSemesterRef = useRef(formSemester);
+  formSemesterRef.current = formSemester;
+
+  // Removed-subject markers are stored per allocation. Include both the currently viewed
+  // allocation and the allocation matching the selected department/semester so a deleted
+  // subject never comes back from catalog/eligible-student reloads.
+  const getScheduleRemovedCodes = () => {
+    const ids = new Set();
+    if (currentAllocationRef.current?._id) ids.add(String(currentAllocationRef.current._id));
+    const formMatch = (allocationsRef.current || []).find(a =>
+      String(a?.department || '').trim().toLowerCase() === String(formDeptRef.current || '').trim().toLowerCase() &&
+      Number(a?.semester) === Number(formSemesterRef.current)
+    );
+    if (formMatch?._id) ids.add(String(formMatch._id));
+    const codes = new Set();
+    ids.forEach(id => {
+      getRemovedScheduleCodes(id).forEach(code => codes.add(code));
+    });
+    return codes;
+  };
+
+  const getSaveRemovedCodes = () => {
+    const formMatch = (allocationsRef.current || []).find(a =>
+      String(a?.department || '').trim().toLowerCase() === String(formDeptRef.current || '').trim().toLowerCase() &&
+      Number(a?.semester) === Number(formSemesterRef.current)
+    );
+    const allocationId = formMatch?._id || currentAllocationRef.current?._id;
+    return allocationId ? getRemovedScheduleCodes(allocationId) : new Set();
+  };
 
   const getStudentArrearList = (student) => {
     if (!student) return [];
@@ -481,6 +547,55 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
   const [manualHall, setManualHall] = useState('');
   const [manualSeat, setManualSeat] = useState('');
 
+  // For Staff and HOD accounts, load every subject from the subjects collection (not just assigned/department subjects)
+  const loadHallTicketSubjectCatalog = async () => {
+    if (!isStaffOrHodAccount) return;
+    setCatalogSubjectsLoading(true);
+    setCatalogSubjectsError('');
+    try {
+      const staffId = String(staffUser?.staffId || '').trim();
+      const res = await fetch(`${API_BASE}/subjects/hall-ticket-all`, {
+        headers: {
+          'x-staff-id': staffId,
+          'x-user-role': String(staffUser?.role || '')
+        }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !Array.isArray(data.data)) {
+        throw new Error(data.message || 'Failed to load subjects from the database.');
+      }
+
+      const subjectMap = new Map();
+      data.data.forEach(subject => {
+        const code = String(subject?.code || '').trim().toUpperCase();
+        if (!code || subjectMap.has(code)) return;
+        const name = String(subject?.name || subject?.title || code).trim() || code;
+        subjectMap.set(code, {
+          ...subject,
+          code,
+          name,
+          department: subject?.department || subject?.dept || '',
+          semester: subject?.semester || subject?.sem || 1
+        });
+      });
+
+      const allSubjects = Array.from(subjectMap.values())
+        .sort((a, b) => a.code.localeCompare(b.code));
+      setCatalogSubjects(allSubjects);
+    } catch (err) {
+      setCatalogSubjects([]);
+      setCatalogSubjectsError(err?.message || 'Failed to load subjects.');
+    } finally {
+      setCatalogSubjectsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isStaffOrHodAccount) {
+      loadHallTicketSubjectCatalog();
+    }
+  }, [isStaffOrHodAccount, staffUser?.staffId]);
+
   // Fetch real departments and metadata on mount
   useEffect(() => {
     const fetchMetaAndDepartments = async () => {
@@ -535,12 +650,10 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         const targetDept = match || allowedDepts[0] || 'Computer Science';
         setFormDept(targetDept);
         setPlanFilterDept(targetDept);
-        loadAvailableSubjects(targetDept, formSemester, formSection);
       } catch (err) {
         console.error('Error in fetchMetaAndDepartments:', err);
         setAvailableDepts(DEFAULT_DEPTS);
         setAvailableSemesters(ALL_SEMESTERS);
-        loadAvailableSubjects(formDept, formSemester, formSection);
       }
     };
 
@@ -558,10 +671,10 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       }
       if (Array.isArray(currentAllocation.commonSubjects) && currentAllocation.commonSubjects.length > 0) {
         const cachedTimings = getSavedCustomTimings();
-        const removedCodes = getRemovedScheduleCodes(currentAllocation._id);
+        const removedCodes = getScheduleRemovedCodes();
+        const hiddenCodes = new Set([...removedCodes, ...getDeletedSubjectCodes()]);
         const enriched = currentAllocation.commonSubjects
-          .filter(s => !removedCodes.has(String(s.code || '').trim().toUpperCase()))
-          .filter(s => !deletedSubjectCodes.has(s.code.toUpperCase()))
+          .filter(s => !hiddenCodes.has(String(s.code || '').trim().toUpperCase()))
           .map(s => {
             const custom = cachedTimings[s.code.toUpperCase()];
             return {
@@ -578,7 +691,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         } catch {}
       }
     }
-  }, [currentAllocation?._id, deletedSubjectCodes]);
+  }, [currentAllocation?._id]);
 
   // Fetch all saved allocations on load
   const loadAllocations = async () => {
@@ -598,6 +711,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       console.error('Failed to load hall tickets:', err);
     } finally {
       setLoading(false);
+      setAllocationsLoaded(true);
     }
   };
 
@@ -631,6 +745,11 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
   const loadAvailableSubjects = async (dept, sem, sec) => {
     try {
       const activeDept = dept || formDept;
+      const removedCodes = getScheduleRemovedCodes();
+      const hiddenScheduleCodes = new Set([
+        ...Array.from(removedCodes),
+        ...Array.from(getDeletedSubjectCodes())
+      ]);
       const params = new URLSearchParams();
       if (activeDept && activeDept !== 'All') params.append('department', activeDept);
 
@@ -654,7 +773,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
       if (fetchedStudents.length > 0) {
         setStudentsToAllocate(prev => {
-          const cleanSubs = (data.subjects || []).filter(s => !deletedSubjectCodes.has(s.code.toUpperCase()));
+          const cleanSubs = (data.subjects || []).filter(s => !hiddenScheduleCodes.has(String(s.code || '').trim().toUpperCase()));
           const existingMap = new Map(prev.map(s => [(s.rollNo || '').toUpperCase(), s]));
 
           fetchedStudents.forEach(st => {
@@ -852,18 +971,23 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         }
       }
 
-      setCatalogSubjects(cleanCatalog.filter(s => {
-        const code = String(s?.code || '').trim().toUpperCase();
-        return code && !deletedSubjectCodes.has(code);
-      }));
+      if (!isStaffOrHodAccount) {
+        setCatalogSubjects(cleanCatalog.filter(s => {
+          const code = String(s?.code || '').trim().toUpperCase();
+          return code && !deletedSubjectCodes.has(code);
+        }));
+      }
         const cachedTimings = getSavedCustomTimings();
 
         setSubjectsSchedule(prev => {
           const prevMap = new Map(prev.map(s => [s.code.toUpperCase(), s]));
           const merged = [];
 
-          // Filter out subjects that staff explicitly removed
-          const validSubs = cleanCatalog;
+          // Filter out subjects that staff explicitly removed for this allocation
+          const validSubs = cleanCatalog.filter(dbSub => {
+            const code = String(dbSub?.code || '').trim().toUpperCase();
+            return code && !hiddenScheduleCodes.has(code);
+          });
 
           validSubs.forEach((dbSub, idx) => {
             const code = dbSub.code.toUpperCase();
@@ -901,9 +1025,10 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
             }
           });
 
-          // Keep user-added custom subjects that are not in DB (as long as not deleted)
+          // Keep user-added custom subjects that are not in DB (as long as not deleted/removed)
           prevMap.forEach(customSub => {
-            if (!deletedSubjectCodes.has(customSub.code.toUpperCase())) {
+            const code = String(customSub.code || '').trim().toUpperCase();
+            if (code && !hiddenScheduleCodes.has(code)) {
               const custom = cachedTimings[customSub.code.toUpperCase()];
               merged.push({
                 ...customSub,
@@ -937,6 +1062,11 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       const activeDept = dept || formDept;
       const activeSem = sem || formSemester;
       const activeSec = sec || formSection;
+      const removedCodes = getScheduleRemovedCodes();
+      const hiddenScheduleCodes = new Set([
+        ...Array.from(removedCodes),
+        ...Array.from(getDeletedSubjectCodes())
+      ]);
 
       const params = new URLSearchParams({
         department: activeDept,
@@ -956,7 +1086,10 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
             const prevMap = new Map(prev.map(s => [s.code.toUpperCase(), s]));
             const merged = [];
 
-            const validSubs = data.subjects.filter(s => !deletedSubjectCodes.has(s.code.toUpperCase()));
+            const validSubs = data.subjects.filter(s => {
+              const code = String(s?.code || '').trim().toUpperCase();
+              return code && !hiddenScheduleCodes.has(code);
+            });
 
             validSubs.forEach((dbSub, idx) => {
               const code = dbSub.code.toUpperCase();
@@ -995,8 +1128,9 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
             });
 
             prevMap.forEach(customSub => {
-              if (!deletedSubjectCodes.has(customSub.code.toUpperCase())) {
-                const custom = cachedTimings[customSub.code.toUpperCase()];
+              const code = String(customSub.code || '').trim().toUpperCase();
+              if (code && !hiddenScheduleCodes.has(code)) {
+                const custom = cachedTimings[code];
                 merged.push({
                   ...customSub,
                   name: custom?.name || customSub.name,
@@ -1081,7 +1215,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
   // Fetch subjects for chosen dept & semester when entering Allocate tab or when dept/sem changes
   useEffect(() => {
-    if (activeTab === 'allocate') {
+    if (activeTab === 'allocate' && allocationsLoaded) {
       loadAvailableSubjects(formDept, formSemester, formSection);
       if (currentAllocation?.students?.length > 0) {
         setStudentsToAllocate(prev => {
@@ -1121,7 +1255,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         });
       }
     }
-  }, [activeTab, formDept, formSemester, formSection, currentAllocation?._id]);
+  }, [activeTab, formDept, formSemester, formSection, currentAllocation?._id, allocationsLoaded]);
 
   // Add Hall to hallsList
   const handleAddHall = () => {
@@ -1237,6 +1371,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         allocatedByStaffId: staffUser?.staffId || 'STAFF',
         allocatedByStaffName: staffUser?.name || 'Faculty In-Charge',
         commonSubjects: subjectsSchedule,
+        removedSubjectCodes: Array.from(getSaveRemovedCodes()),
         students: updatedStudents.map((st, i) => ({
           rollNo: st.rollNo,
           name: st.name,
@@ -1315,9 +1450,18 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
 
     // If previously removed from this allocation, restore it here.
     unmarkScheduleSubjectRemoved(currentAllocation?._id, cleanCode);
+    const existingFormAllocation = (allocations || []).find(a =>
+      String(a?.department || '').trim().toLowerCase() === String(formDept || '').trim().toLowerCase() &&
+      Number(a?.semester) === Number(formSemester)
+    );
+    if (existingFormAllocation?._id) {
+      unmarkScheduleSubjectRemoved(existingFormAllocation._id, cleanCode);
+    }
+    const targetAllocationId = existingFormAllocation?._id || null;
 
     // If previously deleted, un-delete it
     setDeletedSubjectCodes(prev => {
+      if (!prev.has(cleanCode)) return prev;
       const next = new Set(prev);
       next.delete(cleanCode);
       try { localStorage.setItem('vcas_deleted_subject_codes', JSON.stringify(Array.from(next))); } catch { }
@@ -1376,13 +1520,13 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         time: cleanTime,
         department: formDept,
         semester: Number(formSemester) || 1,
-        allocationId: currentAllocation?._id
+        allocationId: targetAllocationId || undefined
       })
     }).catch(e => console.warn('Could not sync added subject:', e));
 
-    if (currentAllocation?._id) {
+    if (targetAllocationId) {
       setAllocations(prev => prev.map(a => {
-        if (a._id === currentAllocation._id) {
+        if (String(a._id) === String(targetAllocationId)) {
           const subs = a.commonSubjects || [];
           const idx = subs.findIndex(s => s.code.toUpperCase() === cleanCode);
           let updatedSubs;
@@ -1420,7 +1564,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
-  const handleRemoveSubject = (code) => {
+  const handleRemoveSubject = async (code) => {
     const cleanCode = code.toUpperCase();
 
     // Remove only from this exam timetable. Do not add it to the global deleted-subject list
@@ -1433,6 +1577,13 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       return next;
     });
 
+    // Also remove it from the student allocation matrix state so a later save does not
+    // re-attach the deleted subject to every candidate.
+    setStudentsToAllocate(prev => prev.map(st => ({
+      ...st,
+      subjects: (st.subjects || []).filter(s => (s.code || '').toUpperCase() !== cleanCode)
+    })));
+
     if (selectedAllocationSubject && selectedAllocationSubject.toUpperCase() === cleanCode) {
       setSelectedAllocationSubject('ALL');
     }
@@ -1441,13 +1592,21 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
       setSubjectFilter('All');
     }
 
-    // Mark this subject as removed for the current allocation
-    markScheduleSubjectRemoved(currentAllocation?._id, cleanCode);
+    // Mark this subject as removed for the current allocation (and any saved allocation
+    // matching the selected department/semester) so catalog reloads cannot re-add it.
+    const affectedAllocationIds = new Set();
+    if (currentAllocation?._id) affectedAllocationIds.add(String(currentAllocation._id));
+    const formMatchAllocation = (allocations || []).find(a =>
+      String(a?.department || '').trim().toLowerCase() === String(formDept || '').trim().toLowerCase() &&
+      Number(a?.semester) === Number(formSemester)
+    );
+    if (formMatchAllocation?._id) affectedAllocationIds.add(String(formMatchAllocation._id));
+    affectedAllocationIds.forEach(id => markScheduleSubjectRemoved(id, cleanCode));
 
     // Update allocations state to reflect the subject removal
-    if (currentAllocation?._id) {
+    if (affectedAllocationIds.size > 0) {
       setAllocations(prev => prev.map(a => {
-        if (a._id === currentAllocation._id) {
+        if (affectedAllocationIds.has(String(a._id))) {
           return {
             ...a,
             commonSubjects: (a.commonSubjects || []).filter(s => s.code.toUpperCase() !== cleanCode),
@@ -1462,16 +1621,25 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
     }
 
     // Persist removal to backend (removes from HallTicket & Exam collections)
-    fetch(`${API_BASE}/hall-tickets/remove-subject-schedule`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code: cleanCode,
-        department: formDept,
-        semester: Number(formSemester) || 1,
-        allocationId: currentAllocation?._id
-      })
-    }).catch(e => console.warn('Could not remove subject from backend:', e));
+    try {
+      const res = await fetch(`${API_BASE}/hall-tickets/remove-subject-schedule`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: cleanCode,
+          department: formDept,
+          semester: Number(formSemester) || 1,
+          allocationId: formMatchAllocation?._id || currentAllocation?._id,
+          allocationIds: Array.from(affectedAllocationIds)
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        console.warn('Could not remove subject from backend:', data.message || res.statusText);
+      }
+    } catch (e) {
+      console.warn('Could not remove subject from backend:', e);
+    }
 
     setStatusMessage({ type: 'info', text: `Removed subject ${code} from schedule.` });
     setTimeout(() => setStatusMessage(null), 3000);
@@ -1778,6 +1946,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...currentAllocation,
+          removedSubjectCodes: Array.from(getSaveRemovedCodes()),
           examName: planTypingExamName.trim()
         })
       });
@@ -1847,6 +2016,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...currentAllocation,
+          removedSubjectCodes: Array.from(getSaveRemovedCodes()),
           instructions: instructionsList
         })
       });
@@ -1982,6 +2152,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         allocatedByStaffId: staffUser?.staffId || 'STAFF',
         allocatedByStaffName: staffUser?.name || 'Faculty In-Charge',
         commonSubjects: subjectsSchedule,
+        removedSubjectCodes: Array.from(getSaveRemovedCodes()),
         students: allocated.map((st, i) => ({
           rollNo: st.rollNo,
           name: st.name,
@@ -2111,6 +2282,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
           allocatedByStaffId: staffUser?.staffId || 'STAFF',
           allocatedByStaffName: staffUser?.name || 'Faculty In-Charge',
           commonSubjects: subjectsSchedule,
+          removedSubjectCodes: Array.from(getSaveRemovedCodes()),
           students: updatedStudentList.map((st, i) => ({
             rollNo: st.rollNo,
             name: st.name,
@@ -2206,6 +2378,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
         allocatedByStaffId: staffUser?.staffId || 'STF-01',
         allocatedByStaffName: staffUser?.name || 'Staff In-Charge',
         commonSubjects: cleanCommonSubjects,
+        removedSubjectCodes: Array.from(getSaveRemovedCodes()),
         students: preparedStudents,
         instructions: instructionsList && instructionsList.length > 0 ? instructionsList : DEFAULT_INSTRUCTIONS
       };
@@ -3414,16 +3587,42 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
                         }
                       }
                     }}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    disabled={catalogSubjectsLoading}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
                   >
-                    <option value="">-- Choose Subject from Catalog --</option>
-                    {catalogSubjects.map(cs => (
-                      <option key={cs.code} value={cs.code}>
-                        {cs.code} - {cs.name}
-                      </option>
-                    ))}
-                    <option value="CUSTOM">+ Type Custom Code</option>
+                    {catalogSubjectsLoading ? (
+                      <option value="">Loading subjects...</option>
+                    ) : catalogSubjectsError ? (
+                      <option value="">Error loading subjects</option>
+                    ) : catalogSubjects.length === 0 ? (
+                      <>
+                        <option value="">No subjects available</option>
+                        <option value="CUSTOM">+ Type Custom Code</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="">-- Choose Subject from Catalog --</option>
+                        {catalogSubjects.map(cs => (
+                          <option key={cs.code} value={cs.code}>
+                            {cs.code} - {cs.name}
+                          </option>
+                        ))}
+                        <option value="CUSTOM">+ Type Custom Code</option>
+                      </>
+                    )}
                   </select>
+                  {catalogSubjectsError && !catalogSubjectsLoading && (
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-semibold text-rose-600">
+                      <span className="truncate" title={catalogSubjectsError}>{catalogSubjectsError}</span>
+                      <button
+                        type="button"
+                        onClick={loadHallTicketSubjectCatalog}
+                        className="shrink-0 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {newSubCode === 'CUSTOM' && (
@@ -3609,6 +3808,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
                               <td className="px-4 py-2 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
                                   <button
+                                    type="button"
                                     onClick={() => handleStartEditSubject(sub)}
                                     className="p-1.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
                                     title="Edit subject details"
@@ -3616,6 +3816,7 @@ export default function StaffHallTicket({ staffUser, onNavigate, initialTab }) {
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={() => handleRemoveSubject(sub.code)}
                                     className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                                     title="Delete subject"

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getSubjects,
+  getHallTicketSubjects,
   createSubject,
   updateSubject,
   deleteSubject
@@ -10,6 +11,8 @@ const {
 router.route('/')
   .get(getSubjects)
   .post(createSubject);
+
+router.get('/hall-ticket-all', getHallTicketSubjects);
 
 router.route('/:id')
   .put(updateSubject)

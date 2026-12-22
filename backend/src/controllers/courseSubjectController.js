@@ -322,6 +322,91 @@ exports.getSubjects = async (req, res) => {
 
 const escapeRegExp = (value = '') => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const looksLikeHodAccount = (value = '') => {
+  const norm = String(value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  return norm.includes('HOD') ||
+    norm.includes('HEADOFDEPARTMENT') ||
+    norm.includes('HEADOFDEPT') ||
+    norm.includes('DEPARTMENTHEAD') ||
+    (norm.includes('HEAD') && norm.includes('DEPARTMENT'));
+};
+
+// @desc    Get every subject from the subjects collection for Staff/HOD hall-ticket dropdown
+// @route   GET /api/subjects/hall-ticket-all
+exports.getHallTicketSubjects = async (req, res) => {
+  try {
+    const staffIdRaw = String(
+      req.headers['x-staff-id'] || req.query.staffId || ''
+    ).trim();
+
+    if (!staffIdRaw) {
+      return res.status(401).json({
+        success: false,
+        message: 'Staff authentication is required to load subjects.'
+      });
+    }
+
+    const staffLookup = [
+      { staffId: new RegExp(`^${escapeRegExp(staffIdRaw)}$`, 'i') }
+    ];
+    if (/^[0-9a-fA-F]{24}$/.test(staffIdRaw)) {
+      staffLookup.push({ _id: staffIdRaw });
+    }
+
+    const staffDoc = await Staff.findOne({ $or: staffLookup }).lean();
+    if (!staffDoc) {
+      return res.status(401).json({
+        success: false,
+        message: 'Valid Staff or HOD account is required to load subjects.'
+      });
+    }
+
+    const roleNorm = String(staffDoc.role || '').toUpperCase().replace(/[^A-Z]/g, '');
+    const canUseHallTicketSubjectList =
+      roleNorm === 'STAFF' ||
+      looksLikeHodAccount(staffDoc.role) ||
+      looksLikeHodAccount(staffDoc.designation);
+
+    if (!canUseHallTicketSubjectList) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only Staff and HOD accounts can access the full hall-ticket subject list.'
+      });
+    }
+
+    const subjects = await Subject.find({}).sort({ code: 1 }).lean();
+    const seen = new Set();
+    const data = [];
+
+    subjects.forEach(sub => {
+      const code = String(sub.code || '').trim().toUpperCase();
+      if (!code || seen.has(code)) return;
+      seen.add(code);
+      data.push({
+        _id: sub._id,
+        code,
+        name: String(sub.name || sub.title || code).trim() || code,
+        department: String(sub.department || '').trim(),
+        year: sub.year,
+        sem: sub.sem,
+        credits: sub.credits,
+        type: sub.type,
+        faculty: sub.faculty
+      });
+    });
+
+    data.sort((a, b) => a.code.localeCompare(b.code));
+
+    return res.status(200).json({
+      success: true,
+      count: data.length,
+      data
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 const syncDepartmentCourseList = async (subjectDoc) => {
   try {
     if (!subjectDoc || !subjectDoc.department) return;
