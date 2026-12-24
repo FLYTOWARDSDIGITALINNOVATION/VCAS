@@ -55,6 +55,8 @@ const questionPaperSchema = new mongoose.Schema({
   duration: { type: String, default: "3 Hours" },
   totalMarks: { type: Number, default: 100 },
   instructions: { type: String, default: "" },
+  questionFont: { type: String, enum: ["Times New Roman", "Arial", "Calibri", "Georgia", "Verdana", "Courier New", "Cambria", "Garamond", "Book Antiqua", "Palatino Linotype", "Tahoma", "Trebuchet MS", "Segoe UI", "Consolas"], default: "Times New Roman" },
+  questionFontSize: { type: Number, min: 8, max: 24, default: 12 },
   status: { type: String, enum: ["Draft", "Published", "Archived"], default: "Draft" },
   sections: [sectionSchema],
   academicYear: { type: String, default: "" }

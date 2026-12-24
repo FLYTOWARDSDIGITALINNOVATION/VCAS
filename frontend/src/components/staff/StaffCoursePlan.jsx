@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BACKEND_URL } from '../../apiConfig';
+import { BACKEND_URL, getKnownDepartments } from '../../apiConfig';
 import {
   hoursToMinutes,
   minutesToHours,
@@ -143,6 +143,20 @@ export default function StaffCoursePlan({ staffUser }) {
 
   const [activeTab, setActiveTab] = useState('course_plan'); // 'course_plan' | 'portion_completion'
   const [coursePlans, setCoursePlans] = useState([]);
+  const [departments, setDepartments] = useState(() => getKnownDepartments());
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/departments`)
+      .then(res => res.ok ? res.json() : null)
+      .then(json => {
+        if (active && json?.success && Array.isArray(json.data)) {
+          const names = json.data.map(d => d.name).filter(Boolean);
+          if (names.length) setDepartments(names);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [selectedPlanId, setSelectedPlanId] = useState('NEW');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -923,6 +937,19 @@ export default function StaffCoursePlan({ staffUser }) {
                 <option value="In Progress">In Progress</option>
                 <option value="Completed">Completed</option>
                 <option value="Pending">Pending</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-slate-900 min-w-[140px] text-sm sm:text-base">Department:</span>
+              <select
+                aria-label="Department"
+                value={planForm.department || ''}
+                onChange={(e) => setPlanForm({ ...planForm, department: e.target.value })}
+                className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold min-w-0 flex-1 focus:outline-none focus:border-blue-600 print:border-none print:p-0 cursor-pointer"
+              >
+                {Array.from(new Set([...departments, department, planForm.department].filter(Boolean))).sort().map(name => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
               </select>
             </div>
           </div>

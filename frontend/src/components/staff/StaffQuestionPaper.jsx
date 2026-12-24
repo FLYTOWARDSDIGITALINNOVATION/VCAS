@@ -23,6 +23,12 @@ const EXAM_TYPE_OPTIONS = [
 ];
 const EXAM_TYPES = EXAM_TYPE_OPTIONS.map(o => o.value);
 const QUESTION_TYPES = ["MCQ", "5 Mark", "8 Mark"];
+const QUESTION_FONTS = ["Times New Roman", "Arial", "Calibri", "Georgia", "Verdana", "Courier New", "Cambria", "Garamond", "Book Antiqua", "Palatino Linotype", "Tahoma", "Trebuchet MS", "Segoe UI", "Consolas"];
+const getQuestionFont = (font) => QUESTION_FONTS.includes(font) ? font : "Times New Roman";
+const QUESTION_FONT_SIZES = Array.from({ length: 17 }, (_, i) => i + 8);
+const getQuestionFontSize = (size) => QUESTION_FONT_SIZES.includes(Number(size)) ? Number(size) : 12;
+const paperQuestionSize = (size, compact) => `${getQuestionFontSize(size) * (compact ? 0.75 : 1)}pt`;
+const getQuestionFontFamily = (font) => `"${getQuestionFont(font)}", ${["Times New Roman", "Georgia", "Cambria", "Garamond", "Book Antiqua", "Palatino Linotype"].includes(getQuestionFont(font)) ? "serif" : ["Courier New", "Consolas"].includes(getQuestionFont(font)) ? "monospace" : "sans-serif"}`;
 
 const YEAR_OPTIONS = [
   { value: 1, label: "1st Year (Year 1)" },
@@ -136,6 +142,8 @@ const blankPaper = (staffUser) => ({
   duration: "1 Hr 30 Mins",
   totalMarks: 20,
   status: "Draft",
+  questionFont: "Times New Roman",
+  questionFontSize: 12,
   sections: [blankSection(0, 1)],
   academicYear: String(new Date().getFullYear())
 });
@@ -778,14 +786,37 @@ export default function StaffQuestionPaper({ staffUser }) {
 
         {/* Parts & Questions Editor */}
         <div className="space-y-4">
+          <style>{`[data-question-editor] textarea, [data-question-editor] input[type="text"] { font-size: var(--question-font-size); }`}</style>
           <div className="flex items-center justify-between">
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-blue-600" />
               <span>Exam Parts & Questions (MCQ, 5 Mark, 8 Mark)</span>
             </h3>
-            <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
-              {(current.sections || []).length} Parts
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                Font
+                <select
+                  value={getQuestionFont(current.questionFont)}
+                  onChange={e => updateField("questionFont", e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer"
+                >
+                  {QUESTION_FONTS.map(font => <option key={font} value={font}>{font}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                Font Size
+                <select
+                  value={getQuestionFontSize(current.questionFontSize)}
+                  onChange={e => updateField("questionFontSize", Number(e.target.value))}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer"
+                >
+                  {QUESTION_FONT_SIZES.map(size => <option key={size} value={size}>{size} pt</option>)}
+                </select>
+              </label>
+              <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+                {(current.sections || []).length} Parts
+              </span>
+            </div>
           </div>
 
           {(current.sections || []).map((sec, si) => {
@@ -793,7 +824,7 @@ export default function StaffQuestionPaper({ staffUser }) {
             const secMarks = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
 
             return (
-              <div key={si} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+              <div key={si} data-question-editor style={{ fontFamily: getQuestionFontFamily(current.questionFont), "--question-font-size": paperQuestionSize(current.questionFontSize, false) }} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
                 {/* Part Header */}
                 <div 
                   className="p-4 sm:p-5 flex items-center justify-between bg-slate-50/70 hover:bg-slate-100/70 transition cursor-pointer border-b border-slate-100"
@@ -806,6 +837,7 @@ export default function StaffQuestionPaper({ staffUser }) {
                     <div>
                       <input 
                         value={formatPartLabel(sec.sectionLabel, si)}
+                        style={{ fontSize: paperQuestionSize(current.questionFontSize, false) }}
                         onClick={e => e.stopPropagation()} 
                         onChange={e => updateField(`sections.${si}.sectionLabel`, e.target.value)} 
                         className="font-extrabold text-slate-900 text-sm bg-transparent border-none outline-none focus:bg-white px-2 py-0.5 rounded-lg" 
@@ -1496,12 +1528,12 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
         const tot = (sec.questions || []).reduce((a, q) => a + Number(q.marks || 0), 0);
         const marksSummary = getSectionMarksSummary(sec);
         return (
-          <div key={si} className={`${compact ? "mt-2 space-y-1" : "mt-4 space-y-1.5"}`}>
-            <div className={`relative text-center border-b border-slate-800 ${compact ? "pb-1.5" : "pb-2"}`}>
-              <h3 className={`font-black ${compact ? "text-[10.5px]" : "text-[13.5px]"} uppercase tracking-wider text-slate-900 leading-snug`}>
+          <div key={si} style={{ fontFamily: getQuestionFontFamily(targetPaper.questionFont) }} className={`${compact ? "mt-2 space-y-1" : "mt-4 space-y-1.5"}`}>
+            <div className={`relative text-center ${compact ? "pb-1.5" : "pb-2"}`}>
+              <h3 style={{ fontSize: paperQuestionSize(targetPaper.questionFontSize, compact) }} className="font-black uppercase tracking-wider text-slate-900 leading-snug">
                 {formatPartLabel(sec.sectionLabel, si)}
               </h3>
-              <span className={`absolute right-0 bottom-1 ${compact ? "text-[8.5px]" : "text-[11px]"} font-bold text-slate-900 shrink-0 whitespace-nowrap`}>
+              <span style={{ fontSize: `calc(${paperQuestionSize(targetPaper.questionFontSize, compact)} * 0.8)` }} className="absolute right-0 bottom-1 font-bold text-slate-900 shrink-0 whitespace-nowrap">
                 ({marksSummary || `${tot} Marks`})
               </span>
             </div>
@@ -1511,7 +1543,7 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
                 const qNo = getGlobalQuestionNo(targetPaper.sections, si, qi);
                 const isEightWithOr = q.type === "8 Mark" && q.hasOrOption;
                 return (
-                <div key={qi} className={`flex items-start ${compact ? "gap-2 text-[9.5px] leading-snug" : "gap-2.5 text-[13.5px] leading-snug"}`}>
+                <div key={qi} style={{ fontSize: paperQuestionSize(targetPaper.questionFontSize, compact) }} className={`flex items-start ${compact ? "gap-2 leading-snug" : "gap-2.5 leading-snug"}`}>
                   <span className={`font-bold text-slate-900 shrink-0 ${compact ? "w-5" : "w-6"}`}>{qNo}.</span>
                   <div className={`flex-1 min-w-0 ${compact ? "space-y-1" : "space-y-1.5"}`}>
                     <div className="text-slate-900 font-medium">
@@ -1521,7 +1553,7 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
 
                     {/* MCQ Options Display */}
                     {q.type === "MCQ" && q.options?.length > 0 && (
-                      <div className={`flex flex-wrap ${compact ? "gap-x-3 gap-y-0.5 text-[9px]" : "gap-x-5 gap-y-1 text-[12px]"} text-slate-800`}>
+                      <div className={`flex flex-wrap ${compact ? "gap-x-3 gap-y-0.5" : "gap-x-5 gap-y-1"} text-slate-800`}>
                         {q.options.map((opt, oi) => (
                           <span key={oi}>
                             <span className="font-bold">({String.fromCharCode(97 + oi)})</span> {opt}
@@ -1533,7 +1565,7 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
                     {/* Table Display */}
                     {q.hasTable && q.tableData?.headers?.length > 0 && (
                       <div className={`${compact ? "pt-1" : "pt-2"} overflow-x-auto`}>
-                        <table className={`border-collapse border border-slate-400 ${compact ? "text-[8.5px]" : "text-[11px]"}`}>
+                        <table className="border-collapse border border-slate-400">
                           <thead>
                             <tr className="bg-slate-100">
                               {q.tableData.headers.map((h, hi) => (
@@ -1576,7 +1608,6 @@ function QuestionPaperSheet({ targetPaper, compact = false }) {
                       </div>
                     )}
                   </div>
-                  <span className={`font-bold italic text-slate-600 shrink-0 self-start ${compact ? "text-[8.5px]" : "text-[11px]"}`}>[{q.marks}M]</span>
                 </div>
                 );
               })}
@@ -1647,13 +1678,12 @@ function PreviewView({ paper, papers = [], onBack }) {
                 </div>
               ` : ""}
             </div>
-            <span class="q-marks">[${escapePaperHtml(q.marks)}M]</span>
           </div>
         `;
       }).join("");
 
       return `
-        <div class="section-block">
+        <div class="section-block" style="font-family: ${getQuestionFontFamily(targetPaper.questionFont).replace(/"/g, "&quot;")}; --question-font-size: ${paperQuestionSize(targetPaper.questionFontSize, printLayout === "2up")}">
           <div class="section-heading">
             <div class="section-heading-center">
               <div class="section-label">${escapePaperHtml(formatPartLabel(sec.sectionLabel, si))}</div>
@@ -1860,7 +1890,6 @@ function PreviewView({ paper, papers = [], onBack }) {
         position: relative;
         text-align: center;
         font-weight: bold;
-        border-bottom: 1px solid #333;
         padding-bottom: ${isTwoUp ? "3px" : "5px"};
         margin: 0 0 ${isTwoUp ? "3px" : "6px"};
         line-height: 1.3;
@@ -1868,7 +1897,7 @@ function PreviewView({ paper, papers = [], onBack }) {
       #${printRootId} .section-label {
         font-weight: bold;
         text-transform: uppercase;
-        font-size: ${isTwoUp ? "10.5px" : "13.5px"};
+        font-size: var(--question-font-size);
       }
       #${printRootId} .section-marks {
         position: absolute;
@@ -1876,7 +1905,7 @@ function PreviewView({ paper, papers = [], onBack }) {
         bottom: ${isTwoUp ? "2px" : "3px"};
         white-space: nowrap;
         text-align: right;
-        font-size: ${isTwoUp ? "8.5px" : "11px"};
+        font-size: calc(var(--question-font-size) * 0.8);
         font-weight: bold;
         line-height: 1.2;
       }
@@ -1884,12 +1913,11 @@ function PreviewView({ paper, papers = [], onBack }) {
         display: flex;
         gap: ${isTwoUp ? "5px" : "10px"};
         margin-bottom: ${isTwoUp ? "2px" : "6px"};
-        font-size: ${isTwoUp ? "9.5px" : "13.5px"};
+        font-size: var(--question-font-size);
       }
       #${printRootId} .q-no { font-weight: bold; min-width: ${isTwoUp ? "16px" : "24px"}; }
       #${printRootId} .q-body { flex: 1; min-width: 0; }
-      #${printRootId} .q-text { font-size: ${isTwoUp ? "9.5px" : "13.5px"}; }
-      #${printRootId} .q-marks { font-weight: bold; font-style: italic; min-width: ${isTwoUp ? "28px" : "42px"}; text-align: right; font-size: ${isTwoUp ? "8.5px" : "11.5px"}; }
+      #${printRootId} .q-text { font-size: inherit; }
       #${printRootId} .or-option {
         margin-top: ${isTwoUp ? "2px" : "6px"};
       }
@@ -1901,20 +1929,20 @@ function PreviewView({ paper, papers = [], onBack }) {
         font-weight: bold;
         font-style: italic;
       }
-      #${printRootId} .or-text { font-size: ${isTwoUp ? "9.5px" : "13.5px"}; }
+      #${printRootId} .or-text { font-size: inherit; }
       #${printRootId} .mcq-grid {
         display: flex;
         flex-wrap: wrap;
         gap: ${isTwoUp ? "1px 12px" : "4px 18px"};
         margin-top: ${isTwoUp ? "2px" : "6px"};
-        font-size: ${isTwoUp ? "9px" : "12.5px"};
+        font-size: inherit;
       }
       #${printRootId} .q-table {
         width: auto;
         min-width: ${isTwoUp ? "50%" : "60%"};
         margin: ${isTwoUp ? "4px 0" : "10px 0"};
         border-collapse: collapse;
-        font-size: ${isTwoUp ? "8.5px" : "12px"};
+        font-size: inherit;
       }
       #${printRootId} .q-table th, #${printRootId} .q-table td {
         border: 1px solid #333;
