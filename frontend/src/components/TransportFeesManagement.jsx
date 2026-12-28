@@ -15,6 +15,7 @@ import {
 import { findFeeComponent, getSectionItems, isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
 import FeeComponentsManager from './FeeComponentsManager';
+import SearchableFeeComponent from './SearchableFeeComponent';
 
 export default function TransportFeesManagement({
   entryFormData,
@@ -622,23 +623,23 @@ export default function TransportFeesManagement({
 
           {/* Fee Type / Location based component */}
           <div>
-            <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between sm:w-96">
+            <label htmlFor="transport-fee-type" className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between sm:w-96">
               <span>Fee Type / Location <span className="text-rose-500">*</span></span>
               <span className="text-[10px] text-emerald-600 font-bold">Auto-fills amount</span>
             </label>
-            <select
+            <SearchableFeeComponent
+              id="transport-fee-type"
+              containerClassName="w-full sm:w-96"
               value={entryFormData.transportFeeName || ''}
-              onChange={(e) => handleComponentChange(e.target.value)}
-              className="w-full sm:w-96 p-2.5 bg-emerald-50/60 border border-emerald-300 rounded-xl text-slate-900 font-bold focus:border-emerald-500 focus:outline-none shadow-2xs cursor-pointer"
+              onChange={handleComponentChange}
+              inputClassName="w-full p-2.5 pr-9 bg-emerald-50/60 border border-emerald-300 rounded-xl text-slate-900 font-bold focus:border-emerald-500 focus:outline-none shadow-2xs"
+              placeholder={`-- Select Transport Fee / Location (${feeComponents.length}) --`}
+              options={[...feeComponents].sort((a, b) => a.feeType.localeCompare(b.feeType, 'en', { numeric: true, sensitivity: 'base' })).map(component => ({
+                value: component.feeType,
+                label: `${component.feeType} (₹${Number(component.amount).toLocaleString('en-IN')})`
+              }))}
               required
-            >
-              <option value="">-- Select Transport Fee / Location ({feeComponents.length}) --</option>
-              {feeComponents.map((component, idx) => (
-                <option key={`${component.feeType}-${idx}`} value={component.feeType}>
-                  {component.feeType} (₹{Number(component.amount).toLocaleString('en-IN')})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           {/* ROW 3: Base Amount, Fine, Paid Amount, Balance */}

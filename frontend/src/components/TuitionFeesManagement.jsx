@@ -15,6 +15,7 @@ import {
 } from '../utils/studentFeeUtils';
 import { getSectionItems, isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
+import SearchableFeeComponent from './SearchableFeeComponent';
 
 export default function TuitionFeesManagement({
   entryFormData,
@@ -995,24 +996,21 @@ export default function TuitionFeesManagement({
             {/* ROW 2: Fee Component & Scholarship Category */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-blue-50/50 border border-blue-100">
               <div>
-                <label className="block text-slate-800 font-bold mb-1.5">
+                <label htmlFor="tuition-fee-component" className="block text-slate-800 font-bold mb-1.5">
                   Fee Component
                 </label>
-                <select
+                <SearchableFeeComponent
                   value={feeComponent}
-                  onChange={onComponentChange}
-                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 font-semibold focus:border-blue-500 focus:outline-none shadow-2xs cursor-pointer"
-                >
-                  {[1, 2, 3, 4, 5, 6].map(semester => (
-                    <option key={semester} value={`Sem${semester}`}>
-                      Semester {semester} Fee (₹{optionAmount(`Sem${semester}`).toLocaleString('en-IN')})
-                    </option>
-                  ))}
-                  <option value="Enrollment1">Enrollment Fee 1 (₹{optionAmount('Enrollment1').toLocaleString('en-IN')})</option>
-                  <option value="Enrollment2">Enrollment Fee 2 (₹{optionAmount('Enrollment2').toLocaleString('en-IN')})</option>
-                  <option value="Reg">Registration Fee (₹{optionAmount('Reg').toLocaleString('en-IN')})</option>
-                  <option value="FullYear">Full Academic Year (₹{optionAmount('FullYear').toLocaleString('en-IN')})</option>
-                </select>
+                  onChange={value => onComponentChange({ target: { value } })}
+                  options={[
+                    ...[1, 2, 3, 4, 5, 6].map(semester => ({ value: `Sem${semester}`, name: `Semester ${semester} Fee` })),
+                    { value: 'Enrollment1', name: 'Enrollment Fee 1' },
+                    { value: 'Enrollment2', name: 'Enrollment Fee 2' },
+                    { value: 'Reg', name: 'Registration Fee' },
+                    { value: 'FullYear', name: 'Full Academic Year' }
+                  ].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+                    .map(option => ({ ...option, label: `${option.name} (₹${optionAmount(option.value).toLocaleString('en-IN')})` }))}
+                />
               </div>
 
               <div>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { API_BASE } from '../apiConfig';
 import { getCollegeLogoHtml } from './CollegeLogo';
+import SearchableFeeComponent from './SearchableFeeComponent';
 import {
   FileText,
   Save,
@@ -1206,23 +1207,22 @@ export default function MiscellaneousFeesManagement({
 
             {/* Miscellaneous Fee Name Selector (Fetched from Super Admin schedule) */}
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+              <label htmlFor="misc-fee-type" className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
                 <span>Fee Type <span className="text-rose-500">*</span></span>
                 <span className="text-[10px] text-cyan-600 font-bold">Fetched from Super Admin</span>
               </label>
-              <select
+              <SearchableFeeComponent
+                id="misc-fee-type"
                 value={entryFormData.miscFeeName || (miscFeeStructure[0]?.feeType || '')}
-                onChange={(e) => handleFeeTypeSelection(e.target.value)}
-                className="w-full p-2.5 bg-cyan-50/60 border border-cyan-300 rounded-xl text-slate-900 font-bold focus:border-cyan-500 focus:outline-none shadow-2xs cursor-pointer"
+                onChange={handleFeeTypeSelection}
+                inputClassName="w-full p-2.5 pr-9 bg-cyan-50/60 border border-cyan-300 rounded-xl text-slate-900 font-bold focus:border-cyan-500 focus:outline-none shadow-2xs"
+                placeholder={`-- Select Fee Type (${miscFeeStructure.length} types) --`}
+                options={[...miscFeeStructure].sort((a, b) => a.feeType.localeCompare(b.feeType, 'en', { numeric: true, sensitivity: 'base' })).map(option => ({
+                  value: option.feeType,
+                  label: `${option.feeType} (₹${Number(option.amount).toLocaleString('en-IN')})`
+                }))}
                 required
-              >
-                <option value="">-- Select Fee Type ({miscFeeStructure.length} types) --</option>
-                {miscFeeStructure.map((opt, idx) => (
-                  <option key={opt._id || opt.feeType || idx} value={opt.feeType}>
-                    {opt.feeType} (₹{Number(opt.amount).toLocaleString('en-IN')})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             {/* Price Amount Field (Auto-filled from Super Admin Schedule) */}

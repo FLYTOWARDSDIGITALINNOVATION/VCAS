@@ -15,6 +15,7 @@ import {
 import { findFeeComponent, getSectionItems, isHiddenFeeTableItem, getCurrentBillSectionItems } from '../utils/feeComponentUtils';
 import { printFeeReceipt } from '../utils/feeReceiptPrint';
 import FeeComponentsManager from './FeeComponentsManager';
+import SearchableFeeComponent from './SearchableFeeComponent';
 
 export default function ExamFeesManagement({
   entryFormData,
@@ -610,23 +611,22 @@ export default function ExamFeesManagement({
 
             {/* Fee Type / Component */}
             <div>
-              <label className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
+              <label htmlFor="exam-fee-type" className="block text-slate-700 font-bold mb-1.5 flex items-center justify-between">
                 <span>Fee Type <span className="text-rose-500">*</span></span>
                 <span className="text-[10px] text-cyan-600 font-bold">Auto-fills amount</span>
               </label>
-              <select
+              <SearchableFeeComponent
+                id="exam-fee-type"
                 value={entryFormData.examFeeName || ''}
-                onChange={(e) => handleComponentChange(e.target.value)}
-                className="w-full p-2.5 bg-cyan-50/60 border border-cyan-300 rounded-xl text-slate-900 font-bold focus:border-cyan-500 focus:outline-none shadow-2xs cursor-pointer"
+                onChange={handleComponentChange}
+                inputClassName="w-full p-2.5 pr-9 bg-cyan-50/60 border border-cyan-300 rounded-xl text-slate-900 font-bold focus:border-cyan-500 focus:outline-none shadow-2xs"
+                placeholder={`-- Select Exam Fee Type (${feeComponents.length}) --`}
+                options={[...feeComponents].sort((a, b) => a.feeType.localeCompare(b.feeType, 'en', { numeric: true })).map(component => ({
+                  value: component.feeType,
+                  label: `${component.feeType} (₹${Number(component.amount).toLocaleString('en-IN')})`
+                }))}
                 required
-              >
-                <option value="">-- Select Exam Fee Type ({feeComponents.length}) --</option>
-                {feeComponents.map((component, idx) => (
-                  <option key={`${component.feeType}-${idx}`} value={component.feeType}>
-                    {component.feeType} (₹{Number(component.amount).toLocaleString('en-IN')})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             {/* Amount */}

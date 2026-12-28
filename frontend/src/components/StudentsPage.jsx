@@ -1856,10 +1856,10 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
                 </div>
               )}
 
-              <div className="overflow-x-auto">
+              <div className="max-h-[calc(100dvh-220px)] min-h-[160px] overflow-auto [scrollbar-gutter:stable]">
                 <table className="w-full text-left border-collapse min-w-[950px]">
-                  <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                  <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                    <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
                       <th className="py-3.5 px-5 text-left">STUDENT / REG NO</th>
                       <th className="py-3.5 px-3 text-center">BATCH</th>
                       <th className="py-3.5 px-3 text-center">YEAR</th>
@@ -1892,9 +1892,6 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
               <div className="px-6 py-3 bg-slate-50/50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
                 <span className="font-medium">
                   {batchTitle ? `Showing ${studentList.length} students in Batch ${batchTitle}` : `Showing ${studentList.length} of ${students.length} students`}
-                </span>
-                <span className="text-[11px] text-slate-400 font-mono">
-                  VCAS Cohort Management
                 </span>
               </div>
             </div>
