@@ -1,0 +1,139 @@
+.bonafide-preview-frame {
+  width: 100%;
+  max-width: 136mm;
+  aspect-ratio: 136 / 93;
+  margin-inline: auto;
+  position: relative;
+  overflow: hidden;
+}
+.bonafide-preview-frame > .bonafide-paper {
+  width: 136mm;
+  max-width: none;
+  transform: scale(var(--bonafide-preview-scale, 1));
+  transform-origin: top left;
+}
+
+.bonafide-paper {
+  box-sizing: border-box;
+  width: 136mm;
+  max-width: 100%;
+  height: 93mm;
+  margin: 0;
+  padding: 3.5mm 4.5mm;
+  border: 2.5px solid #0f172a;
+  background: #fff;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: Georgia, "Times New Roman", serif;
+  overflow-wrap: anywhere;
+}
+
+.bonafide-paper-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.bonafide-paper-content > * { flex-shrink: 0; }
+
+.bonafide-paper .bonafide-header {
+  gap: 2mm;
+  padding-bottom: 1.5mm;
+  border-bottom-width: 1.5px;
+}
+.bonafide-paper .bonafide-logo-box,
+.bonafide-paper .bonafide-logo-box > div,
+.bonafide-paper .bonafide-logo-box > div > div {
+  width: 13mm;
+  height: 13mm;
+}
+.bonafide-paper .bonafide-college-title { font-size: 16pt; line-height: 1.05; }
+.bonafide-paper .bonafide-college-subtitle { font-size: 9pt; line-height: 1.15; letter-spacing: .04em; }
+.bonafide-paper .bonafide-college-affil { font-size: 6.5pt; line-height: 1.2; }
+.bonafide-paper .bonafide-college-place { font-size: 7pt; line-height: 1.2; }
+.bonafide-paper .bonafide-college-contact { font-size: 5.8pt; line-height: 1.2; }
+.bonafide-paper .bonafide-meta-bar { font-size: 7.5pt; padding: 1.5mm 0 1mm; }
+.bonafide-paper .bonafide-title-wrap { margin: 1mm 0; }
+.bonafide-paper .bonafide-title { font-size: 10pt; text-underline-offset: 3px; }
+.bonafide-paper .bonafide-body {
+  margin: 1.5mm 0;
+  padding: 0 1mm;
+  font-size: 8.5pt;
+  line-height: 1.4;
+}
+.bonafide-paper .bonafide-body p { margin: 0; line-height: 1.4; }
+.bonafide-paper .bonafide-body p + p { margin-top: 2mm; }
+.bonafide-paper .bonafide-body p:first-child { text-indent: 5mm; }
+.bonafide-paper .bonafide-sign-row { padding: 1mm 0 0; }
+.bonafide-paper .bonafide-sign-space { height: 5mm; }
+.bonafide-paper .bonafide-sign-box { min-width: 43mm; padding-top: .7mm; }
+.bonafide-paper .bonafide-sign-principal { font-size: 7.5pt; }
+.bonafide-paper .bonafide-sign-college { font-size: 6pt; }
+.bonafide-paper .bonafide-sign-place { font-size: 5.5pt; }
+
+@media print {
+  html:has(#bonafide-print-sheet),
+  body:has(#bonafide-print-sheet),
+  #root:has(#bonafide-print-sheet) {
+    width: 148mm !important;
+    height: 105mm !important;
+    min-height: 0 !important;
+    max-width: 148mm !important;
+    max-height: 105mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  body *:has(#bonafide-print-sheet) > *:not(:has(#bonafide-print-sheet)):not(#bonafide-print-sheet) {
+    display: none !important;
+  }
+  body *:has(#bonafide-print-sheet) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 148mm !important;
+    max-width: 148mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    animation: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    background: #fff !important;
+  }
+  body .bonafide-print-card:has(#bonafide-print-sheet) {
+    box-sizing: border-box !important;
+    width: 148mm !important;
+    height: 105mm !important;
+    padding: 6mm !important;
+    margin: 0 !important;
+  }
+  .bonafide-preview-frame:has(#bonafide-print-sheet) {
+    aspect-ratio: auto !important;
+    width: 136mm !important;
+    max-width: 136mm !important;
+    height: 93mm !important;
+    overflow: visible !important;
+  }
+  .bonafide-preview-frame > #bonafide-print-sheet {
+    transform: none !important;
+  }
+  #bonafide-print-sheet {
+    width: 136mm !important;
+    height: 93mm !important;
+    min-height: 0 !important;
+    max-width: 136mm !important;
+    margin: 0 !important;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
