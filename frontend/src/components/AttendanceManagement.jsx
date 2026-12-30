@@ -51,6 +51,8 @@ const MONTH_NAMES = [
 const INITIAL_STUDENTS = [];
 const INITIAL_STAFF_ATTENDANCE = [];
 const INITIAL_LEAVE_REQUESTS = [];
+const compareStudentNames = (a, b) =>
+  String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base' });
 
 function normalizeAttendanceSlot(value) {
   const rawSlot = String(value || '').trim();
@@ -190,7 +192,7 @@ export default function AttendanceManagement({ user }) {
       setIsSyncing(true);
       const [resSessions, resStudents, resStaff, resLeaves, resDepartments, resSubjects, resClasses] = await Promise.allSettled([
         fetch(`${API_BASE}/attendance`),
-        fetch(`${API_BASE}/students`),
+        fetch(`${API_BASE}/students?includeAttendance=false`),
         fetch(`${API_BASE}/staff`),
         fetch(`${API_BASE}/leave`),
         fetch(`${API_BASE}/departments`),
@@ -229,8 +231,8 @@ export default function AttendanceManagement({ user }) {
         setAvailableDepartments(deptNames);
         if (deptNames.length > 0) {
           setRollDept(prev => {
-            if (prev && deptNames.includes(prev)) return prev;
-            return deptNames[0];
+            if (prev === 'All Departments' || deptNames.includes(prev)) return prev;
+            return 'All Departments';
           });
         }
       }
@@ -572,7 +574,7 @@ export default function AttendanceManagement({ user }) {
   };
 
   // Roll Call Selection States
-  const [rollDept, setRollDept] = useState('');
+  const [rollDept, setRollDept] = useState('All Departments');
   const [rollYear, setRollYear] = useState('ALL');
   const [rollSem, setRollSem] = useState('ALL');
   const [rollSubjectFilter, setRollSubjectFilter] = useState('ALL');
@@ -935,7 +937,7 @@ export default function AttendanceManagement({ user }) {
       }
 
       return matchesSearch && matchesDept && matchesYear && matchesSem && matchesSubject && matchesStatus;
-    });
+    }).sort(compareStudentNames);
   }, [students, selectedDate, searchQuery, filterDept, filterYear, filterSem, filterSubject, effectiveStatusFilter, dbSessions, matchesSelectedSubject]);
 
   // Daily Date Tally Summary
@@ -1023,7 +1025,8 @@ export default function AttendanceManagement({ user }) {
         const dailyAttendance = resolveStudentAttendanceForDate(s, selectedDate);
         const staffMarkedStatus = dailyAttendance.isMarked ? dailyAttendance.status : 'Not Marked';
         return { ...s, status: saved || staffMarkedStatus };
-      });
+      })
+      .sort(compareStudentNames);
   }, [students, rollDept, rollYear, rollSem, rollSubjectFilter, rollSubject, buildSessionCode, dbSessions, selectedDate, rollCallOverrides, matchesSelectedSubject]);
 
   const rollTally = useMemo(() => {
@@ -1807,6 +1810,7 @@ export default function AttendanceManagement({ user }) {
                   <table className="w-full text-left border-collapse min-w-[700px]">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <th className="py-3.5 px-4">S.NO</th>
                         <th className="py-3.5 px-5">STUDENT NAME & ROLL NO</th>
                         <th className="py-3.5 px-4">DEPARTMENT</th>
                         <th className="py-3.5 px-4">PERIODS</th>
@@ -1816,12 +1820,13 @@ export default function AttendanceManagement({ user }) {
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                       {dailyDateAttendees.length > 0 ? (
-                        dailyDateAttendees.map((s) => (
+                        dailyDateAttendees.map((s, idx) => (
                           <tr
                             key={s.id}
                             onClick={() => setViewingStudentProfile(s)}
                             className="hover:bg-blue-50/30 transition-colors group cursor-pointer"
                           >
+                            <td className="py-3.5 px-4 font-semibold text-slate-500">{idx + 1}</td>
                             <td className="py-3.5 px-5">
                               <div className="flex items-center gap-3">
                                 <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${s.dayStatus === 'Present'
@@ -1885,7 +1890,7 @@ export default function AttendanceManagement({ user }) {
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={5} className="py-10 text-center text-slate-400">
+                          <td colSpan={6} className="py-10 text-center text-slate-400">
                             <div className="max-w-xs mx-auto space-y-1.5">
                               <UserX className="w-7 h-7 mx-auto text-slate-300" />
                               <p className="text-xs font-bold text-slate-700">No students matched this date filter</p>
@@ -2043,13 +2048,6 @@ export default function AttendanceManagement({ user }) {
                   >
                     🛡️ All OD
                   </button>
-                  <button
-                    onClick={handleSubmitRollCall}
-                    className="px-3.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg shadow-xs transition-all flex items-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Save Roll Call</span>
-                  </button>
                 </div>
               </div>
 
@@ -2059,6 +2057,7 @@ export default function AttendanceManagement({ user }) {
                   <table className="w-full text-left border-collapse min-w-[650px]">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                        <th className="py-3 px-4">S.NO</th>
                         <th className="py-3 px-5">ROLL & STUDENT NAME</th>
                         <th className="py-3 px-4">OVERALL %</th>
                         <th className="py-3 px-5 text-center">SESSION STATUS (TOGGLE)</th>
@@ -2067,6 +2066,7 @@ export default function AttendanceManagement({ user }) {
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {rollCallStudents.map((s, idx) => (
                         <tr key={s._id || s.id || s.rollNo || idx} className="hover:bg-slate-50/50">
+                          <td className="py-3 px-4 font-semibold text-slate-500">{idx + 1}</td>
                           <td className="py-3 px-5">
                             <span className="font-bold text-slate-900 mr-2">{s.name}</span>
                             <span className="font-mono text-[11px] text-blue-600">{s.rollNo}</span>
@@ -2112,6 +2112,15 @@ export default function AttendanceManagement({ user }) {
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div className="flex justify-end border-t border-slate-100 p-4">
+                  <button
+                    onClick={handleSubmitRollCall}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-xs transition-all flex items-center gap-2"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Save Roll Call</span>
+                  </button>
                 </div>
               </div>
 

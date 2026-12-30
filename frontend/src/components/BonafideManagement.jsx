@@ -155,7 +155,7 @@ export default function BonafideManagement({ user = {} }) {
     course: 'B.Sc. (Criminology and Forensic Science)',
     department: 'Criminology and Forensic Science',
     academicYear: '2026–2027',
-    conduct: 'Her conduct and character are good.',
+    conduct: 'Her conduct and character are GOOD.',
     purpose: 'applying scholarship under Beedi Workers scheme'
   });
 
@@ -336,7 +336,7 @@ export default function BonafideManagement({ user = {} }) {
     const parentName = chosenType === 'Father'
       ? (fName ? (fName.startsWith('Mr.') ? fName : `Mr.${fName}`) : '')
       : (mName ? (mName.startsWith('Mrs.') ? mName : `Mrs.${mName}`) : '');
-    const conduct = isFemale ? 'Her conduct and character are good.' : 'His conduct and character are good.';
+    const conduct = isFemale ? 'Her conduct and character are GOOD.' : 'His conduct and character are GOOD.';
 
     // Format year string
     let yrStr = 'I Year';
@@ -415,7 +415,7 @@ export default function BonafideManagement({ user = {} }) {
       gender: val,
       prefix: isFemale ? 'Ms.' : 'Mr.',
       parentRelation: isFemale ? 'D/o' : 'S/o',
-      conduct: isFemale ? 'Her conduct and character are good.' : 'His conduct and character are good.'
+      conduct: isFemale ? 'Her conduct and character are GOOD.' : 'His conduct and character are GOOD.'
     }));
   };
 
@@ -1197,10 +1197,10 @@ export default function BonafideManagement({ user = {} }) {
                   <h2 className="bonafide-college-subtitle text-lg sm:text-xl font-extrabold uppercase tracking-wider text-slate-900 font-sans">
                     COLLEGE OF ARTS AND SCIENCE
                   </h2>
-                  <p className="bonafide-college-affil text-[10px] sm:text-[11px] font-semibold text-slate-700 italic">
+                  <p className="bonafide-college-affil font-semibold text-slate-700 whitespace-nowrap" style={{ fontFamily: '"Times New Roman", Times, serif', fontSize: '12px' }}>
                     Affiliated to Manonmaniam Sundaranar University, Tirunelveli - 627 012
                   </p>
-                  <p className="bonafide-college-place text-[11px] sm:text-xs font-black uppercase text-slate-900">
+                  <p className="bonafide-college-place font-black uppercase text-slate-900 whitespace-nowrap" style={{ fontFamily: '"Times New Roman", Times, serif', fontSize: '12px' }}>
                     VELLALANKULAM, TENKASI (Dt) - 627 857
                   </p>
                   <p className="bonafide-college-contact text-[10px] text-slate-800 font-sans pt-0.5">
@@ -1229,7 +1229,7 @@ export default function BonafideManagement({ user = {} }) {
               {/* Certificate Official Paragraph Matching Image */}
               <div className="bonafide-body my-8 text-sm sm:text-base leading-relaxed text-justify space-y-5 px-2">
                 <p className="indent-8 leading-8">
-                  This is to certify that <span className="font-bold">{viewingCert.prefix} {viewingCert.studentName}</span>, <span className="font-bold">{viewingCert.parentRelation} {viewingCert.parentName}</span>, residing at <span className="font-bold">{viewingCert.address}</span>, is a bonafide student of <span className="font-bold">{viewingCert.year} {viewingCert.course}</span> at <span className="font-bold">Vivekananda College of Arts and Science, Vellalankulam</span> for the academic year <span className="font-bold">{viewingCert.academicYear}</span>. {viewingCert.conduct || (viewingCert.gender === 'Female' ? 'Her conduct and character are good.' : 'His conduct and character are good.')}
+                  This is to certify that <span className="font-bold">{viewingCert.prefix} {viewingCert.studentName}</span>, <span className="font-bold">{viewingCert.parentRelation} {viewingCert.parentName}</span>, residing at <span className="font-bold">{viewingCert.address}</span>, is a bonafide student of <span className="font-bold">{viewingCert.year} {viewingCert.course}</span> at <span className="font-bold">Vivekananda College of Arts and Science, Vellalankulam</span> for the academic year <span className="font-bold">{viewingCert.academicYear}</span>. {String(viewingCert.conduct || (viewingCert.gender === 'Female' ? 'Her conduct and character are GOOD.' : 'His conduct and character are GOOD.')).replace(/\bgood\b/gi, 'GOOD')}
                 </p>
 
                 <p className="leading-8">
@@ -1341,7 +1341,7 @@ export default function BonafideManagement({ user = {} }) {
                         gender: e.target.value,
                         prefix: isF ? 'Ms.' : 'Mr.',
                         parentRelation: isF ? 'D/o' : 'S/o',
-                        conduct: isF ? 'Her conduct and character are good.' : 'His conduct and character are good.'
+                        conduct: isF ? 'Her conduct and character are GOOD.' : 'His conduct and character are GOOD.'
                       });
                     }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:outline-none cursor-pointer"

@@ -44,6 +44,8 @@ const normalizeStaffAttendanceSlot = (value) => {
   if (!time) return rawSlot.toLowerCase();
   return `${Number(time[1])}:${time[2]} ${time[3].toLowerCase()}`;
 };
+const compareStudentNames = (a, b) =>
+  String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base' });
 
 export default function StaffAttendance({ staffUser }) {
   const isHodUser = Boolean(
@@ -932,7 +934,7 @@ export default function StaffAttendance({ staffUser }) {
       if (attendanceStatusFilter === 'All') return true;
       if (attendanceStatusFilter === 'OD') return status === 'On Duty';
       return status === attendanceStatusFilter;
-    });
+    }).sort(compareStudentNames);
   }, [effectiveStudents, searchQuery, attendanceState, attendanceStatusFilter]);
 
   // Quick tally counts

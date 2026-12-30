@@ -206,6 +206,16 @@ exports.getAllStudents = async (req, res) => {
     }
 
     // Sort in ascending creation order so the uploaded Excel sequence (Row 1 to Row 331) is preserved
+    // Attendance management loads sessions separately and computes each student's
+    // attendance from that response. Skip a duplicate full attendance scan here.
+    if (req.query.includeAttendance === 'false') {
+      const students = await Student.find(filter)
+        .select('rollNo regNo studentId admissionNo admNo name fullName department year sem semester section attendance totalClasses attendedClasses fatherName motherName fatherMobile phone mobile parentEmail email createdAt')
+        .sort({ createdAt: 1, _id: 1 })
+        .lean();
+      return res.status(200).json({ success: true, count: students.length, data: students });
+    }
+
     const students = await Student.find(filter).sort({ createdAt: 1, _id: 1 });
 
     // Calculate real-time session attendance
@@ -254,6 +264,7 @@ exports.getAllStudents = async (req, res) => {
       data: enrichedStudents
     });
   } catch (error) {
+    console.error('[Students API] Failed to load students:', error.message);
     res.status(500).json({ success: false, message: error.message });
   }
 };
