@@ -220,13 +220,20 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
   const [formData, setFormData] = useState(initialForm);
   const [docPreviewModal, setDocPreviewModal] = useState(null);
 
-  // Super Admin validation check
+  const storedSessionUser = (() => {
+    try { return JSON.parse(sessionStorage.getItem('vcas_user') || '{}'); }
+    catch { return {}; }
+  })();
+
+  // Role checks for enrollment and statutory document uploads
   const isSuperAdmin =
     user?.role === 'Super Admin' ||
     user?.role === 'superadmin' ||
     user?.isSuperAdmin === true ||
-    JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'Super Admin' ||
-    JSON.parse(sessionStorage.getItem('vcas_user') || '{}')?.role === 'superadmin';
+    storedSessionUser?.role === 'Super Admin' ||
+    storedSessionUser?.role === 'superadmin';
+  const currentRole = String(user?.role || storedSessionUser?.role || '').trim().toLowerCase();
+  const canUploadStatutoryDocs = isSuperAdmin || currentRole === 'accountant';
 
   // File Upload Helper to convert file to Base64 Data URL
   const handleFileUpload = (field, file) => {
@@ -631,7 +638,7 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
               🔑 Credentials: Roll No + DOB
             </span>
             <span className="text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 rounded-xl border border-blue-200">
-              🛡️ Super Admin Enrollment Access
+              🛡️ {isSuperAdmin ? 'Super Admin Enrollment Access' : 'Accountant Enrollment Access'}
             </span>
           </div>
         </div>
@@ -639,26 +646,17 @@ export default function AddStudentWizard({ onBack, onComplete, isSaving = false,
         <form onSubmit={handleSubmitNewStudent} className="space-y-6 text-xs">
 
           {/* ═══════════════════════════════════════════════════════════════ */}
-          {/* SUPER ADMIN EXCLUSIVE: STATUTORY DOCUMENT & PHOTO UPLOADS       */}
+          {/* AUTHORIZED ENROLLMENT ROLES: STATUTORY DOCUMENT & PHOTO UPLOADS */}
           {/* ═══════════════════════════════════════════════════════════════ */}
-          {isSuperAdmin && (
+          {canUploadStatutoryDocs && (
             <div className="p-5 sm:p-6 bg-gradient-to-br from-indigo-50/90 via-purple-50/70 to-blue-50/90 rounded-2xl border-2 border-indigo-200/90 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-indigo-200/80 gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-600 text-white shadow-xs flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" />
-                      Super Admin Side Only
-                    </span>
-                    <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
-                      7 Statutory Documents
-                    </span>
-                  </div>
                   <h4 className="text-sm sm:text-base font-black text-indigo-950 mt-1.5 flex items-center gap-2">
                     Mandatory Student Identity &amp; Statutory Document Uploads
                   </h4>
                   <p className="text-xs text-indigo-900/75 mt-0.5">
-                    Exclusive to Super Admin: Upload digital copies of Aadhar, PAN Card, Photo, Income Certificate, Driving Licence, 10th &amp; 12th Mark Sheets.
+                    Upload digital copies of Aadhar, PAN Card, Photo, Income Certificate, Driving Licence, 10th &amp; 12th Mark Sheets.
                   </p>
                 </div>
                 <div className="text-right shrink-0">

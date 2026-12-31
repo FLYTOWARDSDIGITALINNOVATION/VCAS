@@ -90,7 +90,7 @@ const CATEGORY_CONFIG = {
   Other: { label: 'Other', color: 'bg-slate-50 text-slate-600 border-slate-200', badge: 'bg-slate-100 text-slate-700', icon: Sparkles },
 };
 
-export default function StaffDetailView({ staff, onBack, onEdit, onStaffUpdated, user, onDownloadCredentials, onPrintCredentials }) {
+export default function StaffDetailView({ staff, onBack, onEdit, onStaffUpdated, user, onDownloadCredentials, onPrintCredentials, onLoadCredentials }) {
   const isSuperAdmin = user?.role === 'Super Admin' || user?.isSuperAdmin;
   // Detect if the viewed staff member is an HoD
   const isHod = Boolean(
@@ -106,8 +106,24 @@ export default function StaffDetailView({ staff, onBack, onEdit, onStaffUpdated,
   const [staffSchedule, setStaffSchedule] = useState(null);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [showCertModal, setShowCertModal] = useState(false);
+  const [credentialInfo, setCredentialInfo] = useState(null);
+  const [credentialInfoLoading, setCredentialInfoLoading] = useState(false);
 
   const staffId = staff.staffId || staff.empId || staff.id || '';
+
+  useEffect(() => {
+    if (!isSuperAdmin || !onLoadCredentials || !staffId) {
+      setCredentialInfo(null);
+      return;
+    }
+    let isCurrent = true;
+    setCredentialInfoLoading(true);
+    onLoadCredentials(staff)
+      .then(info => { if (isCurrent) setCredentialInfo(info); })
+      .catch(() => { if (isCurrent) setCredentialInfo(null); })
+      .finally(() => { if (isCurrent) setCredentialInfoLoading(false); });
+    return () => { isCurrent = false; };
+  }, [isSuperAdmin, onLoadCredentials, staffId]);
 
   const [staffCourses, setStaffCourses] = useState([]);
   const [loadingCourses, setLoadingCourses] = useState(false);
@@ -969,6 +985,17 @@ export default function StaffDetailView({ staff, onBack, onEdit, onStaffUpdated,
                     <Phone className="w-3.5 h-3.5 text-slate-400" /> {currentStaff.phone}
                   </span>
                 </div>
+                {isSuperAdmin && (
+                  <div className="mt-3 rounded-xl border border-purple-100 bg-purple-50/70 px-3 py-2.5 text-xs">
+                    <div className="mb-2 flex items-center gap-1.5 font-extrabold text-purple-900">
+                      <Key className="h-3.5 w-3.5" /> Staff Login Credentials
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                      <div><span className="text-slate-500">Staff Email Address: </span><span className="font-bold text-slate-800">{credentialInfo?.email || currentStaff.email || '—'}</span></div>
+                      <div><span className="text-slate-500">Password: </span><span className="font-bold text-slate-800">{credentialInfoLoading ? 'Loading…' : credentialInfo?.defaultPassword || (credentialInfo ? 'Changed; securely hashed and not viewable' : 'Unable to load')}</span></div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

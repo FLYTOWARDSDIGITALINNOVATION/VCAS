@@ -146,6 +146,7 @@ export default function StaffManagement({ user }) {
   const [isLoadingCredentialDetails, setIsLoadingCredentialDetails] = useState(false);
   const [credentialDetailsError, setCredentialDetailsError] = useState('');
   const [copiedCredential, setCopiedCredential] = useState(false);
+  const [createdStaffCredentials, setCreatedStaffCredentials] = useState(null);
 
   const [staffList, setStaffList] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -744,6 +745,14 @@ export default function StaffManagement({ user }) {
       if (res.ok && result.success) {
         const newStaff = normalizeStaff(result.data);
         setStaffList(prev => [newStaff, ...prev]);
+        if (isSuperAdmin) {
+          setCopiedCredential(false);
+          setCreatedStaffCredentials({
+            name: newStaff.name,
+            email: newStaff.email || formData.email,
+            password: formData.password
+          });
+        }
         setIsAddModalOpen(false);
         showToast(`Staff member "${newStaff.name}" added successfully!`);
       } else {
@@ -967,6 +976,7 @@ export default function StaffManagement({ user }) {
           user={user}
           onDownloadCredentials={handleDownloadStaffCredentials}
           onPrintCredentials={handlePrintStaffCredentials}
+          onLoadCredentials={fetchStaffCredentials}
         />
       ) : (
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full font-sans animate-fadeIn">
@@ -2293,6 +2303,52 @@ export default function StaffManagement({ user }) {
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Yes, Delete</span>
               </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* ONE-TIME CREDENTIALS SHOWN AFTER STAFF CREATION */}
+      {createdStaffCredentials && (
+        <ModalPortal isOpen={Boolean(createdStaffCredentials)} onClose={() => setCreatedStaffCredentials(null)}>
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs" onClick={() => setCreatedStaffCredentials(null)}>
+            <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900">Staff Login Credentials</h3>
+                  <p className="text-xs text-slate-500">{createdStaffCredentials.name} · shown once after account creation</p>
+                </div>
+                <button type="button" onClick={() => setCreatedStaffCredentials(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close credentials">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="space-y-3 rounded-2xl border border-purple-100 bg-purple-50/70 p-4 text-sm">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">Staff Email Address</span>
+                  <span className="font-bold text-slate-900">{createdStaffCredentials.email}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">Password</span>
+                  <span className="font-bold text-slate-900">{createdStaffCredentials.password}</span>
+                </div>
+              </div>
+              <p className="mt-3 text-[11px] leading-relaxed text-slate-500">This password is held only in this page’s memory and is not saved in MongoDB. Close this window after noting or copying it; it cannot be recovered later.</p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(`Staff Email: ${createdStaffCredentials.email}\nPassword: ${createdStaffCredentials.password}`);
+                      setCopiedCredential(true);
+                      setTimeout(() => setCopiedCredential(false), 1800);
+                    } catch (_) { setToastMessage('Clipboard access was blocked. Please copy the credentials manually.'); }
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                >
+                  <Copy className="h-4 w-4" /> {copiedCredential ? 'Copied!' : 'Copy Credentials'}
+                </button>
+                <button type="button" onClick={() => setCreatedStaffCredentials(null)} className="rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-700">Done</button>
+              </div>
             </div>
           </div>
         </ModalPortal>

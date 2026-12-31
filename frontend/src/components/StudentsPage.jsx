@@ -571,6 +571,14 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
     }
 
     return matchesSearch && matchesDept && matchesFee && matchesSubject && matchesBatch && matchesYear && matchesSemester;
+  }).sort((a, b) => {
+    const nameOrder = String(a.name || a.fullName || '').trim().localeCompare(
+      String(b.name || b.fullName || '').trim(),
+      undefined,
+      { sensitivity: 'base' }
+    );
+    if (nameOrder !== 0) return nameOrder;
+    return String(a.regNo || a.studentId || '').localeCompare(String(b.regNo || b.studentId || ''), undefined, { numeric: true, sensitivity: 'base' });
   });
 
 
@@ -1668,11 +1676,22 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
                 </td>
               )}
 
+              <td className="py-3.5 px-3 text-center text-slate-500 font-bold tabular-nums">{idx + 1}</td>
+
               {/* Name & Reg No */}
               <td className="py-3.5 px-5 cursor-pointer whitespace-nowrap" onClick={() => setSelectedStudentProfile(student)}>
                 <div className="flex items-center gap-2.5 group">
-                  <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center border border-slate-200 shrink-0 group-hover:bg-blue-100 group-hover:text-blue-600 transition-colors">
-                    {(student.name || 'S').charAt(0)}
+                  <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center border border-slate-200 shrink-0 overflow-hidden group-hover:bg-blue-100 group-hover:text-blue-600 transition-colors">
+                    {student.photo ? (
+                      <img
+                        src={student.photo}
+                        alt={`${student.name || student.fullName || 'Student'} photo`}
+                        className="w-full h-full object-cover"
+                        onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                      />
+                    ) : (
+                      (student.name || student.fullName || 'S').charAt(0)
+                    )}
                   </div>
                   <div>
                     <p className="font-extrabold text-slate-900 leading-tight group-hover:text-blue-600 transition-colors uppercase">
@@ -1860,6 +1879,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
                 <table className="w-full text-left border-collapse min-w-[950px]">
                   <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
                     <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                      <th className="py-3.5 px-3 text-center">S. NO.</th>
                       <th className="py-3.5 px-5 text-left">STUDENT / REG NO</th>
                       <th className="py-3.5 px-3 text-center">BATCH</th>
                       <th className="py-3.5 px-3 text-center">YEAR</th>
@@ -1877,7 +1897,7 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
                   <tbody className="divide-y divide-slate-100 text-xs font-medium">
                     {studentList.length === 0 ? (
                       <tr>
-                        <td colSpan={(!isReadOnlyMode && isSuperAdmin ? 1 : 0) + (isSuperAdmin ? 12 : 11)} className="py-10 text-center text-slate-400 font-normal">
+                        <td colSpan={(!isReadOnlyMode && isSuperAdmin ? 1 : 0) + (isSuperAdmin ? 13 : 12)} className="py-10 text-center text-slate-400 font-normal">
                           No students found in this batch.
                         </td>
                       </tr>
@@ -2036,6 +2056,51 @@ export default function StudentsPage({ user, canViewFees = (user?.role === 'Acco
                   onChange={(e) => setEditingStudent({ ...editingStudent, name: e.target.value.toUpperCase() })}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-bold uppercase focus:bg-white focus:border-blue-500 focus:outline-none"
                 />
+              </div>
+
+              {/* Student Photo */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Student Photo</label>
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="w-16 h-16 rounded-full overflow-hidden border border-slate-200 bg-white flex items-center justify-center text-slate-500 font-bold shrink-0">
+                    {editingStudent.photo ? (
+                      <img src={editingStudent.photo} alt="Student preview" className="w-full h-full object-cover" />
+                    ) : (
+                      (editingStudent.name || editingStudent.fullName || 'S').charAt(0)
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 5 * 1024 * 1024) {
+                          alert('Photo must be 5 MB or smaller.');
+                          e.target.value = '';
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = (event) => setEditingStudent(prev => ({ ...prev, photo: event.target.result }));
+                        reader.onerror = () => alert('Could not read this photo. Please try another file.');
+                        reader.readAsDataURL(file);
+                        e.target.value = '';
+                      }}
+                      className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:font-bold file:text-white hover:file:bg-blue-700"
+                    />
+                    <p className="mt-1 text-[10px] text-slate-500">JPG, PNG or WebP · up to 5 MB</p>
+                  </div>
+                  {editingStudent.photo && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingStudent(prev => ({ ...prev, photo: '' }))}
+                      className="rounded-lg px-2.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Gender & DOB (Password) */}

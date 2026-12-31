@@ -210,7 +210,7 @@ exports.getAllStudents = async (req, res) => {
     // attendance from that response. Skip a duplicate full attendance scan here.
     if (req.query.includeAttendance === 'false') {
       const students = await Student.find(filter)
-        .select('rollNo regNo studentId admissionNo admNo name fullName department year sem semester section attendance totalClasses attendedClasses fatherName motherName fatherMobile phone mobile parentEmail email createdAt')
+        .select('rollNo regNo studentId admissionNo admNo name fullName photo department year sem semester section attendance totalClasses attendedClasses fatherName motherName fatherMobile phone mobile parentEmail email createdAt')
         .sort({ createdAt: 1, _id: 1 })
         .lean();
       return res.status(200).json({ success: true, count: students.length, data: students });
@@ -365,6 +365,22 @@ exports.createStudent = async (req, res) => {
 
     let finalStudentId = (body.studentId || finalRegNo).trim().toUpperCase();
 
+    const existingStudentId = await Student.findOne({ studentId: finalStudentId }).select('_id name regNo').lean();
+    if (existingStudentId) {
+      return res.status(409).json({
+        success: false,
+        message: `Student ID "${finalStudentId}" is already registered. Please enter a different Register Number.`
+      });
+    }
+
+    const existingRegNo = await Student.findOne({ regNo: finalRegNo }).select('_id name studentId').lean();
+    if (existingRegNo) {
+      return res.status(409).json({
+        success: false,
+        message: `Register Number "${finalRegNo}" is already registered. Please enter a different Register Number.`
+      });
+    }
+
     // Determine Admission Number
     let finalAdmNo = (body.admNo || body.admissionNo || '').trim();
     if (!finalAdmNo) {
@@ -441,6 +457,16 @@ exports.createStudent = async (req, res) => {
       data: saved
     });
   } catch (error) {
+    if (error?.code === 11000) {
+      const duplicateField = Object.keys(error.keyPattern || error.keyValue || {})[0] || 'student ID';
+      const duplicateValue = error.keyValue?.[duplicateField];
+      return res.status(409).json({
+        success: false,
+        message: duplicateValue
+          ? `${duplicateField} "${duplicateValue}" is already registered. Please use a different value.`
+          : 'This student identifier is already registered. Please use a different Register Number.'
+      });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };
